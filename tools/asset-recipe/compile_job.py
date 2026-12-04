@@ -4,6 +4,7 @@
   compile_job.py --plan plan.json --inputs DIR --out DIR [--reference DIR] [--determinism] [--recipe FILE]
                  [--actool PATH] [--assetutil "CMD"] [--xcodebuild PATH]
   compile_job.py --self-test
+  compile_job.py --write-sample DIR
 
 --plan is plan.json of the job's `plan` step, --inputs the plan folder, which holds inputs/<name>/<folder> (the checked catalogs), --out the folder that
 becomes resources/<inputs_sha256>/. The step:
@@ -61,7 +62,7 @@ def selected_versions(xcodebuild, actool):
 def placeholder_line(recipe, kind):
     """The recipe's line with placeholders, for the manifest (no path, no identifier of the user)."""
     tokens = recipe["kinds"][kind]
-    return " ".join(t if not t.startswith("{") or t == "{target_devices}" else "<" + t[1:-1] + ">" for t in tokens)
+    return " ".join("<" + t[1:-1] + ">" if t.startswith("{") else t for t in tokens)
 
 
 def delivered(kind, name, out_dir, scratch, install):
@@ -179,12 +180,57 @@ def run_job(plan_path, inputs, out, recipe_path, actool, assetutil, xcodebuild, 
 STUB_XCODEBUILD = '#!/bin/sh\necho "Xcode 26.6"\necho "Build version 17F113"\n'
 
 
+def stub_world(tmp):
+    """In `tmp`: stand-ins for xcodebuild, actool and assetutil, two checked catalogs under inputs/, and plan.json for
+    them (an app catalog and a package's bundle, with made-up hashes). Returns (tools, recipe, plan)."""
+    from proof import STUB_ACTOOL, STUB_ASSETUTIL
+    tools = {}
+    actool_text = STUB_ACTOOL.replace(
+        'print("<plist>stub actool</plist>")',
+        'print("<plist><dict><key>bundle-version</key><string>24765</string></dict></plist>")')
+    for name, text in (("xcodebuild", STUB_XCODEBUILD), ("actool", actool_text), ("assetutil", STUB_ASSETUTIL)):
+        tools[name] = tmp / name
+        tools[name].write_text(text)
+        tools[name].chmod(0o755)
+    recipe = ac.load_recipe()
+    for folder, text in (("inputs/app/Assets.xcassets", "app"), ("inputs/pkg/Media.xcassets", "pkg")):
+        (tmp / folder).mkdir(parents=True)
+        (tmp / folder / "Contents.json").write_text(text)
+    plan = {
+        "format": 1, "inputs_sha256": "a" * 64, "recipe_sha256": ac.recipe_sha256(recipe),
+        "xcode": {"version": "26.6", "build": "17F113"}, "platform": "iphoneos",
+        "minimum_deployment_target": "15.0", "target_devices": ["iphone", "ipad"], "development_region": "en",
+        "catalogs": [
+            {"name": "app", "kind": "app", "app_icon": "AppIcon", "minimum_deployment_target": None,
+             "install": "Assets.car", "tree_id": "1" * 40, "folder": "inputs/app/Assets.xcassets",
+             "source": {"repo": "ios/Runner/Assets.xcassets"}},
+            {"name": "pkg", "kind": "bundle", "app_icon": None, "minimum_deployment_target": "16.0",
+             "install": "Pkg_Target.bundle/Assets.car", "tree_id": "2" * 40, "folder": "inputs/pkg/Media.xcassets",
+             "source": {"git": "https://example.com/o/p.git", "commit": "3" * 40, "path": "S/Media.xcassets"}},
+        ]}
+    (tmp / "plan.json").write_text(json.dumps(plan))
+    return tools, recipe, plan
+
+
+def write_sample(dest):
+    """Writes the job's output for the stand-ins' catalogs (made-up files and hashes) to `dest`, as a fixture for the
+    assembler's tests: packages/wincode_core/test/fixtures/assets_resources/."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        tools, _, plan = stub_world(tmp)
+        status = run_job(tmp / "plan.json", tmp, dest, ac.DEFAULT_RECIPE, str(tools["actool"]), str(tools["assetutil"]),
+                         str(tools["xcodebuild"]), None, True)
+        # The stand-in assetutil prints a new Timestamp at every call, so its dumps are not part of a fixture.
+        for dump in Path(dest).glob("checks/assetutil-*.json"):
+            dump.unlink()
+    return status
+
+
 def self_test():
     import os
     if os.name != "posix":
         print("self-test: skipped (needs a POSIX shell for the stand-ins)")
         return 0
-    from proof import STUB_ACTOOL, STUB_ASSETUTIL
     failures = 0
 
     def expect(name, condition):
@@ -194,32 +240,8 @@ def self_test():
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        tools = {}
-        actool_text = STUB_ACTOOL.replace(
-            'print("<plist>stub actool</plist>")',
-            'print("<plist><dict><key>bundle-version</key><string>24765</string></dict></plist>")')
-        for name, text in (("xcodebuild", STUB_XCODEBUILD), ("actool", actool_text), ("assetutil", STUB_ASSETUTIL)):
-            tools[name] = tmp / name
-            tools[name].write_text(text)
-            tools[name].chmod(0o755)
-        recipe = ac.load_recipe()
+        tools, recipe, plan = stub_world(tmp)
         inputs = tmp  # the plan folder: it holds inputs/<name>/<folder>
-        for folder, text in (("inputs/app/Assets.xcassets", "app"), ("inputs/pkg/Media.xcassets", "pkg")):
-            (inputs / folder).mkdir(parents=True)
-            (inputs / folder / "Contents.json").write_text(text)
-        plan = {
-            "format": 1, "inputs_sha256": "a" * 64, "recipe_sha256": ac.recipe_sha256(recipe),
-            "xcode": {"version": "26.6", "build": "17F113"}, "platform": "iphoneos",
-            "minimum_deployment_target": "15.0", "target_devices": ["iphone", "ipad"], "development_region": "en",
-            "catalogs": [
-                {"name": "app", "kind": "app", "app_icon": "AppIcon", "minimum_deployment_target": None,
-                 "install": "Assets.car", "tree_id": "1" * 40, "folder": "inputs/app/Assets.xcassets",
-                 "source": {"repo": "ios/Runner/Assets.xcassets"}},
-                {"name": "pkg", "kind": "bundle", "app_icon": None, "minimum_deployment_target": "16.0",
-                 "install": "Pkg_Target.bundle/Assets.car", "tree_id": "2" * 40, "folder": "inputs/pkg/Media.xcassets",
-                 "source": {"git": "https://example.com/o/p.git", "commit": "3" * 40, "path": "S/Media.xcassets"}},
-            ]}
-        (tmp / "plan.json").write_text(json.dumps(plan))
         reference = tmp / "reference"
         (reference / "pkg").mkdir(parents=True)
         out = tmp / "out"
@@ -283,6 +305,7 @@ def main(argv):
     import argparse
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--write-sample", metavar="DIR", help="write the job's output for stand-in tools to DIR (a test fixture)")
     parser.add_argument("--plan")
     parser.add_argument("--inputs")
     parser.add_argument("--out")
@@ -295,6 +318,8 @@ def main(argv):
     opts = parser.parse_args(argv)
     if opts.self_test:
         return self_test()
+    if opts.write_sample:
+        return write_sample(opts.write_sample)
     if not (opts.plan and opts.inputs and opts.out):
         parser.error("--plan, --inputs and --out are required")
     return run_job(opts.plan, opts.inputs, opts.out, opts.recipe, opts.actool or ac.default_actool(), opts.assetutil,

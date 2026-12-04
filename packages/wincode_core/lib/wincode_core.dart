@@ -21,6 +21,17 @@ export 'src/asset_inputs.dart'
         assetsContract,
         canonicalInputsText,
         planAssetInputs;
+export 'src/asset_resources.dart'
+    show
+        AssetAssembly,
+        AssetManifest,
+        AssetManifestFile,
+        PlacedAsset,
+        assembleAssetResources,
+        iconKeyDifferences,
+        placeAssetResources,
+        readAssetManifest,
+        verifyAssetResources;
 export 'src/build_settings.dart' show BuildSettings, resolveBuildSettings;
 export 'src/certificate.dart'
     show
