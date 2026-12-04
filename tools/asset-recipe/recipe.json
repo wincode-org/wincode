@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "source": "docs/formats/assets-car-recipe.md: the CompileAssetCatalogVariant thinned invocation, run 44903169894, flag for flag in Xcode's order",
+  "xcode": { "version": "26.6", "build": "17F113" },
+  "actool": { "bundle_version": "24765" },
+  "placeholders": "{catalog} {out} {dependencies} {partial_info_plist} {app_icon} {development_region} {minimum_deployment_target}; {target_devices} becomes one --target-device pair for each device",
+  "kinds": {
+    "app": [
+      "{catalog}",
+      "--compile", "{out}",
+      "--output-format", "human-readable-text",
+      "--notices",
+      "--warnings",
+      "--export-dependency-info", "{dependencies}",
+      "--output-partial-info-plist", "{partial_info_plist}",
+      "--app-icon", "{app_icon}",
+      "--compress-pngs",
+      "--enable-on-demand-resources", "YES",
+      "--development-region", "{development_region}",
+      "{target_devices}",
+      "--minimum-deployment-target", "{minimum_deployment_target}",
+      "--platform", "iphoneos"
+    ],
+    "bundle": [
+      "{catalog}",
+      "--compile", "{out}",
+      "--output-format", "human-readable-text",
+      "--notices",
+      "--warnings",
+      "--export-dependency-info", "{dependencies}",
+      "--output-partial-info-plist", "{partial_info_plist}",
+      "--compress-pngs",
+      "--enable-on-demand-resources", "NO",
+      "--development-region", "{development_region}",
+      "{target_devices}",
+      "--minimum-deployment-target", "{minimum_deployment_target}",
+      "--platform", "iphoneos"
+    ]
+  }
+}
