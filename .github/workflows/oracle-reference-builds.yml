@@ -4,7 +4,8 @@ name: oracle-reference-builds
 # (docs/PLAN.md): the spike counter app and the spike E hooks app built by Xcode, text dumps of
 # both bundles, and placeholder assets compiled by actool: an app icon (docs/formats/assets-car-app-icon.md),
 # and the colour set and image set that a UILaunchScreen entry names (ADR-0011, rule 3). The last steps save the `actool`
-# command lines that Xcode itself passes for an app's catalog and for a Swift package's resource bundle (ADR-0016, step 0).
+# command lines that Xcode itself passes for an app's catalog and for a Swift package's resource bundle (ADR-0016, step 0),
+# and then replay the recipe next to Xcode's own files and compare them (ADR-0016, section 12: the proof run).
 # Outputs only: no signing, no Apple account, no secrets. Compare with the Windows-built bundles
 # using tools/ipa-diff. Manual only: gh workflow run oracle-reference-builds.yml --ref <branch>
 
@@ -212,6 +213,65 @@ jobs:
           grep -q 'probe_assets' "$D/probe-plugin-build.actool.txt" 2>/dev/null || { echo "::error::probe A (plugin) left no actool line for probe_assets"; ok=1; }
           grep -q 'ProbePackage' "$D/probe-package-build.actool.txt" 2>/dev/null || { echo "::error::probe B (package) left no actool line for ProbePackage"; ok=1; }
           exit "$ok"
+
+      # Proof run of ADR-0016, section 12: replay the recipe (tools/asset-recipe/recipe.json, run by compile.py) next to
+      # Xcode's own build of the same catalogs, and compare byte for byte. Adds an archive of the template app (the capture
+      # covered the `build` action only), a package with a richer catalog (vector, PDF, three scales, a dark colour) and
+      # four ablations. It reports differences and does not fail on them (replay-report.txt, in `dumps/proof/` of the
+      # artifact `xcode-dumps`, and in the job summary). Each probe is its own step and may fail alone.
+      - name: Proof, self-tests of the recipe scripts
+        if: always()
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 tools/asset-recipe/compile.py --self-test
+          python3 tools/asset-recipe/rich_catalog.py --self-test
+          python3 tools/asset-recipe/proof.py --self-test
+
+      - name: Proof, Probe C, a plain Swift package with the rich catalog, built for iOS by xcodebuild
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/probe-rich"; D="$RUNNER_TEMP/dumps/proof"; mkdir -p "$P/Sources/ProbeRich" "$D"; cd "$P"
+          cat >Package.swift <<'SWIFT'
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(
+              name: "ProbeRich",
+              platforms: [.iOS(.v15)],
+              products: [.library(name: "ProbeRich", targets: ["ProbeRich"])],
+              targets: [.target(name: "ProbeRich", resources: [.process("Assets.xcassets")])]
+          )
+          SWIFT
+          echo 'public let probe = 1' >Sources/ProbeRich/Probe.swift
+          python3 "$GITHUB_WORKSPACE/tools/asset-recipe/rich_catalog.py" "$P/Sources/ProbeRich"
+          xcodebuild -scheme ProbeRich -destination 'generic/platform=iOS' -configuration Release \
+            -derivedDataPath "$P/dd" CODE_SIGNING_ALLOWED=NO build >"$D/probe-rich-build.log" 2>&1 \
+            || { tail -60 "$D/probe-rich-build.log"; exit 1; }
+          grep -n -B2 '/actool ' "$D/probe-rich-build.log" >"$D/probe-rich-build.actool.txt" || true
+
+      - name: Proof, an archive of the template app (flutter build ipa --no-codesign)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/dumps/proof"; mkdir -p "$D"; cd "$RUNNER_TEMP/apps/counter"
+          flutter build ipa --no-codesign -v >"$D/archive-build.log" 2>&1 || { tail -60 "$D/archive-build.log"; exit 1; }
+          grep -n -B2 '/actool ' "$D/archive-build.log" >"$D/archive-build.actool.txt" || true
+          find build/ios/archive \( -name Assets.car -o -name 'AppIcon*.png' \) | sort | tee "$D/archive-files.txt"
+
+      - name: Proof, replay the recipe next to Xcode's own files and compare
+        if: always()
+        timeout-minutes: 10
+        run: |
+          set -uo pipefail
+          D="$RUNNER_TEMP/dumps/proof"; mkdir -p "$D"; status=0
+          python3 tools/asset-recipe/proof.py --temp "$RUNNER_TEMP" --out "$D" || status=$?
+          { echo '### Proof run: the recipe replayed next to Xcode'"'"'s own files'; echo; echo '```'; cat "$D/replay-report.txt" 2>/dev/null; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Upload counter Runner.app
         if: always() && github.event.repository.private == true
