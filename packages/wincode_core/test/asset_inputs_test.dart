@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:wincode_core/src/asset_inputs.dart';
+import 'package:wincode_core/src/process.dart';
 
 /// `tools/asset-recipe/compile.py --self-test` holds the same value: the two implementations of the recipe's hash
 /// must agree, because `plan` (Dart) and `compile` (Python) both name it.
@@ -243,6 +244,50 @@ void main() {
       expect(plan.inputsSha256, assetInputsSha256(plan.canonicalText));
       expect(plan.toJson()['inputs_sha256'], plan.inputsSha256);
       expect(jsonEncode(plan.toJson()), isNot(contains(app.path)));
+    });
+
+    test('catalogs of one commit are fetched once', () async {
+      await File('${pkg.path}/Sources/Other/More.xcassets/Contents.json')
+          .create(recursive: true);
+      await git(pkg, ['add', '-A']);
+      await git(pkg, ['commit', '-q', '-m', 'a second catalog']);
+      final packageCommit = await head(pkg);
+      final map = jsonDecode(json(packageCommit)) as Map<String, Object?>;
+      final catalogs = map['catalogs'] as List;
+      final second = jsonDecode(jsonEncode(catalogs[1])) as Map<String, Object?>
+        ..['name'] = 'package-two'
+        ..['install'] = 'Other_Target.bundle/Assets.car';
+      (second['source'] as Map<String, Object?>)['path'] =
+          'Sources/Other/More.xcassets';
+      catalogs.add(second);
+      var fetches = 0;
+      Future<ProcessResult> counting(
+        String executable,
+        List<String> arguments, {
+        String? workingDirectory,
+      }) {
+        if (arguments.contains('fetch')) fetches++;
+        return runProcess(
+          executable,
+          arguments,
+          workingDirectory: workingDirectory,
+        );
+      }
+
+      final plan = await planAssetInputs(
+        inputs: AssetInputs.parse(jsonEncode(map)),
+        recipeJson: recipe,
+        repoDir: app,
+        out: out,
+        run: counting,
+      );
+      expect(plan.catalogs.map((c) => c.catalog.name), [
+        'app',
+        'package-one',
+        'package-two',
+      ]);
+      expect(fetches, 1);
+      expect(plan.catalogs[2].treeId, isNot(plan.catalogs[1].treeId));
     });
 
     test(

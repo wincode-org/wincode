@@ -367,35 +367,21 @@ Future<AssetPlan> planAssetInputs({
   final scratch = await Directory.systemTemp.createTemp('wincode-assets-');
   try {
     final planned = <PlannedCatalog>[];
+    final fetched = <String, String>{};
     for (final catalog in inputs.catalogs) {
       final source = catalog.source;
       final String git;
       final String rev;
       if (source.isGit) {
-        git = '${scratch.path}${Platform.pathSeparator}${catalog.name}';
-        await _git(
+        // One fetch for each URL and commit, whatever the number of catalogs that come from it (the four Stripe
+        // catalogs are folders of one commit).
+        final key = '${source.gitUrl}\n${source.commit}';
+        git = fetched[key] ??= await _fetchCommit(
           run,
-          ['init', '-q', git],
-          null,
-          'git init for ${catalog.name}',
+          '${scratch.path}${Platform.pathSeparator}source-${fetched.length}',
+          catalog.name,
+          source,
         );
-        await _git(
-          run,
-          ['fetch', '-q', '--depth', '1', source.gitUrl!, source.commit!],
-          git,
-          'fetching ${catalog.name} (${source.gitUrl} at ${source.commit}) failed',
-        );
-        final got = (await _git(
-          run,
-          ['rev-parse', 'FETCH_HEAD^{commit}'],
-          git,
-          'reading what was fetched for ${catalog.name}',
-        )).trim();
-        if (got != source.commit) {
-          throw AssetInputsException(
-            'catalog ${catalog.name}: asked for commit ${source.commit}, got $got',
-          );
-        }
         rev = source.commit!;
       } else {
         git = repoDir.path;
@@ -557,4 +543,32 @@ Future<void> _checkCopy(
       'a line-ending change or an export attribute altered it',
     );
   }
+}
+
+/// Fetches [source]'s commit into a new repository at [git], and checks that it got the commit it asked for.
+Future<String> _fetchCommit(
+  RunProcess run,
+  String git,
+  String name,
+  AssetSource source,
+) async {
+  await _git(run, ['init', '-q', git], null, 'git init for $name');
+  await _git(
+    run,
+    ['fetch', '-q', '--depth', '1', source.gitUrl!, source.commit!],
+    git,
+    'fetching $name (${source.gitUrl} at ${source.commit}) failed',
+  );
+  final got = (await _git(
+    run,
+    ['rev-parse', 'FETCH_HEAD^{commit}'],
+    git,
+    'reading what was fetched for $name',
+  )).trim();
+  if (got != source.commit) {
+    throw AssetInputsException(
+      'catalog $name: asked for commit ${source.commit}, got $got',
+    );
+  }
+  return git;
 }
