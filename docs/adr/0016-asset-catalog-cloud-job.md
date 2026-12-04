@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-21
 
-Design. Two runs have been made for it: step 0, the capture of Xcode's own `actool` invocations (2026-11-21, 3 min 4 s; section 5), and the proof run, which replayed the recipe next to Xcode's own build (2026-12-04, 3 min 56 s; section 12). The observations are in `docs/formats/assets-car-recipe.md`. Nothing of the job itself is built. Every macOS run of this design needs the maintainer's word RUN.
+Design. Two runs have been made for it: step 0, the capture of Xcode's own `actool` invocations (2026-11-21, 3 min 4 s; section 5), and the proof run, which replayed the recipe next to Xcode's own build (2026-12-04, 3 min 56 s; section 12). The observations are in `docs/formats/assets-car-recipe.md`. The job and the assembler side are built (pull requests 48 and 49) and have not run on macOS. Every macOS run of this design needs the maintainer's word RUN.
 
 ## Context
 
@@ -280,6 +280,17 @@ By the pass rule below, the recipe passes: the app and the probe are byte-equal,
 **Cost:** measured, 4 macOS minutes billed for a run of 3 min 56 s (section 9). The job's `timeout-minutes` stayed 30, and each new step had its own limit.
 
 **How it was started:** prepared as step 0 was: a pull request for the workflow and the four scripts (pull request 47), and a branch of the private test repository with a copy of them under the file name that repository registers. The maintainer started it, after `RUN`, from the Actions page. Next: the job and the assembler are built in their own pull requests (no minutes), and the first `compile` on real inputs follows, with the owner's reference and its own `RUN`.
+
+## 13. The first compile on real inputs
+
+Prepared, not started. It runs the job (sections 2 to 7), as `packages/wincode_cli/templates/wincode-assets.yml` (pull request 48), in the owner's private repository, on a throwaway branch made at the commit that the reference was built from. The owner's names are in the maintainer's private notes; the outline is generic.
+
+1. **The branch.** From the reference commit: the workflow file with `WINCODE_COMMIT` set to the winCode commit that holds the plan tool and the recipe, `wincode-assets.json` (the app's catalog as a `repo` source, each package's catalog as a `git` source at a full commit), and `reference/<catalog name>/Assets.car` (the Xcode-built copy's catalogs; they are the owner's art and stay in the owner's repository). The maintainer pushes the branch. A repository dispatches only a workflow whose file is on its default branch, so the workflow file takes the name of a dispatchable workflow that the repository already has; on the branch, the branch's copy runs, and the default branch is not changed.
+2. **`RUN`**, from the maintainer, as for every macOS run.
+3. **The start**, by the maintainer: on the Actions page, that workflow, that branch, `determinism` ticked; or `gh workflow run <file> --ref <branch> -f determinism=true`, which checks the inputs against the branch's file. A coding agent does not start it.
+4. **The reading**, by the agent, the same day (the artifact is kept for 1 day): the manifest, the `assetutil` dump of each catalog, rung 1 against the reference, the determinism result, and what differs.
+5. **The cost**: about 2 to 3 macOS minutes and 3 to 5 Linux minutes, in the owner's account. 0 macOS minutes when the Actions cache holds the hash. About 1 when the runner's Xcode is not the one named.
+6. **What it settles**: whether the recipe reproduces the reference's entries for the real catalogs (vector, PDF, packed, an app icon of real size), and whether `actool` is deterministic for them (decision 5). **What it does not**: that an IPA assembled from these files is accepted and shows the icon, which is rung 3 in the next build, with `UPLOAD`.
 
 ## Consequences
 
