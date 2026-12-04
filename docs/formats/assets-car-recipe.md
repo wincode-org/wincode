@@ -100,11 +100,66 @@ The app's three dumps are equal except for `Timestamp`, and so are the two packa
 
 **Loose icon PNGs and `--compress-pngs`.** The flag was passed (the invocation above), and the two loose PNGs in `<app>` are plain PNG files. A store IPA that Xcode made elsewhere (not part of this run) has the `CgBI` chunk as the first chunk of its two loose icon PNGs. So in the `build` action the flag does not give the CgBI variant. Where that conversion happens (the `archive` action or the export, or in another tool) is not known from this run.
 
-### What this run does not show
+### What this run does not show (the proof run, below, answers the first two)
 
-- **The `archive` and export actions.** Every file above comes from the `build` action. Whether `archive` runs the same invocation and gives the same `Assets.car`, and where the loose PNGs become CgBI, is open.
-- **Whether `actool`, started alone with the invocation above, gives the same bytes.** Not tried. Nor whether the `--print-asset-tag-combinations` pass, the `GenerateAssetSymbols` pass, or `--compress-pngs` changes the bytes of `Assets.car` or of the PNGs.
+- **The `archive` and export actions** (the proof run answers the archive; the export is open). Every file above comes from the `build` action. Whether `archive` runs the same invocation and gives the same `Assets.car`, and where the loose PNGs become CgBI, is open.
+- **Whether `actool`, started alone with the invocation above, gives the same bytes** (answered below). Nor whether the `--print-asset-tag-combinations` pass, the `GenerateAssetSymbols` pass, or `--compress-pngs` changes the bytes of `Assets.car` or of the PNGs.
 - **Whether the same input gives the same bytes on another run, runner image or Xcode build.** Only one runner image was used, and the earlier runs recorded sizes, not the SHA-256 of `Assets.car`.
 - **Other catalogs.** No vector or PDF image set, no colour set and no accent colour (the colour set of `assets-car-launch-assets.md` was compiled with another invocation), and no flag that a catalog or a build setting of that kind would add.
 - **A package that declares another deployment target than the app,** and an app whose `IPHONEOS_DEPLOYMENT_TARGET` is not 15.0.
 - **The `unthinned` variant.** No build ran it.
+
+## The proof run
+
+### The run
+
+- **Run 47323376814** (2026-12-04, run 7 of the workflow in the private test repository, 3 min 56 s, billed 4 macOS minutes): the oracle workflow as pull request 47 extends it (the steps that start with "Proof"), on `macos-26`. The same versions as the capture run: macOS 26.7.2 (25G332), Xcode 26.6 (17F113), `actool` 26.6 (24765), Flutter 3.47.7.
+- **What it did:** started `actool` alone with the recipe's line (`tools/asset-recipe/recipe.json`, run by `compile.py`, nothing of Xcode's build around it) on the catalogs that Xcode had just built, and compared the files byte for byte (SHA-256) with Xcode's own. It also built an archive of the template app (`flutter build ipa --no-codesign`) and a plain package with a richer catalog.
+- **Recorded** (artifact `xcode-dumps`, folder `proof/`): `replay-report.txt`, `replay.json`, `assetutil-<replay>.json`, every replay's folder with its command, output and exit status, `archive-build.log`, `archive-build.actool.txt`, `probe-rich-build.log`.
+
+### Observations
+
+**1. The recipe reproduces Xcode's bytes for the app catalog.** Replayed alone, `actool` wrote files equal to Xcode's, for the `build` action and for the archive:
+
+| File | Size | SHA-256 | Xcode `build` | Xcode `archive` |
+| --- | ---: | --- | --- | --- |
+| `Assets.car` | 66,920 | `f718b33e…987352` (as in the capture) | equal | equal |
+| `AppIcon60x60@2x.png` | 987 | `9d328d1d…80121c` | equal | equal |
+| `AppIcon76x76@2x~ipad.png` | 1,362 | `29a53a06…c3996` | equal | equal |
+| partial `Info.plist` | 713 | `b974a0c3…95c2a` | equal to Xcode's `thinned` file | not compared |
+
+The partial `Info.plist` has the same SHA-256 as the one of the earlier icon sample (a different invocation and a different icon set, the same icon name `AppIcon`).
+
+**2. The archive makes the same files.** The archive's `Assets.car` and both PNGs equal the `build` action's, byte for byte. Its log runs the same two tasks with the same flags in the same order (`GenerateAssetSymbols`, then `CompileAssetCatalogVariant thinned`; the tag-combination pass and `--version` once); only the paths differ, and `--compile` points into the archive's intermediates. In both actions, the files in Xcode's `thinned` folder equal the files that `LinkAssetCatalog` put into the `.app`: that step copied them unchanged.
+
+**3. Package catalogs.** The probe catalog replayed equals the bundles of probe A and probe B (`e25626d6…`, 18,248 bytes). The rich catalog, replayed, does **not** equal Xcode's file:
+
+| | Size | SHA-256 |
+| --- | ---: | --- |
+| Xcode (package built alone) | 28,824 | `12bdce49a6055e49913724b775c1b1d714f62e168ff845d7807e5b8a8c4a83b0` |
+| Replay | 28,824 | `a9d7109aafcd9a3c684e7008c7939f0db791afad58863cd4894c6f418b514787` |
+
+The sizes are equal, and `assetutil --info` of the two files has the same header and the same 16 entries (all fields except `Timestamp`). The command lines are equal apart from paths (Xcode's `CompileAssetCatalogVariant thinned` of `ProbeRich_ProbeRich` against the replay's). The catalog's 16 entries are: 2 "Color" (the second is the dark variant), 9 "Image" (`Photo` at three scales, and the PDF and the SVG each rendered at three scales), 3 "PackedImage" and 2 "Vector" (the PDF, 3,742 bytes on disk; the SVG, 361).
+
+**4. Determinism.** The app recipe run twice gave identical files, and so did the bundle recipe on the probe catalog. The rich catalog was replayed once, and Xcode built it once.
+
+**5. Ablations on the app catalog** (each compared with Xcode's `build` files):
+
+| Replay | `Assets.car` | Loose PNGs |
+| --- | --- | --- |
+| The recipe's line | equal | equal |
+| `--print-asset-tag-combinations` run first | equal | equal |
+| without `--compress-pngs` | equal | **differ**: 862 and 1,226 bytes (Xcode's: 987 and 1,362), still plain PNG |
+| the symbol pass's flags added (`--bundle-identifier`, `--generate-*`) | nothing written | nothing written: `actool` exited 0 and wrote no file into the `--compile` folder |
+| `--enable-on-demand-resources NO` instead of `YES` | equal | equal |
+
+So, for this catalog: the tag-combination pass changes no byte; the symbol pass writes none of the delivered files; the on-demand-resources value changes none; and `--compress-pngs` changes the loose PNGs (and not `Assets.car`), in a way that makes them bigger.
+
+**6. CgBI.** The replayed PNGs, Xcode's `build` PNGs and Xcode's archive PNGs all have `IHDR` as the first chunk: plain PNG files. A store IPA that Xcode made elsewhere has the `CgBI` chunk first. So neither `actool --compress-pngs`, nor the `build` action, nor the `archive` action writes the CgBI variant for the template app. Where it comes from (the export, or another tool) is not shown.
+
+### What the proof run does not show
+
+- **Why the rich catalog's bytes differ.** The run kept the replay's file but not Xcode's, and ran each only once. It cannot tell whether `actool` is not deterministic for vector, PDF, SVG, packed or colour renditions, or whether Xcode's invocation differs in something the command line does not show.
+- **The export.** No IPA was made.
+- **Another runner image or Xcode build,** a real package's catalog, an accent colour, a deployment target other than 15.0, and the `unthinned` variant.
+- **Whether an IPA with plain loose PNGs, where a store build has CgBI ones, is accepted and shows the same icon on a device.**
