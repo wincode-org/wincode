@@ -180,7 +180,7 @@ Minutes only, as in ADR-0015: winCode shows no prices. The macOS multiplier that
 | Run | macOS minutes billed | Linux minutes billed | Status |
 | --- | ---: | ---: | --- |
 | Step 0, the capture (the oracle workflow, extended) | 4 (the run took 3 min 4 s) | 0 | Measured, run 44903169894. The estimate was 3 to 4 |
-| The proof run (section 12) | about 5 to 6 | 0 | Estimate: step 0's run, plus an archive of the template app (about 1 to 1.5 minutes) and the replays |
+| The proof run (section 12) | about 5 to 7 | 0 | Estimate: step 0's run, plus an archive of the template app (about 1 to 1.5 minutes) and the replays |
 | `compile`, the first time on real inputs (with the determinism check and the reference compare) | about 2 to 3 | 2 | Estimate: no Flutter, no pods, no build of the app |
 | `compile`, later, hash changed | about 2 | 2 | Estimate |
 | Hash already in the PC's store | 0 | 0 | No run |
@@ -218,7 +218,7 @@ The first run is not the job. It is the oracle workflow (`oracle-reference-build
 
 **Why not the job first.** The job has no Xcode build to compare with. The capture left three questions that only a comparison answers: does `actool`, started alone with Xcode's line, give Xcode's bytes; does the `archive` action differ from `build`; and where do the loose icon PNGs become CgBI.
 
-**New files** (one pull request, no macOS minute): `tools/asset-recipe/recipe.json`, the recipe of section 5 for the two kinds, and `tools/asset-recipe/compile.py`, which fills the placeholders, runs `actool` and saves the command line, the output and the exit status. The job's step 3 will run the same script, so the proof run tests the code that the job uses.
+**New files** (one pull request, no macOS minute): `tools/asset-recipe/recipe.json`, the recipe of section 5 for the two kinds, `tools/asset-recipe/compile.py`, which fills the placeholders, runs `actool` and saves the command line, the output and the exit status; `rich_catalog.py`, which writes the generated rich catalog; and `proof.py`, which replays, compares and reports. Each has a self-test that uses stand-ins for Apple's tools. The job's step 3 will run `compile.py`, so the proof run tests the code that the job uses.
 
 **Inputs** (none comes from an owner):
 
@@ -238,19 +238,19 @@ The first run is not the job. It is the oracle workflow (`oracle-reference-build
    | The probe catalog | `Assets.car` of probe A and of probe B |
    | The rich catalog | `Assets.car` of its bundle, built by `xcodebuild` |
 
-5. **Four ablations** on the app catalog, each compared with Xcode's: the recipe run twice (determinism); with the tag-combination pass run first; without `--compress-pngs`; with the symbol pass's flags added. And the bundle recipe run twice.
+5. **Four ablations** on the app catalog, each compared with Xcode's files and with the plain replay: with the tag-combination pass run first; without `--compress-pngs`; with the symbol pass's flags added; and with the package kind's value of `--enable-on-demand-resources` (`NO`). **A determinism check:** the app recipe and the bundle recipe, each run twice.
 6. **`assetutil --info`** of every replayed `Assets.car`; where the bytes differ, the replay's and Xcode's dumps without `Timestamp`, diffed.
 7. **`replay-report.txt`:** one line per comparison (equal or not, sizes, SHA-256), the ablations, and the `CgBI` test. Uploaded with the rest of `xcode-dumps`.
 
 **It reports, it does not fail on a difference.** A run that finds one is a result, not a loss. It fails only when a step cannot run at all, as the capture's last step does.
 
-**What it settles.** Whether the recipe reproduces Xcode's files, and if not, how it differs. Whether replay is deterministic. Whether the tag-combination pass or `--compress-pngs` change any byte. Whether the archive's files equal the build's. Whether the loose PNGs are CgBI in the archive. If they are not, the conversion happens in the export or later, and the job never makes them: they stay copied from the Xcode-built copy. A converter from a plain PNG to the CgBI variant would be a separate clean-room task, and not necessary for the store to accept the app.
+**What it settles.** Whether the recipe reproduces Xcode's files, and if not, how it differs. Whether replay is deterministic. Whether the tag-combination pass, `--compress-pngs`, the symbol pass's flags or the on-demand-resources value change any byte. Whether the archive's files equal the build's. Whether the loose PNGs are CgBI in the archive. If they are not, the conversion happens in the export or later, and the job never makes them: they stay copied from the Xcode-built copy. A converter from a plain PNG to the CgBI variant would be a separate clean-room task, and not necessary for the store to accept the app.
 
 **What it does not settle.** Real packages' catalogs, a catalog with an accent colour, an app or a package that declares another deployment target, another Xcode build, the export step itself, and the job's own plumbing (plan, cache, deliver, manifest, assembler).
 
 **Pass.** Every `Assets.car` comparison equal in bytes; or, where the bytes differ, every `assetutil` entry equal (all fields except `Timestamp`) and the differences listed, which makes rung 1's criterion the standard for the job. Any other result is reported and the recipe is corrected before the job is built.
 
-**Cost:** about 5 to 6 macOS minutes billed (section 9). The job's `timeout-minutes` stays 30, and each new step has its own limit.
+**Cost:** about 5 to 7 macOS minutes billed (section 9). The job's `timeout-minutes` stays 30, and each new step has its own limit.
 
 **How it is started:** prepared as step 0 was: a pull request for the workflow and the two files, and a branch of the private test repository with a copy of them under the file name that repository registers. The maintainer starts it, after `RUN`, with their own token. After it: the note and this record are corrected from the report, then the job and the assembler are built in their own pull requests (no minutes), and the first `compile` on real inputs follows, with the owner's reference and its own `RUN`.
 
