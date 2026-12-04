@@ -116,6 +116,8 @@ def self_test():
     failures += _expect("one device", " ".join(build_args(recipe, "bundle", {**settings, "target_devices": ["iphone"]}))
                         .count("--target-device"), 1)
     failures += _expect("recipe hash is stable", recipe_sha256(recipe), recipe_sha256(json.loads(json.dumps(recipe))))
+    # The same value as packages/wincode_core/test/asset_inputs_test.dart: plan (Dart) and compile (Python) both name it.
+    failures += _expect("recipe hash equals the Dart one", recipe_sha256(recipe), "698cd797b8e247ae1cae3ea6732a5d9a571a73fe9c9765d245dd7140f4759006")
 
     if os.name == "posix":
         with tempfile.TemporaryDirectory() as tmp:
