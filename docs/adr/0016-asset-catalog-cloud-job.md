@@ -19,7 +19,7 @@ winCode's own `Assets.car` writer is the clean-room track (PNG only for now; no 
 - The inputs are named in a file and hashed. The hash is the cache key. A hash that has been made before costs no macOS minute.
 - The flags are Xcode's own, from a capture of Xcode's invocations (done: section 5). They are not written from memory.
 - The recipe was proven before the job is built: a run replayed it next to Xcode's own build of the same catalogs and compared the bytes (section 12: equal for the app catalog and the probe; for a richer catalog the entries are equal and the bytes are not).
-- The output is the files and a `manifest.json`. The assembler takes the manifest as the producer of rows 7 and 8 (the catalogs) and checks every file against it. Row 9 (the loose PNGs) only if the maintainer decides to try plain PNGs (section 10, decision 4).
+- The output is the files and a `manifest.json`. The assembler takes the manifest as the producer of rows 7 to 9 (the catalogs and the loose PNGs) and checks every file against it. The loose PNGs are the plain ones that `actool` writes, tested at rung 3 in the next build (section 10, decision 4).
 - The output is checked in three rungs: `assetutil` against the reference, the Simulator, TestFlight with a device (section 8).
 - Nothing in the job needs a secret, a signature or an Apple account.
 
@@ -27,7 +27,7 @@ winCode's own `Assets.car` writer is the clean-room track (PNG only for now; no 
 
 | Kind | Count in the measured app | Output |
 | --- | ---: | --- |
-| App catalog (app icon, launch colour and image) | 1 | `Assets.car`; `partial-Info.plist`, which holds the `CFBundleIcons` keys. The loose icon PNGs (`AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png` in the capture): `actool` writes them as plain PNGs, equal to Xcode's; the reference has CgBI ones. Delivered only if the maintainer decides so (section 10, decision 4) |
+| App catalog (app icon, launch colour and image) | 1 | `Assets.car`; `partial-Info.plist`, which holds the `CFBundleIcons` keys. The loose icon PNGs (`AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png` in the capture): `actool` writes them as plain PNGs, equal to Xcode's; the reference has CgBI ones. Delivered as `actool` writes them (decision 4, section 10), and tested at rung 3 in the next build |
 | Package catalog (vector, PDF and PNG image sets) | 4 | one `Assets.car` each, for the package's resource bundle |
 
 The files are Apple tools' output, so the job never publishes them: it runs only in a private repository (section 2).
@@ -142,13 +142,15 @@ The package's line has no `--app-icon` and has `NO`.
 resources/<inputs_sha256>/
   manifest.json
   app/Assets.car
+  app/AppIcon60x60@2x.png            (plain PNG, as actool writes it)
+  app/AppIcon76x76@2x~ipad.png       (plain PNG)
   app/partial-Info.plist
   package-one/Assets.car
   ...
   checks/   versions.txt, actool-<name>.txt, assetutil-<name>.json, rung1.txt
 ```
 
-The app's two loose icon PNGs are not in the output yet. `actool` writes them as plain PNGs, equal to Xcode's `build` and `archive` output; the reference's are CgBI. They stay copied from the Xcode-built copy unless the maintainer decides to try the plain ones (section 10, decision 4).
+The app's two loose icon PNGs are in the output as `actool` writes them: plain PNGs, equal to Xcode's `build` and `archive` output, while the reference's are CgBI (decision 4, section 10). Rung 3 tests them. If App Store Connect or the device rejects them or shows the icon wrongly, the assembler goes back to copying the reference's, with the job's `Assets.car` and `partial-Info.plist`.
 
 `manifest.json` holds: the format; `inputs_sha256`; the Xcode, `actool`, `assetutil` and SDK versions; for each catalog its name, kind, source (the commit and folder, or the repo path) and tree ID; for each delivered file its path, size, SHA-256, `install` path and producer-matrix row; the `actool` command line with placeholders; the warnings; and the result of the checks. It holds no bundle ID and no path of the user's.
 
@@ -159,7 +161,7 @@ The app's two loose icon PNGs are not in the output yet. `actool` writes them as
 - compares `partial-Info.plist`'s icon keys with the `Info.plist` that it merges, and reports a difference. Taking those keys from it is a later step;
 - with no manifest, keeps today's behaviour: copy from the Xcode-built copy.
 
-Rows 7 and 8 of the matrix then read "made by the cloud job", with "Proven" only after rung 3. Row 9 stays "copied" until section 12 settles the loose PNGs.
+Rows 7 to 9 of the matrix then read "made by the cloud job", with "Proven" only after rung 3.
 
 ## 8. How the output is checked
 
@@ -195,15 +197,14 @@ The estimates are replaced by the first runs' measured times. After that, a run 
 - The maintainer starts the run, from their own terminal or the Actions page, with their own token. A coding agent never holds the token and never dispatches.
 - **`UPLOAD`**, exactly, for the build made with the job's files, as for every upload.
 
-Decisions for the maintainer. Decided on 2026-12-04, each as recommended:
+Decisions of the maintainer, 2026-12-04. 1 to 3 as recommended:
 
 1. **Which repository runs what.** The proof run in the private test repository, with generated, generic catalogs only (section 12); the first `compile` on real inputs in the owner's private repository, because the reference and the real art are the owner's and never go into a shared or test repository. The four packages' catalogs (public sources, pinned by commit) can go to either.
 2. **The archive in the proof run.** Included. It answered, in the same run, that the `archive` action makes the same files as `build` and that its PNGs are plain too.
 3. **Rung 2.** Skipped for this job (section 8).
 
-Open, with a recommendation:
-
-4. **The loose icon PNGs.** The job can write the plain PNGs that `actool` makes, equal to Xcode's `build` and `archive` output. A store IPA has CgBI ones, made by a step after the archive. Either keep copying the reference's CgBI PNGs (needs an Xcode-built copy, as today), or deliver the plain ones and test them at rung 3, the next build. Recommended: try the plain ones at rung 3, because it removes the last need for an Xcode-built copy. If App Store Connect or the device rejects them or shows the icon wrongly, go back to copying.
+4. **The loose icon PNGs.** Decided on 2026-12-04: deliver the plain PNGs that `actool` makes, equal to Xcode's `build` and `archive` output, and test them at rung 3 (TestFlight and the maintainer's iPhone) in the next build. A store IPA has CgBI ones, made by a step after the archive. If App Store Connect or the device rejects the plain ones or shows the icon wrongly, the assembler goes back to copying the reference's CgBI PNGs.
+5. **The rich catalog's bytes.** Decided on 2026-12-04: no extra run. The first `compile` on real inputs has the determinism option (section 6, step 4), which settles whether the replay is deterministic.
 
 ## 11. Risks and what is not known
 
@@ -240,7 +241,7 @@ By the pass rule below, the recipe passes: the app and the probe are byte-equal,
 
 - The recipe of section 5 stands as written. Nothing in it changes.
 - For catalogs with vector, PDF, SVG or colour renditions, "equal bytes" is not yet a test; rung 1's criterion (entries equal) is. Whether the byte difference is `actool` not being deterministic for those renditions, or something in Xcode's invocation that the command line does not show, is not known: the run kept the replay's file but not Xcode's, and made each once. The first `compile` on real inputs has the determinism option (section 6, step 4), which compiles each catalog twice: two equal replays would say that the replay is deterministic and that the difference with Xcode's lies in the environment; two different ones would say that `actool` is not deterministic. Recommended: no extra run for this.
-- The loose PNGs: the job can write the plain ones. Whether a store IPA with plain PNGs where Xcode's export puts CgBI ones is accepted and shows the icon is rung 3's question (section 10, decision 4).
+- The loose PNGs: the job can write the plain ones. Whether a store IPA with plain PNGs where Xcode's export puts CgBI ones is accepted and shows the icon is rung 3's question: decision 4 (section 10) delivers them and tests them in the next build.
 
 **Why not the job first.** The job has no Xcode build to compare with. The capture left three questions that only a comparison answers: does `actool`, started alone with Xcode's line, give Xcode's bytes; does the `archive` action differ from `build`; and where do the loose icon PNGs become CgBI.
 
@@ -283,7 +284,7 @@ By the pass rule below, the recipe passes: the app and the probe are byte-equal,
 ## Consequences
 
 - An app whose catalogs change no longer needs a full build on a Mac, and an app with no Xcode-built copy can get its catalogs at all. The Mac does one thing, in a job of a few minutes, and only when an input changes.
-- Rows 7 and 8 of the matrix change from "copied" to "made by the cloud job" once rung 3 passes. Row 9 (the loose PNGs) stays "copied" unless the maintainer decides to try plain PNGs (section 10, decision 4). Its old wording ("`--compress-pngs`, which writes Apple's CgBI variant") is corrected by pull request 46. The storyboard needs nothing (row 10).
+- Rows 7 and 8 of the matrix change from "copied" to "made by the cloud job" once rung 3 passes. Row 9 (the loose PNGs) changes too, with plain PNGs as the delivered form (section 10, decision 4), unless rung 3 sends the assembler back to copying. Its old wording ("`--compress-pngs`, which writes Apple's CgBI variant") is corrected by pull request 46. The storyboard needs nothing (row 10).
 - A new file contract (`wincode-assets.json`, `recipe.json`, `manifest.json`) and a private repository per user have to be kept. Each new Xcode build needs a new capture.
 - Not decided here: the `wincode` commands that compute the hash, check the store, dispatch and download. They are a later part, as `build` was.
 - Revisit when winCode's own `Assets.car` writer covers vector and packed renditions: the job then stays only as the oracle that the writer is checked against.
