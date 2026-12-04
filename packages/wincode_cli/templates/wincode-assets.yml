@@ -1,0 +1,188 @@
+# wincode-assets-contract: 1
+# The reference workflow for the asset catalog job (winCode ADR-0016): it compiles asset catalogs (`Assets.car`) with
+# Apple's `actool` on a GitHub-hosted macOS runner, only when the inputs changed. Copy it to
+# .github/workflows/wincode-assets.yml in the app's repository, beside wincode-ios.yml, and write wincode-assets.json
+# there (the input file; ADR-0016, section 3).
+#
+# The values that the owner of the repository sets are WINCODE_COMMIT, XCODE_APP, INPUTS_FILE and the runner labels.
+# WINCODE_COMMIT is the full commit of wincode-org/wincode whose tools/asset-recipe and packages/wincode_core this run
+# uses: it pins the recipe, and the recipe's hash is part of the hash of the inputs. The workflow refuses anything else
+# than 40 lower-case hexadecimal characters.
+#
+# Three jobs. `plan` (Linux) fetches each source at its full commit, copies the catalog folders, makes the hash of the
+# inputs from git tree IDs, and looks the hash up in the Actions cache without downloading it. `compile` (macOS) runs
+# only when the cache missed: it checks the Xcode and actool versions, runs actool with the recipe, writes
+# manifest.json (the SHA-256 of every file), and saves the cache. `deliver` (Linux) restores the entry and uploads it as
+# the artifact wincode-assets-<first 12 characters of the hash>, with manifest.json.sha256.
+#
+# The files are Apple tools' output: this workflow stops, before any macOS job exists, unless the repository is private.
+# There is no secret, no signature and no Apple account here, and `permissions` is read-only. Do not add any.
+#
+# Inputs reach the shell only as environment variables of their steps, never as ${{ inputs.* }} inside run:.
+name: wincode-assets
+run-name: wincode-assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      determinism:
+        description: Compile every catalog twice and compare the files (report only; for the first run on real inputs)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # The full commit of wincode-org/wincode that holds the recipe and the plan tool this run uses.
+  WINCODE_COMMIT: ""
+  # The Xcode that the input file names (its version and build), on the macOS image.
+  XCODE_APP: /Applications/Xcode_26.6.app
+  # The input file, in this repository.
+  INPUTS_FILE: wincode-assets.json
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      inputs_sha256: ${{ steps.plan.outputs.inputs_sha256 }}
+      short: ${{ steps.plan.outputs.short }}
+      hit: ${{ steps.cache.outputs.cache-hit }}
+    steps:
+      - name: Stop unless the repository is private and the commit is a full one
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          COMMIT: ${{ env.WINCODE_COMMIT }}
+        run: |
+          set -euo pipefail
+          if [ "$PRIVATE" != "true" ]; then
+            echo "::error::This workflow makes files with Apple's tools, and an artifact of a public repository can be downloaded by anyone. Run it in a private repository."
+            exit 1
+          fi
+          if ! printf '%s' "$COMMIT" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::WINCODE_COMMIT must be the full commit (40 lower-case hexadecimal characters) of wincode-org/wincode that holds the recipe."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wincode-org/wincode
+          ref: ${{ env.WINCODE_COMMIT }}
+          path: .wincode
+          persist-credentials: false
+          sparse-checkout: |
+            packages/wincode_core
+            tools/asset-recipe
+
+      - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
+        with:
+          sdk: 3.13.4
+
+      - name: Plan, fetch the sources and make the hash
+        id: plan
+        run: |
+          set -euo pipefail
+          cd .wincode/packages/wincode_core
+          dart pub get
+          dart run tool/assets_plan.dart \
+            --input "$GITHUB_WORKSPACE/$INPUTS_FILE" \
+            --recipe "$GITHUB_WORKSPACE/.wincode/tools/asset-recipe/recipe.json" \
+            --repo "$GITHUB_WORKSPACE" \
+            --out "$GITHUB_WORKSPACE/plan-out"
+
+      - name: Look the hash up in the cache, without downloading it
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: resources/${{ steps.plan.outputs.inputs_sha256 }}
+          key: wincode-assets-${{ steps.plan.outputs.inputs_sha256 }}
+          lookup-only: true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wincode-assets-inputs
+          path: plan-out/
+          retention-days: 1
+
+  compile:
+    needs: plan
+    # Only when the cache missed: a hash that has been made before costs no macOS minute.
+    if: needs.plan.outputs.hit != 'true'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # reference/<catalog name>/Assets.car, when it exists: the Xcode-built copy's catalogs, for rung 1.
+          sparse-checkout: reference
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wincode-org/wincode
+          ref: ${{ env.WINCODE_COMMIT }}
+          path: .wincode
+          persist-credentials: false
+          sparse-checkout: tools/asset-recipe
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wincode-assets-inputs
+          path: plan-out
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE_APP"
+
+      - name: Compile
+        env:
+          HASH: ${{ needs.plan.outputs.inputs_sha256 }}
+          DETERMINISM: ${{ inputs.determinism }}
+        run: |
+          set -eo pipefail
+          extra=()
+          if [ -d reference ]; then extra+=(--reference reference); fi
+          if [ "$DETERMINISM" = "true" ]; then extra+=(--determinism); fi
+          python3 .wincode/tools/asset-recipe/compile_job.py \
+            --plan plan-out/plan.json --inputs plan-out \
+            --recipe .wincode/tools/asset-recipe/recipe.json \
+            --out "resources/$HASH" ${extra[@]+"${extra[@]}"}
+
+      - name: Save the result in the cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: resources/${{ needs.plan.outputs.inputs_sha256 }}
+          key: wincode-assets-${{ needs.plan.outputs.inputs_sha256 }}
+
+  deliver:
+    needs: [plan, compile]
+    # After a compile, or when the cache already held the result.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.compile.result == 'success' || needs.compile.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Restore the result
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: resources/${{ needs.plan.outputs.inputs_sha256 }}
+          key: wincode-assets-${{ needs.plan.outputs.inputs_sha256 }}
+          fail-on-cache-miss: true
+
+      - name: Anchor the manifest
+        env:
+          HASH: ${{ needs.plan.outputs.inputs_sha256 }}
+        run: |
+          set -euo pipefail
+          cd "resources/$HASH"
+          sha256sum manifest.json >manifest.json.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wincode-assets-${{ needs.plan.outputs.short }}
+          path: resources/${{ needs.plan.outputs.inputs_sha256 }}/
+          retention-days: 1

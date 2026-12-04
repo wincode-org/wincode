@@ -8,6 +8,19 @@ export 'src/app_snapshot.dart'
         finishAppBinary,
         genSnapshotArguments,
         wrapInFat;
+export 'src/asset_inputs.dart'
+    show
+        AssetCatalog,
+        AssetInputs,
+        AssetInputsException,
+        AssetPlan,
+        AssetSource,
+        PlannedCatalog,
+        assetInputsSha256,
+        assetRecipeSha256,
+        assetsContract,
+        canonicalInputsText,
+        planAssetInputs;
 export 'src/build_settings.dart' show BuildSettings, resolveBuildSettings;
 export 'src/certificate.dart'
     show
