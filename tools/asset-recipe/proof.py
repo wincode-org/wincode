@@ -164,6 +164,12 @@ class Proof:
         return [a for a in args if a != "--compress-pngs"]
 
     @staticmethod
+    def with_odr_no(args, scratch):
+        """The app line with the package kind's value of --enable-on-demand-resources."""
+        i = args.index("--enable-on-demand-resources")
+        return args[:i + 1] + ["NO"] + args[i + 2:]
+
+    @staticmethod
     def with_symbols(args, scratch):
         return args + ["--bundle-identifier", "dev.wincode.spike.counter",
                        "--generate-swift-asset-symbols", str(scratch / "symbols.swift"),
@@ -205,7 +211,8 @@ class Proof:
             self.replay("app-tags-first", "app", app_catalog, before=self.tag_pass)
             self.replay("app-no-compress-pngs", "app", app_catalog, modify=self.without_compress)
             self.replay("app-symbol-flags", "app", app_catalog, modify=self.with_symbols)
-        self.section("the replays (ablations: tag pass first; no --compress-pngs; the symbol pass's flags added)", replays)
+            self.replay("app-odr-no", "app", app_catalog, modify=self.with_odr_no)
+        self.section("the replays (ablations: tag pass first; no --compress-pngs; the symbol pass's flags added; the package kind's on-demand-resources value)", replays)
 
         def r(label, name="Assets.car"):
             return self.replays.get(label, (self.work / label, None))[0] / name
@@ -248,7 +255,7 @@ class Proof:
         self.section("determinism: the same recipe run twice", determinism)
 
         def ablations():
-            for label in ["app-tags-first", "app-no-compress-pngs", "app-symbol-flags"]:
+            for label in ["app-tags-first", "app-no-compress-pngs", "app-symbol-flags", "app-odr-no"]:
                 for n in ["Assets.car"] + PNGS:
                     self.compare(f"{label} {n}", label, r(label, n), "Xcode Runner.app", build_app / n, car=n == "Assets.car")
                     self.compare(f"{label} {n}", label, r(label, n), "replay app-1", r("app-1", n), car=n == "Assets.car")
@@ -374,6 +381,8 @@ def self_test():
         same = AssetUtil(str(util)).compare(t / "app-counter/Runner.app/Assets.car", thinned / "Assets.car")
         expect("Timestamp is ignored (the stand-in prints a new one at every call)", "all 1 entries are equal" in same)
         expect("determinism lines", "EQUAL      app run 1 vs run 2 Assets.car" in report)
+        expect("the on-demand-resources ablation changes the car (the stand-in hashes the value)",
+               "DIFFERENT  app-odr-no Assets.car: app-odr-no" in report)
         expect("the no-compress ablation changes the PNGs", "DIFFERENT  app-no-compress-pngs AppIcon60x60@2x.png" in report)
         expect("CgBI test", "plain PNG  replay app-1: AppIcon60x60@2x.png" in report)
         expect("report and json written", (tmp / "out/replay.json").is_file() and (tmp / "out/assetutil-app-1.json").is_file())
