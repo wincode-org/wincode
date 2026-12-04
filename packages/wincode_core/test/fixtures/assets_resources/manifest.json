@@ -1,0 +1,91 @@
+{
+  "format": 1,
+  "inputs_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "recipe_sha256": "698cd797b8e247ae1cae3ea6732a5d9a571a73fe9c9765d245dd7140f4759006",
+  "xcode": {
+    "version": "26.6",
+    "build": "17F113"
+  },
+  "actool": {
+    "bundle_version": "24765"
+  },
+  "catalogs": [
+    {
+      "name": "app",
+      "kind": "app",
+      "tree_id": "1111111111111111111111111111111111111111",
+      "source": {
+        "repo": "ios/Runner/Assets.xcassets"
+      },
+      "install": "Assets.car",
+      "minimum_deployment_target": "15.0",
+      "actool": "<catalog> --compile <out> --output-format human-readable-text --notices --warnings --export-dependency-info <dependencies> --output-partial-info-plist <partial_info_plist> --app-icon <app_icon> --compress-pngs --enable-on-demand-resources YES --development-region <development_region> <target_devices> --minimum-deployment-target <minimum_deployment_target> --platform iphoneos"
+    },
+    {
+      "name": "pkg",
+      "kind": "bundle",
+      "tree_id": "2222222222222222222222222222222222222222",
+      "source": {
+        "git": "https://example.com/o/p.git",
+        "commit": "3333333333333333333333333333333333333333",
+        "path": "S/Media.xcassets"
+      },
+      "install": "Pkg_Target.bundle/Assets.car",
+      "minimum_deployment_target": "16.0",
+      "actool": "<catalog> --compile <out> --output-format human-readable-text --notices --warnings --export-dependency-info <dependencies> --output-partial-info-plist <partial_info_plist> --compress-pngs --enable-on-demand-resources NO --development-region <development_region> <target_devices> --minimum-deployment-target <minimum_deployment_target> --platform iphoneos"
+    }
+  ],
+  "files": [
+    {
+      "path": "app/Assets.car",
+      "size": 45,
+      "sha256": "cefec9a3859d16b82983905d8d8574b1ed85798847f848cc7701935ed2b1c3b3",
+      "install": "Assets.car",
+      "row": 8
+    },
+    {
+      "path": "app/AppIcon60x60@2x.png",
+      "size": 17,
+      "sha256": "7de04c75b18992c87f37621deaa266fe7e5625864e337d0de1c20ae3a3ebc4e4",
+      "install": "AppIcon60x60@2x.png",
+      "row": 9
+    },
+    {
+      "path": "app/AppIcon76x76@2x~ipad.png",
+      "size": 17,
+      "sha256": "7de04c75b18992c87f37621deaa266fe7e5625864e337d0de1c20ae3a3ebc4e4",
+      "install": "AppIcon76x76@2x~ipad.png",
+      "row": 9
+    },
+    {
+      "path": "app/partial-Info.plist",
+      "size": 13,
+      "sha256": "6998c1a5eeae633b2e889b50d2e3c984a024749226938a98ea55e6e0c4f49641",
+      "install": null,
+      "row": null
+    },
+    {
+      "path": "pkg/Assets.car",
+      "size": 37,
+      "sha256": "5e95a3ba5f7449d1546385b0d196e885cc80d37199893b24e28538d0ac005df1",
+      "install": "Pkg_Target.bundle/Assets.car",
+      "row": 7
+    }
+  ],
+  "warnings": [],
+  "checks": {
+    "app": {
+      "determinism": {
+        "app/Assets.car": true,
+        "app/AppIcon60x60@2x.png": true,
+        "app/AppIcon76x76@2x~ipad.png": true,
+        "app/partial-Info.plist": true
+      }
+    },
+    "pkg": {
+      "determinism": {
+        "pkg/Assets.car": true
+      }
+    }
+  }
+}
