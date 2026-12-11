@@ -7,7 +7,7 @@ Design. Two runs have been made for it: step 0, the capture of Xcode's own `acto
 
 ## Context
 
-In the measured app (`docs/producer-matrix.md`) seven files are still made by a tool that runs only on a Mac: five compiled asset catalogs (`Assets.car`: the app's own, and one in each of four package resource bundles) and the two loose icon PNGs next to the app's catalog (rows 7 to 9). The matrix said that `actool --compress-pngs` writes those PNGs as CgBI; the runs did not show that (sections 5 and 12): `actool` writes plain PNGs, and the CgBI form of a store IPA is made by a later step. Every build so far copied all seven files from an Xcode-built copy of the same app.
+In the measured app (`docs/producer-matrix.md`) seven files are still made by a tool that runs only on a Mac: five compiled asset catalogs (`Assets.car`: the app's own, and one in each of four package resource bundles) and the two loose icon PNGs next to the app's catalog (rows 7 to 9). The matrix said that `actool --compress-pngs` writes those PNGs as CgBI. The capture and the proof run, on the template app's flat placeholder icon, gave plain PNGs (sections 5 and 12); the first compile on real inputs then showed that `actool` does write CgBI ones for a full-colour icon, equal to Xcode's (section 13, decision 4). Every build so far copied all seven files from an Xcode-built copy of the same app.
 
 That works for an app that has such a copy and whose catalogs did not change. A new app has no copy, and an app whose icon or whose package version changes has an out-of-date one. Nothing else in the IPA needs the Mac any more: build 17 has no storyboard, so `ibtool` is not needed either (row 10).
 
@@ -19,7 +19,7 @@ winCode's own `Assets.car` writer is the clean-room track (PNG only for now; no 
 - The inputs are named in a file and hashed. The hash is the cache key. A hash that has been made before costs no macOS minute.
 - The flags are Xcode's own, from a capture of Xcode's invocations (done: section 5). They are not written from memory.
 - The recipe was proven before the job is built: a run replayed it next to Xcode's own build of the same catalogs and compared the bytes (section 12: equal for the app catalog and the probe; for a richer catalog the entries are equal and the bytes are not).
-- The output is the files and a `manifest.json`. The assembler takes the manifest as the producer of rows 7 to 9 (the catalogs and the loose PNGs) and checks every file against it. The loose PNGs are the plain ones that `actool` writes, tested at rung 3 in the next build (section 10, decision 4).
+- The output is the files and a `manifest.json`. The assembler takes the manifest as the producer of rows 7 to 9 (the catalogs and the loose PNGs) and checks every file against it. The loose PNGs are the ones `actool` writes, in whatever form it writes them, tested at rung 3 in the next build (section 10, decision 4).
 - The output is checked in three rungs: `assetutil` against the reference, the Simulator, TestFlight with a device (section 8).
 - Nothing in the job needs a secret, a signature or an Apple account.
 
@@ -27,7 +27,7 @@ winCode's own `Assets.car` writer is the clean-room track (PNG only for now; no 
 
 | Kind | Count in the measured app | Output |
 | --- | ---: | --- |
-| App catalog (app icon, launch colour and image) | 1 | `Assets.car`; `partial-Info.plist`, which holds the `CFBundleIcons` keys. The loose icon PNGs (`AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png` in the capture): `actool` writes them as plain PNGs, equal to Xcode's; the reference has CgBI ones. Delivered as `actool` writes them (decision 4, section 10), and tested at rung 3 in the next build |
+| App catalog (app icon, launch colour and image) | 1 | `Assets.car`; `partial-Info.plist`, which holds the `CFBundleIcons` keys. The loose icon PNGs (`AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png` in the capture), as `actool` writes them: CgBI for the measured app's full-colour icon, plain palette PNGs for the template's flat placeholder, equal to Xcode's in both cases. Delivered as `actool` writes them (decision 4, section 10), and tested at rung 3 in the next build |
 | Package catalog (vector, PDF and PNG image sets) | 4 | one `Assets.car` each, for the package's resource bundle |
 
 The files are Apple tools' output, so the job never publishes them: it runs only in a private repository (section 2).
@@ -106,7 +106,7 @@ The recipe, `recipe.json`, holds for each kind (`app`, `bundle`) the argument li
 | `--enable-on-demand-resources` is a flag | It takes a value: `YES` for the app's catalog, `NO` for a package's |
 | Two kinds of recipe if the bundle's differs | Two kinds, and they differ in two places: `--app-icon AppIcon` (app only) and that value |
 | Xcode passes no `--errors` | Right, in every invocation of the capture |
-| `--compress-pngs` makes the loose icon PNGs CgBI | Not in the `build` action and not in the `archive`: the flag was passed and the two PNGs are plain PNG files in both. A store IPA made by Xcode has CgBI ones, so a later step (the export, or another tool) makes them; which one is open |
+| `--compress-pngs` makes the loose icon PNGs CgBI | Not for the template's flat placeholder icon, in the `build` action and in the `archive`: the flag was passed and the two PNGs are plain PNG files in both. For a full-colour icon it does: the first compile on real inputs gave CgBI PNGs equal to Xcode's (section 13) |
 
 **The recipe of each kind is the `CompileAssetCatalogVariant thinned` line,** flag for flag, in Xcode's order, as the note gives it. The app's line, with `<…>` for the placeholders:
 
@@ -123,7 +123,7 @@ The package's line has no `--app-icon` and has `NO`.
 
 - The recipe is the file-making invocation only. The symbol pass is not run, because its results are not delivered, and neither is the tag-combination pass. Section 12 tested it: the tag-combination pass changes no byte, and the symbol pass writes none of the delivered files, so the recipe stays this one line.
 - `--export-dependency-info` and `--output-partial-info-plist` are passed, with their files in a scratch folder, because they are part of Xcode's line. The partial plist is delivered for the app (section 7).
-- `--compress-pngs` is passed, as Xcode passes it. It is needed: without it the loose PNGs differ from Xcode's (862 and 1,226 bytes against 987 and 1,362); `Assets.car` does not change. With it they are plain PNGs, not CgBI.
+- `--compress-pngs` is passed, as Xcode passes it. It is needed: without it the loose PNGs differ from Xcode's (862 and 1,226 bytes against 987 and 1,362); `Assets.car` does not change. With it the template's placeholder icon gives plain PNGs, and a full-colour icon CgBI ones (section 13).
 - The recipe is valid for one Xcode build. The job stops at its first step, after one billed minute, when `xcodebuild -version` or `actool --version` differs from the input file.
 - If a difference from Xcode's own output is found, the recipe is wrong, and the first rung finds it.
 
@@ -142,15 +142,15 @@ The package's line has no `--app-icon` and has `NO`.
 resources/<inputs_sha256>/
   manifest.json
   app/Assets.car
-  app/AppIcon60x60@2x.png            (plain PNG, as actool writes it)
-  app/AppIcon76x76@2x~ipad.png       (plain PNG)
+  app/AppIcon60x60@2x.png            (as actool writes it)
+  app/AppIcon76x76@2x~ipad.png       (as actool writes it)
   app/partial-Info.plist
   package-one/Assets.car
   ...
   checks/   versions.txt, actool-<name>.txt, assetutil-<name>.json, rung1.txt
 ```
 
-The app's two loose icon PNGs are in the output as `actool` writes them: plain PNGs, equal to Xcode's `build` and `archive` output, while the reference's are CgBI (decision 4, section 10). Rung 3 tests them. If App Store Connect or the device rejects them or shows the icon wrongly, the assembler goes back to copying the reference's, with the job's `Assets.car` and `partial-Info.plist`.
+The app's two loose icon PNGs are in the output as `actool` writes them (decision 4, section 10): for the measured app's full-colour icon, CgBI PNGs with the reference's SHA-256; for the template's flat placeholder, plain PNGs equal to Xcode's `build` and `archive` output. Rung 3 tests the assembled IPA in the next build.
 
 `manifest.json` holds: the format; `inputs_sha256`; the Xcode, `actool`, `assetutil` and SDK versions; for each catalog its name, kind, source (the commit and folder, or the repo path) and tree ID; for each delivered file its path, size, SHA-256, `install` path and producer-matrix row; the `actool` command line with placeholders; the warnings; and the result of the checks. It holds no bundle ID and no path of the user's.
 
@@ -203,12 +203,12 @@ Decisions of the maintainer, 2026-12-04. 1 to 3 as recommended:
 2. **The archive in the proof run.** Included. It answered, in the same run, that the `archive` action makes the same files as `build` and that its PNGs are plain too.
 3. **Rung 2.** Skipped for this job (section 8).
 
-4. **The loose icon PNGs.** Decided on 2026-12-04: deliver the plain PNGs that `actool` makes, equal to Xcode's `build` and `archive` output, and test them at rung 3 (TestFlight and the maintainer's iPhone) in the next build. A store IPA has CgBI ones, made by a step after the archive. If App Store Connect or the device rejects the plain ones or shows the icon wrongly, the assembler goes back to copying the reference's CgBI PNGs.
+4. **The loose icon PNGs.** Decided on 2026-12-04 and changed on 2026-12-11: the job delivers `actool`'s own PNGs, whatever form `actool` writes. The first compile on real inputs (section 13) showed that `actool` writes CgBI PNGs for the measured app's full-colour icon, with the reference's SHA-256; the plain PNGs of the capture and the proof run came from the template's flat placeholder icon. The decision of 2026-12-04 (deliver plain PNGs, and copy the reference's CgBI ones if rung 3 rejects them) rested on that placeholder. Rung 3 (TestFlight and the maintainer's iPhone) tests the assembled IPA in the next build.
 5. **The rich catalog's bytes.** Decided on 2026-12-04: no extra run. The first `compile` on real inputs has the determinism option (section 6, step 4), which settles whether the replay is deterministic.
 
 ## 11. Risks and what is not known
 
-- The runs covered Xcode's `build` and `archive` actions for a template app; they give the same files. The export was not run. Where the loose icon PNGs become CgBI is open: a step after the archive (the export, or another tool). The matrix's sentence that `--compress-pngs` writes them was not supported, and pull request 46 corrects it.
+- The runs covered Xcode's `build` and `archive` actions for a template app; they give the same files. The export was not run. `actool` writes the loose icon PNGs as CgBI for a full-colour icon and as plain PNGs for the template's flat placeholder (sections 12 and 13). Pull request 46 drew its correction of the matrix from the placeholder; the matrix now says both. Which property of an icon decides the form is not known: two icons were seen.
 - The catalogs of the runs were Flutter's template, a one-image probe and a generated rich one (an SVG and a PDF image set, three scales, a dark colour). The rich one's bytes differ from Xcode's while its entries are equal (section 12). An accent colour, a real package's catalog and a package that declares another deployment target than the app are not covered; rung 1 on real inputs covers them.
 - The reference may have been made with another Xcode build. Rung 1 then reports differences that are not the recipe's.
 - On one runner image, the same app catalog gave byte-identical files in three apps, in the archive, and in two replays; the same probe catalog gave byte-identical files in two Xcode builds and two replays. Other runner images and Xcode builds are not tried. For the rich catalog (vector, PDF, SVG and colour renditions) the replay's bytes differ from Xcode's, and nothing says yet whether `actool` is deterministic for it. If it is not, a stored result is still a valid result of one run, but "equal bytes" cannot be a test for such catalogs; rung 1's entries are.
@@ -233,7 +233,7 @@ The first run is not the job. It is the oracle workflow (`oracle-reference-build
 | Do the symbol pass and its flags matter? | No: with the flags added `actool` wrote no file into the output folder |
 | Does `--compress-pngs` matter? | For the loose PNGs, yes: without it they are 862 and 1,226 bytes, not Xcode's 987 and 1,362. Not for `Assets.car` |
 | Does `--enable-on-demand-resources` matter? | Not for this catalog |
-| Are the loose PNGs CgBI? | No, in the replay, in the `build` action or in the archive: plain PNG files. The reference's are CgBI, so a later step makes them |
+| Are the loose PNGs CgBI? | No, in the replay, in the `build` action or in the archive: plain PNG files. The reference's are CgBI, so a later step makes them. **Corrected by section 13:** that holds for the template's flat placeholder icon; for a full-colour icon `actool` itself writes CgBI PNGs |
 
 By the pass rule below, the recipe passes: the app and the probe are byte-equal, and the rich catalog's entries are equal.
 
@@ -241,7 +241,7 @@ By the pass rule below, the recipe passes: the app and the probe are byte-equal,
 
 - The recipe of section 5 stands as written. Nothing in it changes.
 - For catalogs with vector, PDF, SVG or colour renditions, "equal bytes" is not yet a test; rung 1's criterion (entries equal) is. Whether the byte difference is `actool` not being deterministic for those renditions, or something in Xcode's invocation that the command line does not show, is not known: the run kept the replay's file but not Xcode's, and made each once. The first `compile` on real inputs has the determinism option (section 6, step 4), which compiles each catalog twice: two equal replays would say that the replay is deterministic and that the difference with Xcode's lies in the environment; two different ones would say that `actool` is not deterministic. Recommended: no extra run for this.
-- The loose PNGs: the job can write the plain ones. Whether a store IPA with plain PNGs where Xcode's export puts CgBI ones is accepted and shows the icon is rung 3's question: decision 4 (section 10) delivers them and tests them in the next build.
+- The loose PNGs: the job can write them. Whether a store IPA with plain PNGs where Xcode's export puts CgBI ones is accepted was rung 3's question. Section 13 removed it: for a full-colour icon `actool` writes CgBI PNGs equal to Xcode's, so the job delivers `actool`'s own PNGs (decision 4).
 
 **Why not the job first.** The job has no Xcode build to compare with. The capture left three questions that only a comparison answers: does `actool`, started alone with Xcode's line, give Xcode's bytes; does the `archive` action differ from `build`; and where do the loose icon PNGs become CgBI.
 
@@ -271,7 +271,7 @@ By the pass rule below, the recipe passes: the app and the probe are byte-equal,
 
 **It reports, it does not fail on a difference.** A run that finds one is a result, not a loss. It fails only when a step cannot run at all, as the capture's last step does.
 
-**What it settles.** Whether the recipe reproduces Xcode's files, and if not, how it differs. Whether replay is deterministic. Whether the tag-combination pass, `--compress-pngs`, the symbol pass's flags or the on-demand-resources value change any byte. Whether the archive's files equal the build's. Whether the loose PNGs are CgBI in the archive. If they are not, the conversion happens in the export or later, and the job never makes them: they stay copied from the Xcode-built copy. A converter from a plain PNG to the CgBI variant would be a separate clean-room task, and not necessary for the store to accept the app.
+**What it settles.** Whether the recipe reproduces Xcode's files, and if not, how it differs. Whether replay is deterministic. Whether the tag-combination pass, `--compress-pngs`, the symbol pass's flags or the on-demand-resources value change any byte. Whether the archive's files equal the build's. Whether the loose PNGs are CgBI in the archive. If they are not, the conversion happens in the export or later, and the job never makes them: they stay copied from the Xcode-built copy. A converter from a plain PNG to the CgBI variant would be a separate clean-room task, and not necessary for the store to accept the app. (They were plain for the template's icon. Section 13 then showed that `actool` makes CgBI ones for a full-colour icon, so nothing is copied and no converter is needed: decision 4.)
 
 **What it does not settle.** Real packages' catalogs, a catalog with an accent colour, an app or a package that declares another deployment target, another Xcode build, the export step itself, and the job's own plumbing (plan, cache, deliver, manifest, assembler).
 
@@ -291,11 +291,12 @@ Prepared, not started. It runs the job (sections 2 to 7), as `packages/wincode_c
 4. **The reading**, by the agent, the same day (the artifact is kept for 1 day): the manifest, the `assetutil` dump of each catalog, rung 1 against the reference, the determinism result, and what differs.
 5. **The cost**: about 2 to 3 macOS minutes and 3 to 5 Linux minutes, in the owner's account. 0 macOS minutes when the Actions cache holds the hash. About 1 when the runner's Xcode is not the one named.
 6. **What it settles**: whether the recipe reproduces the reference's entries for the real catalogs (vector, PDF, packed, an app icon of real size), and whether `actool` is deterministic for them (decision 5). **What it does not**: that an IPA assembled from these files is accepted and shows the icon, which is rung 3 in the next build, with `UPLOAD`.
+7. **The result for the loose icon PNGs** (run on 2026-12-04): the measured app's icon set has one full-colour image (1,024 x 1,024 pixels, RGB, idiom `universal`). `actool` wrote both loose PNGs with the `CgBI` chunk first, with the same SHA-256 as the reference's. So `actool` makes the CgBI form, and the plain PNGs of sections 5 and 12 came from the template's flat placeholder icon (decision 4). The recipe note records it.
 
 ## Consequences
 
 - An app whose catalogs change no longer needs a full build on a Mac, and an app with no Xcode-built copy can get its catalogs at all. The Mac does one thing, in a job of a few minutes, and only when an input changes.
-- Rows 7 and 8 of the matrix change from "copied" to "made by the cloud job" once rung 3 passes. Row 9 (the loose PNGs) changes too, with plain PNGs as the delivered form (section 10, decision 4), unless rung 3 sends the assembler back to copying. Its old wording ("`--compress-pngs`, which writes Apple's CgBI variant") is corrected by pull request 46. The storyboard needs nothing (row 10).
+- Rows 7 and 8 of the matrix change from "copied" to "made by the cloud job" once rung 3 passes. Row 9 (the loose PNGs) changes too, with `actool`'s own PNGs as the delivered form (section 10, decision 4). The storyboard needs nothing (row 10).
 - A new file contract (`wincode-assets.json`, `recipe.json`, `manifest.json`) and a private repository per user have to be kept. Each new Xcode build needs a new capture.
 - Not decided here: the `wincode` commands that compute the hash, check the store, dispatch and download. They are a later part, as `build` was.
 - Revisit when winCode's own `Assets.car` writer covers vector and packed renditions: the job then stays only as the oracle that the writer is checked against.
