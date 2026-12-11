@@ -98,11 +98,11 @@ actool <catalog> --compile <thinned> --output-format human-readable-text --notic
 
 The app's three dumps are equal except for `Timestamp`, and so are the two package dumps. **`Timestamp` is not in the file's bytes:** files with the same SHA-256 gave different values (app: 1795263576, 1795263599, 1795263626; package: 1795263616, 1795263631), all inside the run's window (2026-11-21, 12:19 to 12:20 UTC). Whether it is the file's modification time was not tested.
 
-**Loose icon PNGs and `--compress-pngs`.** The flag was passed (the invocation above), and the two loose PNGs in `<app>` are plain PNG files. A store IPA that Xcode made elsewhere (not part of this run) has the `CgBI` chunk as the first chunk of its two loose icon PNGs. So in the `build` action the flag does not give the CgBI variant. Where that conversion happens (the `archive` action or the export, or in another tool) is not known from this run.
+**Loose icon PNGs and `--compress-pngs`.** The flag was passed (the invocation above), and the two loose PNGs in `<app>` are plain PNG files with a palette (colour type 3). A store IPA that Xcode made elsewhere (not part of this run) has the `CgBI` chunk as the first chunk of its two loose icon PNGs. So for this icon, the template's flat placeholder, the flag does not give the CgBI variant in the `build` action. For a full-colour icon it does: see [the first compile on real inputs](#the-first-compile-on-real-inputs), below.
 
 ### What this run does not show (the proof run, below, answers the first two)
 
-- **The `archive` and export actions** (the proof run answers the archive; the export is open). Every file above comes from the `build` action. Whether `archive` runs the same invocation and gives the same `Assets.car`, and where the loose PNGs become CgBI, is open.
+- **The `archive` and export actions** (the proof run answers the archive; the export is open). Every file above comes from the `build` action. Whether `archive` runs the same invocation and gives the same `Assets.car` is open. Where the loose PNGs become CgBI is answered by the first compile on real inputs, below: in `actool`, for a full-colour icon.
 - **Whether `actool`, started alone with the invocation above, gives the same bytes** (answered below). Nor whether the `--print-asset-tag-combinations` pass, the `GenerateAssetSymbols` pass, or `--compress-pngs` changes the bytes of `Assets.car` or of the PNGs.
 - **Whether the same input gives the same bytes on another run, runner image or Xcode build.** Only one runner image was used, and the earlier runs recorded sizes, not the SHA-256 of `Assets.car`.
 - **Other catalogs.** No vector or PDF image set, no colour set and no accent colour (the colour set of `assets-car-launch-assets.md` was compiled with another invocation), and no flag that a catalog or a build setting of that kind would add.
@@ -155,11 +155,20 @@ The sizes are equal, and `assetutil --info` of the two files has the same header
 
 So, for this catalog: the tag-combination pass changes no byte; the symbol pass writes none of the delivered files; the on-demand-resources value changes none; and `--compress-pngs` changes the loose PNGs (and not `Assets.car`), in a way that makes them bigger.
 
-**6. CgBI.** The replayed PNGs, Xcode's `build` PNGs and Xcode's archive PNGs all have `IHDR` as the first chunk: plain PNG files. A store IPA that Xcode made elsewhere has the `CgBI` chunk first. So neither `actool --compress-pngs`, nor the `build` action, nor the `archive` action writes the CgBI variant for the template app. Where it comes from (the export, or another tool) is not shown.
+**6. CgBI.** The replayed PNGs, Xcode's `build` PNGs and Xcode's archive PNGs all have `IHDR` as the first chunk: plain PNG files with a palette (colour type 3). A store IPA that Xcode made elsewhere has the `CgBI` chunk first. So neither `actool --compress-pngs`, nor the `build` action, nor the `archive` action writes the CgBI variant for the template app's icon, a flat placeholder. This run does not show where a store IPA's CgBI PNGs come from; the first compile on real inputs (below) does: `actool` itself, for a full-colour icon.
 
 ### What the proof run does not show
 
 - **Why the rich catalog's bytes differ.** The run kept the replay's file but not Xcode's, and ran each only once. It cannot tell whether `actool` is not deterministic for vector, PDF, SVG, packed or colour renditions, or whether Xcode's invocation differs in something the command line does not show.
 - **The export.** No IPA was made.
 - **Another runner image or Xcode build,** a real package's catalog, an accent colour, a deployment target other than 15.0, and the `unthinned` variant.
-- **Whether an IPA with plain loose PNGs, where a store build has CgBI ones, is accepted and shows the same icon on a device.**
+- **Whether an IPA with plain loose PNGs, where a store build has CgBI ones, is accepted and shows the same icon on a device.** For an app with a full-colour icon the question does not arise: `actool` writes CgBI ones, equal to the store build's (below).
+
+## The first compile on real inputs
+
+The asset catalog job of ADR-0016 (section 13) compiled the measured app's own catalog with the recipe's line, in the owner's private repository, with Xcode 26.6 (17F113). Only the result for the loose icon PNGs is recorded here.
+
+- **The input:** the app icon set has one image, 1,024 x 1,024 pixels, full colour (RGB, colour type 2), idiom `universal`.
+- **The output:** both loose PNGs have the `CgBI` chunk as the first chunk (RGBA, colour type 6), and both have the same SHA-256 as the loose PNGs of the Xcode-built store IPA of the same app.
+
+So `actool --compress-pngs` writes the CgBI variant itself. The plain PNGs of the capture and of the proof run came from the template app's flat placeholder icon, for which `actool` writes palette PNGs. Which property of an icon decides the form (its colours, its alpha, the number of its images) is not shown: two icons were seen. The export step was not run.
