@@ -71,7 +71,10 @@ void main() {
             isA<AssetInputsException>().having(
               (e) => e.message,
               'message',
-              contains('made for the inputs'),
+              allOf(
+                contains('made for the inputs $fixtureInputs,'),
+                contains('the current inputs are ${'b' * 64}:'),
+              ),
             ),
           ),
         );

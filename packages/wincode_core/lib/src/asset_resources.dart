@@ -160,8 +160,8 @@ Future<void> verifyAssetResources(
 }) async {
   if (manifest.inputsSha256 != expectedInputsSha256) {
     throw AssetInputsException(
-      'these resources were made for the inputs ${_short(manifest.inputsSha256)}, '
-      'and the current inputs are ${_short(expectedInputsSha256)}: they are not used',
+      'these resources were made for the inputs ${manifest.inputsSha256}, '
+      'and the current inputs are $expectedInputsSha256: they are not used',
     );
   }
   if (expectedRecipeSha256 != null &&
@@ -190,8 +190,6 @@ Future<void> verifyAssetResources(
     }
   }
 }
-
-String _short(String sha) => sha.substring(0, 12);
 
 class PlacedAsset {
   PlacedAsset(this.install, this.replaced, this.row);
