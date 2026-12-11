@@ -85,6 +85,8 @@ Written by hand in the first version. A generic example:
 
 Git tree IDs are used instead of file hashes on purpose. A checkout on Windows may change line endings, and then a hash of the files would differ from the runner's. A tree ID is the content as git stores it, so the PC and the runner get the same value from the same commit. The function is written once, with golden values in a test, and runs on the PC and in `plan`.
 
+**On Windows the PC runs it in WSL2** (decided on 2026-12-11). Git for Windows refuses to unpack a tree that holds a name NTFS cannot store (`core.protectNTFS`, on by default there), even when only one folder of the tree is archived. The pinned Stripe commit has a test file whose name holds `:`, so `git archive` of any of its catalog folders fails on Windows (git 2.55) and works on Linux. Turning the guard off makes it work, but it is git's protection against crafted file names, and the sources are other people's repositories. So the command that makes the hash on the PC runs the plan in WSL2, as `sign` runs zsign there (ADR-0013); on Linux it runs it directly.
+
 **Two places hold a result:**
 
 - **The PC's store** `%USERPROFILE%\.wincode\resources\<inputs_sha256>\` is the durable copy. It is filled by downloading the artifact and checking every file against the manifest. A hash found there means no run at all.
@@ -298,7 +300,7 @@ Prepared, not started. It runs the job (sections 2 to 7), as `packages/wincode_c
 - An app whose catalogs change no longer needs a full build on a Mac, and an app with no Xcode-built copy can get its catalogs at all. The Mac does one thing, in a job of a few minutes, and only when an input changes.
 - Rows 7 and 8 of the matrix change from "copied" to "made by the cloud job" once rung 3 passes. Row 9 (the loose PNGs) changes too, with `actool`'s own PNGs as the delivered form (section 10, decision 4). The storyboard needs nothing (row 10).
 - A new file contract (`wincode-assets.json`, `recipe.json`, `manifest.json`) and a private repository per user have to be kept. Each new Xcode build needs a new capture.
-- Not decided here: the `wincode` commands that compute the hash, check the store, dispatch and download. They are a later part, as `build` was.
+- Not decided here: the `wincode` commands that compute the hash (on Windows, in WSL2: section 4), check the store, dispatch and download. They are a later part, as `build` was.
 - Revisit when winCode's own `Assets.car` writer covers vector and packed renditions: the job then stays only as the oracle that the writer is checked against.
 
 ## Alternatives considered
