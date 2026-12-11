@@ -64,7 +64,7 @@ jobs:
 
   actionlint:
     # ADR-0015, sections 8 and 13: the reference workflow that wincode init --workflow writes passes actionlint, which
-    # also runs the shellcheck of the runner on its run: scripts. Only the template is linted. The release is pinned
+    # also runs the shellcheck of the runner on its run: scripts. Only the two templates are linted (the build workflow and, ADR-0016, the asset catalog workflow). The release is pinned
     # with its SHA-256, as the zsign job pins its source.
     name: actionlint (the reference workflow)
     runs-on: ubuntu-latest
@@ -85,7 +85,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/actionlint" actionlint
           "$RUNNER_TEMP/actionlint/actionlint" -version
       - name: lint the reference workflow
-        run: '"$RUNNER_TEMP/actionlint/actionlint" -color packages/wincode_cli/templates/wincode-ios.yml'
+        run: '"$RUNNER_TEMP/actionlint/actionlint" -color packages/wincode_cli/templates/wincode-ios.yml packages/wincode_cli/templates/wincode-assets.yml'
 
   ipa-declarations:
     # tools/ipa-declarations compares the URL types, entitlements and universal-link hosts of a build with an Xcode-built
