@@ -9,7 +9,7 @@ The scripts of the asset catalog job (docs/adr/0016-asset-catalog-cloud-job.md):
 | `compile_job.py` | macOS | The job's `compile` step: checks the Xcode and `actool` versions, compiles each catalog, optionally twice (`--determinism`), runs `assetutil --info`, compares with a reference, and writes `manifest.json` with the SHA-256 of every file |
 | `proof.py`, `rich_catalog.py` | macOS | The proof run of ADR-0016, section 12: replay the recipe next to Xcode's own files |
 
-The job's `plan` step is Dart, in `packages/wincode_core` (`lib/src/asset_inputs.dart`, `tool/assets_plan.dart`), because the hash of the inputs is made once and must be the same on the PC and in the job. The reference workflow is `packages/wincode_cli/templates/wincode-assets.yml`.
+The job's `plan` step is Dart, in `packages/wincode_core` (`lib/src/asset_inputs.dart`, `tool/assets_plan.dart`), because the hash of the inputs is made once and must be the same on the PC and in the job. The assembler side is Dart too (`lib/src/asset_resources.dart`): it reads the job's `manifest.json`, refuses output made for other inputs, checks every SHA-256 and puts each file at `Runner.app/<install>`. Its tests read `packages/wincode_core/test/fixtures/assets_resources/`, which `compile_job.py --write-sample` writes (made-up files). The reference workflow is `packages/wincode_cli/templates/wincode-assets.yml`.
 
 Each Python script has a `--self-test` that uses stand-ins for Apple's tools, so it runs on Linux and Windows' WSL2 and needs no Mac:
 
