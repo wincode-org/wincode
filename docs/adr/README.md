@@ -13,7 +13,7 @@ Architecture Decision Records. Copy `0000-template.md` for each new decision.
 | [0007](0007-vendor-xtool-source.md) | Keep a copy of xtool's source in third_party/xtool | Accepted |
 | [0008](0008-two-release-lanes.md) | Two release lanes: pure Windows and cloud Mac | Proposed |
 | [0009](0009-store-signing-in-wincode.md) | winCode owns store signing and never revokes certificates on its own | Proposed |
-| [0010](0010-native-build-hooks.md) | Run Dart build hooks ourselves, with an xcrun shim for the Darwin SDK | Proposed |
+| [0010](0010-native-build-hooks.md) | Run Dart build hooks ourselves, with an xcrun shim for the Darwin SDK | Accepted |
 | [0011](0011-store-bundle-rules.md) | Store bundle rules: what a Windows-built store bundle matches in Xcode's, and what it never fakes | Proposed |
 | [0012](0012-linux-toolchain-gaps-and-hybrid-lane.md) | Linux toolchain gaps, and the hybrid lane for apps that need a Mac build | Proposed |
 | [0013](0013-wincode-cli-build-sign-upload.md) | wincode CLI: build, sign, upload | Proposed |

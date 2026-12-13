@@ -1,6 +1,6 @@
 # Spike E: Dart build hooks for iOS without macOS
 
-Status: run 2026-10-19 (parts 1 and 2). **Result: the hook question is answered yes.** All GREEN criteria are met except one not yet tested: step 7, the comparison with an Xcode-built reference IPA, was not run. ADR-0010 stays Proposed.
+Status: run 2026-10-19 (parts 1 and 2). **Result: the hook question is answered yes.** All GREEN criteria are met except one not yet tested: step 7, the comparison with an Xcode-built reference IPA, was not run here (spike D and the producer matrix, row 5, made it later). ADR-0010 was accepted on 2026-12-13.
 
 ## Question
 
