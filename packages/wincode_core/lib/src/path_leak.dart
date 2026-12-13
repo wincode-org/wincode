@@ -1,0 +1,350 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'build_root.dart';
+
+/// What kind of private text a [LeakFinding] is. A report names the kind and never the text that matched.
+enum LeakKind {
+  homeFolder('a home folder path'),
+  mountedDrive('a mounted Windows drive path'),
+  drivePath('a Windows drive path outside the build folder'),
+  userName('a user name'),
+  machineName("the PC's name"),
+  projectPath("the project's own path"),
+  projectName("the project's folder name"),
+  remoteName("the project's git remote name"),
+  listedWord('a word of the list');
+
+  const LeakKind(this.label);
+
+  final String label;
+}
+
+/// A word to look for in the files of a build: a name that must not be in them. Its text is private. It is never written
+/// to a message, a log or a report, and [toString] gives the kind only.
+class LeakWord {
+  /// Throws an [ArgumentError] that names the kind, not the text, for a word shorter than 3 characters: it would match
+  /// by chance in any binary.
+  LeakWord(this.kind, this.text) {
+    if (text.trim().length < 3) {
+      throw ArgumentError(
+        'a word of kind ${kind.name} is shorter than 3 characters',
+      );
+    }
+  }
+
+  final LeakKind kind;
+  final String text;
+
+  @override
+  String toString() => 'LeakWord(${kind.name})';
+}
+
+/// One kind of private text found in one file, and how many times.
+class LeakFinding {
+  const LeakFinding(this.file, this.kind, this.count);
+
+  /// The file as the caller named it, such as `Payload/Runner.app/Runner`.
+  final String file;
+  final LeakKind kind;
+  final int count;
+
+  @override
+  String toString() =>
+      '$file: ${kind.label}${count > 1 ? ' ($count times)' : ''}';
+}
+
+/// What [checkPathLeaks] found: [findings] fail the build, and [inBuildFolder] is only counted.
+class PathLeakReport {
+  const PathLeakReport(this.findings, this.inBuildFolder);
+
+  final List<LeakFinding> findings;
+
+  /// For each file that has any: how many times it names a path under the neutral build folder, which is what that
+  /// folder is for and is no leak.
+  final Map<String, int> inBuildFolder;
+
+  bool get clean => findings.isEmpty;
+}
+
+/// The build holds private text. It carries the report, which holds files and kinds only.
+class PathLeakException implements Exception {
+  PathLeakException(this.report);
+
+  final PathLeakReport report;
+
+  String get message {
+    final lines = [for (final f in report.findings.take(25)) '  $f'];
+    final more = report.findings.length - lines.length;
+    return 'the build holds paths or names that identify the person or the project, so it stops before signing:\n'
+        '${lines.join('\n')}${more > 0 ? '\n  and $more more' : ''}';
+  }
+
+  @override
+  String toString() => 'PathLeakException: $message';
+}
+
+/// Throws a [PathLeakException] unless [report] is clean. Called before the IPA is signed.
+void requireNoPathLeaks(PathLeakReport report) {
+  if (!report.clean) throw PathLeakException(report);
+}
+
+/// Looks in each of [files], read through [read] by name, for private text (ADR-0017, section 4), and counts the paths
+/// that lie under [buildRoots], the neutral build folders.
+///
+/// - **Shapes**, found with no word: a home folder (`C:\Users\<name>\`, `/home/<name>/`, `/Users/<name>/`,
+///   `/root/<name>/`), a mounted Windows drive (`/mnt/<letter>/`), and a Windows drive path (`<letter>:\<name>`) that is
+///   not under a neutral folder. A drive letter must not follow another letter, so `https://` is not one.
+/// - **Words**, from [words]: each searched as it is, in UTF-8, in UTF-16 little endian and in UTF-16 big endian.
+///
+/// ASCII letters are matched without regard to case; other characters exactly. Text inside compressed data is not seen.
+PathLeakReport checkPathLeaks(
+  Iterable<String> files,
+  Uint8List Function(String name) read, {
+  List<LeakWord> words = const [],
+  List<String> buildRoots = const [windowsBuildRoot, linuxBuildRoot],
+}) {
+  final checker = _Checker(words, buildRoots);
+  final findings = <LeakFinding>[];
+  final neutral = <String, int>{};
+  for (final file in files) {
+    final result = checker.scan(file, read(file));
+    findings.addAll(result.findings);
+    if (result.inBuildFolder > 0) neutral[file] = result.inBuildFolder;
+  }
+  return PathLeakReport(findings, neutral);
+}
+
+/// The words that are computed on the PC at build time (ADR-0017, section 4), from what the caller knows of it: the user
+/// names of Windows and of WSL2, the PC's name, the real path of the app's project and the name of its git remote. A
+/// value that is missing or shorter than 3 characters gives no word. The path gives its folder's name too, and both
+/// kinds of slash. The home folders need no word: the shapes find them.
+List<LeakWord> pcLeakWords({
+  String? windowsUser,
+  String? wslUser,
+  String? machineName,
+  String? projectPath,
+  String? remoteName,
+}) {
+  final words = <LeakWord>[];
+  final seen = <String>{};
+  void add(LeakKind kind, String? text) {
+    final value = text?.trim();
+    if (value == null || value.length < 3) return;
+    if (seen.add('${kind.name}\u0000${value.toLowerCase()}')) {
+      words.add(LeakWord(kind, value));
+    }
+  }
+
+  add(LeakKind.userName, windowsUser);
+  add(LeakKind.userName, wslUser);
+  add(LeakKind.machineName, machineName);
+  if (projectPath != null) {
+    final path = projectPath.replaceFirst(RegExp(r'[\\/]+$'), '');
+    add(LeakKind.projectPath, path.replaceAll(r'\', '/'));
+    add(LeakKind.projectPath, path.replaceAll('/', r'\'));
+    add(LeakKind.projectName, path.split(RegExp(r'[\\/]')).last);
+  }
+  add(LeakKind.remoteName, remoteName);
+  return words;
+}
+
+/// The words of [file], one to a line (blank lines and lines that start with `#` are skipped), for names that only the
+/// maintainer knows, such as a client's. They are [LeakKind.listedWord] words.
+///
+/// The list is private, so it must lie outside every git working tree, ignored there or not: a [FormatException] says
+/// so otherwise. No message holds a word or the file's path, only a line number.
+List<LeakWord> readLeakWordList(File file) {
+  if (!file.existsSync()) {
+    throw const FormatException('the word list does not exist');
+  }
+  _requireOutsideGit(file.resolveSymbolicLinksSync());
+  final words = <LeakWord>[];
+  final lines = const LineSplitter().convert(file.readAsStringSync());
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i].trim();
+    if (line.isEmpty || line.startsWith('#')) continue;
+    if (line.length < 3) {
+      throw FormatException(
+        'the word list: line ${i + 1} is shorter than 3 characters, which would match by chance',
+      );
+    }
+    words.add(LeakWord(LeakKind.listedWord, line));
+  }
+  return words;
+}
+
+void _requireOutsideGit(String path) {
+  for (var dir = File(path).parent; ; dir = dir.parent) {
+    if (FileSystemEntity.typeSync('${dir.path}/.git') !=
+        FileSystemEntityType.notFound) {
+      throw const FormatException(
+        'the word list is inside a git working tree. It is private: keep it outside every repository',
+      );
+    }
+    if (dir.parent.path == dir.path) return;
+  }
+}
+
+enum _Encoding { utf8, utf16le, utf16be }
+
+/// The bytes of [text] in [encoding], as a string with one character for each byte (Latin-1), so that the file can be
+/// searched as a string of the same kind.
+String _bytes(String text, _Encoding encoding) {
+  final bytes = switch (encoding) {
+    _Encoding.utf8 => utf8.encode(text),
+    _Encoding.utf16le => [
+      for (final unit in text.codeUnits) ...[unit & 0xFF, unit >> 8],
+    ],
+    _Encoding.utf16be => [
+      for (final unit in text.codeUnits) ...[unit >> 8, unit & 0xFF],
+    ],
+  };
+  return latin1.decode(bytes);
+}
+
+String _lowerAscii(String text) =>
+    text.replaceAllMapped(RegExp('[A-Z]'), (m) => m.group(0)!.toLowerCase());
+
+/// A pattern for one character that [atom] matches, in [encoding].
+String _one(String atom, _Encoding encoding) => switch (encoding) {
+  _Encoding.utf8 => '(?:$atom)',
+  _Encoding.utf16le => '(?:$atom)\\x00',
+  _Encoding.utf16be => '\\x00(?:$atom)',
+};
+
+String _literal(String text, _Encoding encoding) =>
+    [for (final c in text.split('')) _one(RegExp.escape(c), encoding)].join();
+
+const _letter = '[a-z]';
+const _separator = r'[\\/]';
+const _nameCharacter = '[a-z0-9._-]';
+
+class _Shapes {
+  _Shapes(_Encoding e)
+    : home = RegExp(
+        // A start of `/home/`, `/users/` or `/root/` must start a path: `modules/home/` is a folder of a package.
+        '(?:(?<!${_one(_nameCharacter, e)})(?:${_literal('/home/', e)}|${_literal('/users/', e)}|${_literal('/root/', e)})'
+        '|(?<!${_one(_letter, e)})${_one(_letter, e)}${_literal(':', e)}${_one(_separator, e)}'
+        '${_literal('users', e)}${_one(_separator, e)})'
+        '(?:${_one(_nameCharacter, e)})+${_one(_separator, e)}',
+      ),
+      mount = RegExp(
+        '${_literal('/mnt/', e)}${_one(_letter, e)}${_literal('/', e)}',
+      ),
+      // Two folders at least, so that the bytes of an image or a font do not look like a path by chance.
+      drive = RegExp(
+        '(?<!${_one(_letter, e)})${_one(_letter, e)}${_literal(':', e)}${_one(_separator, e)}'
+        '(?!${_literal('users', e)}${_one(_separator, e)})'
+        '(?:${_one(_nameCharacter, e)}){2,}${_one(_separator, e)}${_one(_nameCharacter, e)}',
+      );
+
+  /// A home folder: a name and a separator after one of the starts.
+  final RegExp home;
+  final RegExp mount;
+
+  /// A drive path other than a user's home, which [home] counts.
+  final RegExp drive;
+}
+
+class _Checker {
+  _Checker(List<LeakWord> words, List<String> buildRoots) {
+    for (final word in words) {
+      final text = _lowerAscii(word.text.trim());
+      (_words[word.kind] ??= {}).addAll([
+        for (final e in _Encoding.values) _bytes(text, e),
+      ]);
+    }
+    for (final root in buildRoots) {
+      final text = _lowerAscii(root).replaceFirst(RegExp(r'[\\/]+$'), '');
+      for (final style in ['/', r'\']) {
+        final needle = '${text.replaceAll(RegExp(r'[\\/]'), style)}$style';
+        for (final e in _Encoding.values) {
+          _neutral[e]!.add(_bytes(needle, e));
+        }
+      }
+    }
+  }
+
+  final _words = <LeakKind, Set<String>>{};
+  final _neutral = {for (final e in _Encoding.values) e: <String>{}};
+  final _shapes = {for (final e in _Encoding.values) e: _Shapes(e)};
+
+  ({List<LeakFinding> findings, int inBuildFolder}) scan(
+    String file,
+    Uint8List bytes,
+  ) {
+    final folded = Uint8List.fromList(bytes);
+    for (var i = 0; i < folded.length; i++) {
+      final b = folded[i];
+      if (b >= 0x41 && b <= 0x5A) folded[i] = b | 0x20;
+    }
+    final text = latin1.decode(folded);
+
+    // Where each kind was found. ASCII text in UTF-16 little endian reads, one byte on, as the same text in UTF-16 big
+    // endian (without its first character), so one string is found twice: the spans that overlap count as one.
+    final spans = <LeakKind, List<(int, int)>>{};
+    final neutral = <(int, int)>[];
+    void add(LeakKind kind, Iterable<(int, int)> found) =>
+        (spans[kind] ??= []).addAll(found);
+    Iterable<(int, int)> of(Iterable<RegExpMatch> matches) => [
+      for (final m in matches) (m.start, m.end),
+    ];
+
+    for (final e in _Encoding.values) {
+      final shapes = _shapes[e]!;
+      add(LeakKind.homeFolder, of(shapes.home.allMatches(text)));
+      add(LeakKind.mountedDrive, of(shapes.mount.allMatches(text)));
+      add(
+        LeakKind.drivePath,
+        of(
+          shapes.drive
+              .allMatches(text)
+              .where(
+                (m) => !_neutral[e]!.any((n) => text.startsWith(n, m.start)),
+              ),
+        ),
+      );
+      for (final needle in _neutral[e]!) {
+        neutral.addAll(_spans(text, needle));
+      }
+    }
+    for (final MapEntry(key: kind, value: needles) in _words.entries) {
+      for (final needle in needles) {
+        add(kind, _spans(text, needle));
+      }
+    }
+    return (
+      findings: [
+        for (final kind in LeakKind.values)
+          if (_clusters(spans[kind] ?? const []) case final n when n > 0)
+            LeakFinding(file, kind, n),
+      ],
+      inBuildFolder: _clusters(neutral),
+    );
+  }
+
+  /// Where [needle] is in [text], one span for each occurrence.
+  static Iterable<(int, int)> _spans(String text, String needle) sync* {
+    for (
+      var at = text.indexOf(needle);
+      at >= 0;
+      at = text.indexOf(needle, at + needle.length)
+    ) {
+      yield (at, at + needle.length);
+    }
+  }
+
+  /// How many groups of overlapping spans there are.
+  static int _clusters(List<(int, int)> spans) {
+    final sorted = [...spans]..sort((a, b) => a.$1.compareTo(b.$1));
+    var count = 0;
+    var end = -1;
+    for (final (start, stop) in sorted) {
+      if (start >= end) count++;
+      if (stop > end) end = stop;
+    }
+    return count;
+  }
+}

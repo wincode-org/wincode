@@ -32,6 +32,15 @@ export 'src/asset_resources.dart'
         placeAssetResources,
         readAssetManifest,
         verifyAssetResources;
+export 'src/build_root.dart'
+    show
+        BuildRoot,
+        BuildRootException,
+        BuildRootProblem,
+        buildRootLock,
+        buildRootMarker,
+        linuxBuildRoot,
+        windowsBuildRoot;
 export 'src/build_settings.dart' show BuildSettings, resolveBuildSettings;
 export 'src/certificate.dart'
     show
@@ -92,6 +101,17 @@ export 'src/package_pins.dart'
         readPackageResolved,
         settlePins;
 export 'src/plugin_discovery.dart' show DiscoveredPlugin, discoverSwiftPlugins;
+export 'src/path_leak.dart'
+    show
+        LeakFinding,
+        LeakKind,
+        LeakWord,
+        PathLeakException,
+        PathLeakReport,
+        checkPathLeaks,
+        pcLeakWords,
+        readLeakWordList,
+        requireNoPathLeaks;
 export 'src/process.dart' show RunProcess, runProcess;
 export 'src/provisioning_profile.dart'
     show ProvisioningProfile, readProvisioningProfile;
