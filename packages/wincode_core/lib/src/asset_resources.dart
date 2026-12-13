@@ -257,6 +257,62 @@ Object? _plain(Object? value) {
   return value;
 }
 
+/// The job's `partial-Info.plist` of the app's catalog: the keys that `actool` makes for the app icon (`CFBundleIcons` and
+/// `CFBundleIcons~ipad`), which Xcode puts into the app's `Info.plist`. It is the file of [resources] that the manifest
+/// names, after its size and SHA-256 are checked against the manifest. Null when the output has none; more than one is
+/// an error, since the merge could not tell which is the app's. The rest of the output is verified by
+/// [verifyAssetResources], which the caller runs.
+Future<PlistMap?> assetPartialInfoPlist(Directory resources) async {
+  final manifest = await readAssetManifest(resources);
+  final partials = [
+    for (final f in manifest.files)
+      if (f.path.endsWith('/partial-Info.plist') ||
+          f.path == 'partial-Info.plist')
+        f,
+  ];
+  if (partials.isEmpty) return null;
+  if (partials.length > 1) {
+    throw AssetInputsException(
+      'the job output has ${partials.length} partial Info.plist files, and only the app\'s catalog makes one',
+    );
+  }
+  final entry = partials.single;
+  final bytes = await File(
+    '${resources.path}${Platform.pathSeparator}${entry.path}',
+  ).readAsBytes();
+  if (bytes.length != entry.size ||
+      sha256.convert(bytes).toString() != entry.sha256) {
+    throw AssetInputsException(
+      '${entry.path} is not the file that manifest.json records (size or SHA-256)',
+    );
+  }
+  final value = parsePlistBytes(bytes);
+  if (value is! PlistMap) {
+    throw AssetInputsException(
+      '${entry.path} is not a property list that holds a dictionary',
+    );
+  }
+  return value;
+}
+
+/// [info] with the keys of [partial], the job's partial `Info.plist`, put in: what Xcode does with the output of `actool`
+/// (ADR-0016, section 7). A key that [info] lacks is added. A key that it has with the same value stays. A key that it has
+/// with another value is a conflict, which throws an [AssetInputsException] that names the key: the project's own
+/// `Info.plist` and the catalog disagree about the icon, and neither is guessed to be right.
+PlistMap mergeAssetPartialPlist(PlistMap info, PlistMap partial) {
+  final merged = {...info};
+  for (final MapEntry(:key, :value) in partial.entries) {
+    if (merged.containsKey(key) &&
+        jsonEncode(_plain(merged[key])) != jsonEncode(_plain(value))) {
+      throw AssetInputsException(
+        '$key is in the Info.plist and in the partial Info.plist of the catalog, with other values',
+      );
+    }
+    merged[key] = value;
+  }
+  return merged;
+}
+
 class AssetAssembly {
   AssetAssembly(this.manifest, this.placed, this.iconDifferences);
 

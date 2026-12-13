@@ -95,6 +95,16 @@ The same reading refuses what the lane cannot build, before anything compiles: a
 - **The pins** are the app's `Package.resolved` (`ios/Runner.xcworkspace/xcshareddata/swiftpm/`), as in build 17. An app that never met Xcode has none. winCode then resolves once on the PC, writes the file to that place, and tells the user to commit it. A later build never changes an existing file silently. The hybrid lane reads the same file, so both lanes build the same versions.
 - **The Dart side** is pinned by the app's `pubspec.lock`: the copy in the build folder runs `flutter pub get --enforce-lockfile`.
 
+### The app's `Info.plist` and the framework's, as built (pull request 6a)
+
+Three pieces that builds 17 and 18 took from the base IPA are now code, and each was produced from the project on the maintainer's PC and compared with build 18 (read-only):
+
+- **`appFrameworkInfoPlist`** writes `App.framework/Info.plist`: the project's `ios/Flutter/AppFrameworkInfo.plist` with `MinimumOSVersion` set to the deployment target, as `plutil -replace` leaves it. **Byte for byte equal** to build 18's file (754 bytes).
+- **`mergeAssetPartialPlist`** puts the keys of the job's `partial-Info.plist` (`CFBundleIcons`, `CFBundleIcons~ipad`) into the app's `Info.plist`, as Xcode does with `actool`'s output. A key that the app has with another value is a conflict and stops the build: neither side is guessed to be right. `assetPartialInfoPlist` reads the partial plist from the job's output after checking its size and SHA-256 against the manifest.
+- **`applyIdentity`** sets `CFBundleIdentifier` and `CFBundleDisplayName` from `wincode.yaml`: `bundle_id` (which already exists) and the new key **`display_name`** (at most 64 characters, a key of each app and not of `defaults`). They name the app record that the build is signed for, which may differ from the flavor's own, as the test record's does.
+
+With the flavor reader of R3 (`readIosFlavor`) they give the app's whole `Info.plist`. For the one flavor of three that is the app's, the result is **equal to build 18's as a property list and equal byte for byte** when written (3,865 bytes); the other two flavors differ in the three keys that carry their sign-in client IDs. One input of that check was not independent: the display name, taken from build 18's own plist, since `display_name` did not exist when its config was written. `bundle_id` was read from the test record's own config.
+
 ### The engine
 
 - **Where it comes from.** The app's own Flutter SDK fetches it: `flutter precache --ios` downloads Google's published `ios-release` artifact for the engine that the SDK names in `bin/internal/engine.version`, and the builder takes the folder `Flutter.xcframework/ios-arm64/Flutter.framework` whole. Spike A measured this on Linux (22 seconds; equal to `ios-release/artifacts.zip` apart from a licence file). On Windows it has not been run; step 0 of the proof does.
@@ -230,7 +240,7 @@ The drivers are not copied and parameterised. The generic code is written agains
 | --- | --- |
 | `wincode_core` | Reading the project (the Resources phase, the plugins, the pins); `prepareBuildRoot`; the engine slice; the writers of the small files; `assembleApp` and the zip writer; the build manifest; the path-leak check; the store rules |
 | `wincode_cli` | `build --lane pc`, `doctor --store`, the lane key, the events, the exit codes, the redaction, the choice of the WSL runner |
-| `wincode.yaml`, per app | The keys that exist: `bundle_id`, `team_id`, `profile`, `credentials`, `flavor`, `configuration`, `target`, `build_name`, `build_number`, `flutter_version`, `output`. One new key: `lane` |
+| `wincode.yaml`, per app | The keys that exist: `bundle_id`, `team_id`, `profile`, `credentials`, `flavor`, `configuration`, `target`, `build_name`, `build_number`, `flutter_version`, `output`. Two new keys: `display_name` (pull request 6a) and `lane` |
 | The app's own repository | `wincode-assets.json` (ADR-0016), `Package.resolved`, `pubspec.lock` |
 | The PC, outside every repository | The keys (ADR-0014), the store of the job's results, the toolchain, the neutral build folder, an optional list of words for the path-leak check |
 | **Never public** | An app's sources, names and identifiers. An Xcode-built IPA of a real app, or any file from one. The output of Apple's tools: the job's files stay in the user's private repository and on the PC. The build manifest and the logs of a real app. The list of words. Signing material. The private drivers |
