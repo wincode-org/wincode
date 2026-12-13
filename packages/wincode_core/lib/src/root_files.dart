@@ -29,6 +29,27 @@ Uint8List appFrameworkInfoBinary(String source) {
   return writePlistBinary(value);
 }
 
+/// The `Info.plist` of `App.framework`: the project's `AppFrameworkInfo.plist` ([source], the file that Flutter's template
+/// puts in `ios/Flutter`) with `MinimumOSVersion` set to [minimumOsVersion], the app's deployment target. It is what
+/// flutter_tools makes with `plutil -replace MinimumOSVersion -string <version>`: an XML property list, keys in order,
+/// indented with tabs. Throws a [FormatException] for a source that is not a dictionary and for a version that is not one
+/// to three numbers joined by dots.
+String appFrameworkInfoPlist(
+  String source, {
+  required String minimumOsVersion,
+}) {
+  if (!RegExp(r'^\d+(\.\d+){0,2}$').hasMatch(minimumOsVersion)) {
+    throw const FormatException(
+      'App.framework Info.plist: the minimum OS version is not one to three numbers joined by dots',
+    );
+  }
+  final value = parsePlist(source);
+  if (value is! PlistMap) {
+    throw const FormatException('AppFrameworkInfo.plist: not a dictionary');
+  }
+  return writePlist({...value, 'MinimumOSVersion': minimumOsVersion});
+}
+
 /// The files Xcode puts at the root of the app besides the executable and `Info.plist`, by their name in the app:
 ///
 /// - `PkgInfo`, always ([pkgInfo] of [infoPlist]);

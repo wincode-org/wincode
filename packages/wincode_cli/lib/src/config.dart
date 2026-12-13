@@ -29,6 +29,7 @@ class WincodeConfig {
     this.target,
     this.flutterVersion,
     this.minXcodeVersion,
+    this.displayName,
   });
 
   /// The file the settings were read from. The paths in it are relative to its folder.
@@ -81,6 +82,10 @@ class WincodeConfig {
 
   /// The oldest Xcode that may build the app, such as `26.0`. Only `wincode build` needs it.
   final String? minXcodeVersion;
+
+  /// The name under the app's icon (`CFBundleDisplayName`), when the app record that the build is signed for has another
+  /// than the flavor's own (ADR-0017). Null leaves the flavor's. `bundle_id` is the same for `CFBundleIdentifier`.
+  final String? displayName;
 }
 
 /// Everything `wincode.yaml` says: one app for a flat file (ADR-0013), or the apps of a file with `apps:` in file order
@@ -121,6 +126,7 @@ const _appKeys = [
   'target',
   'flutter_version',
   'min_xcode_version',
+  'display_name',
 ];
 
 /// The keys that apps may share through `defaults`. The others are per app by nature.
@@ -395,6 +401,17 @@ final _rules = <String, _Rule>{
     'it is the oldest Xcode that may build the app, since App Store Connect refuses builds made with an older one: one '
         'to three whole numbers joined by dots.',
     'write it in quotes, such as min_xcode_version: "26.0".',
+  ),
+  'display_name': _Rule(
+    (n) =>
+        n.trim().isNotEmpty &&
+        n.length <= 64 &&
+        !n.contains(RegExp(r'[\x00-\x1F\x7F]')) &&
+        !n.contains(r'$('),
+    'display_name is not a name for under an icon',
+    'a pure-lane build gives it to the Info.plist as CFBundleDisplayName, in place of the flavor\'s own. It is 1 to 64 '
+        'characters, with no control character and no \$(...) variable.',
+    'write the name that the app record has, or remove the line to keep the flavor\'s.',
   ),
   'configuration': _Rule(
     (c) => _configuration.hasMatch(c) && c.trim().isNotEmpty,
@@ -876,6 +893,7 @@ class _Parser {
       'target',
       'flutter_version',
       'min_xcode_version',
+      'display_name',
     ]) {
       check(key);
     }
@@ -922,6 +940,7 @@ class _Parser {
       target: text('target'),
       flutterVersion: text('flutter_version'),
       minXcodeVersion: text('min_xcode_version'),
+      displayName: text('display_name'),
       workflowInputs: Map.unmodifiable({
         for (final MapEntry<dynamic, dynamic>(:key, :value)
             in inputs?.entries ?? const <MapEntry<dynamic, dynamic>>[])

@@ -113,3 +113,17 @@ Object? _expand(Object? value, BuildSettings settings) => switch (value) {
   },
   _ => value,
 };
+
+/// [info] with the identity that `wincode.yaml` gives the app: [bundleId] as `CFBundleIdentifier`, and [displayName] as
+/// `CFBundleDisplayName`. A value that is null leaves the key as it is. The flavor's own build settings give the identity
+/// of the app that Xcode builds; the app record that the build is signed for may have another (a test record, a second
+/// account), and the configuration is what names it.
+PlistMap applyIdentity(
+  PlistMap info, {
+  String? bundleId,
+  String? displayName,
+}) => {
+  ...info,
+  'CFBundleIdentifier': ?bundleId,
+  'CFBundleDisplayName': ?displayName,
+};

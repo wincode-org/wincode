@@ -38,7 +38,9 @@ export 'src/asset_resources.dart'
         AssetManifestFile,
         PlacedAsset,
         assembleAssetResources,
+        assetPartialInfoPlist,
         iconKeyDifferences,
+        mergeAssetPartialPlist,
         placeAssetResources,
         readAssetManifest,
         verifyAssetResources;
@@ -73,7 +75,7 @@ export 'src/flutter_assets.dart'
         impellercArguments,
         impellercPath,
         shaderSource;
-export 'src/info_plist.dart' show SdkKeys, buildInfoPlist;
+export 'src/info_plist.dart' show SdkKeys, applyIdentity, buildInfoPlist;
 export 'src/ios_flavor.dart'
     show
         FlutterBuildChoice,
@@ -141,7 +143,11 @@ export 'src/resources_phase.dart'
         readResourcesPhase,
         requireSupportedResources;
 export 'src/root_files.dart'
-    show appFrameworkInfoBinary, pkgInfo, rootResourceFiles;
+    show
+        appFrameworkInfoBinary,
+        appFrameworkInfoPlist,
+        pkgInfo,
+        rootResourceFiles;
 export 'src/runner.dart'
     show
         SwiftPlugin,
