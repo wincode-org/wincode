@@ -1,0 +1,459 @@
+# 0017. An IPA from scratch: the pure lane builds an app that has no Xcode-built copy (R7)
+
+- Status: Proposed
+- Date: 2026-12-13
+
+Design only. Nothing was built, uploaded or run on macOS for it. The measurements in section 1 were read, without changing anything, from Xcode-built copies and logs that earlier runs left on the maintainer's PC. Every macOS run of this design needs the maintainer's word `RUN`, and every upload the word `UPLOAD` (section 5).
+
+R7 is the name of this step in the maintainer's track for real apps: an IPA built from scratch, for an app that has no Xcode-built copy.
+
+## Context
+
+The real-app track proved the file groups of an IPA one by one, by grafts on an Xcode-built copy of the same app (builds 4 to 18 of the test app record; `docs/producer-matrix.md`). After build 18 every file has a producer:
+
+- **winCode on the PC:** the executable, the Dart code, Flutter's assets, the native-asset framework, the resource bundles, the app's `Info.plist`, the signatures (rows 1 to 3, 5, 6, 11, 13).
+- **Copied as it is:** Google's engine (row 4), and three small files: `PkgInfo`, `AppFrameworkInfo.plist` and the app's privacy manifest (row 12).
+- **The cloud job of ADR-0016:** the five compiled asset catalogs and the two loose icon PNGs (rows 7 to 9; build 18, recorded by pull request 52).
+
+Three things are still missing for an app that has no Xcode-built copy.
+
+1. **No build was ever assembled from nothing.** Every build started from the unpacked reference IPA or from a build made from it. The file list, the order of the entries, the three small files, the engine folder, the settings of the catalogs and the build number field all came with that base.
+2. **The checks need the copy.** The zero-rejection gate of the plan names three checks: `wincode doctor --store`, an IPA diff against an Xcode-built copy, and Apple's validation. The first does not exist. The second needs the copy that a new app does not have. `tools/ipa-declarations` compares with the copy too.
+3. **The drivers are private scripts.** Build 17 was made by six scripts outside this repository. They name one app, its plugins and their versions, and the folders of one PC. They were lost with their folder and recovered into a private repository of the maintainer's on 2026-12-11; a re-run gave build 17's kernel, `App` and `Runner` byte for byte. They show the order of the steps and which `wincode_core` functions carry them. They are not winCode.
+
+## Decision
+
+- **One command makes the unsigned IPA from the app's sources: `wincode build --lane pc`.** It takes no file from an Xcode-built IPA. `sign` and `upload` do not change: both lanes hand over `unsigned.ipa` in the app's output folder (ADR-0015).
+- **Every file it places has a named producer,** recorded in a build manifest beside the IPA. A file without a producer fails the build, and so does an input that no rule covers.
+- **The three small files are written from the app's own project** (section 1). The engine is Google's published artifact for the app's Flutter version, as published.
+- **Rules replace the reference:** `wincode doctor --store` (section 2). Comparisons with an Xcode-built copy stay, for winCode's own sample apps and for an app that has a copy, as a cross-check and never as the gate of a new app.
+- **The build runs in fixed neutral folders,** and a path-leak check fails the build when a finished file names a person, a home folder or the project's folder (section 4).
+- **The private drivers become generic code** in `wincode_core` and the CLI. What is true of one app stays in `wincode.yaml` and in the app's own repository. What comes from a client never enters this repository (section 3).
+- **The proof has two steps:** a generic sample app with plugins, then the reference app, each with its stops for `RUN` and `UPLOAD` (section 5).
+- **The default lane does not change.** The cloud Mac lane, in its hybrid form, stays the default for store builds until one pure build has passed App Review and the legal review is done (ADR-0008, section 6).
+
+## 1. Assembly from nothing
+
+### Who makes each file
+
+The rows are those of the producer matrix. "Exists" means the function is in `packages/wincode_core` on `main` today.
+
+| Rows | Files | Made by | From | State |
+| --- | --- | --- | --- | --- |
+| 1 | `Runner` | `writeRunnerPackage`, `buildRunner` | The Swift files of the Runner target's Sources phase, the plugin list, the package pins, the Darwin SDK | Exists. The plugin list and the pins are hard-coded in the private driver (below) |
+| 2 | `App.framework/App` | `buildKernel`, `buildAppBinary`, `finishAppBinary` | The Dart sources, the app's Flutter SDK, winCode's `gen_snapshot` for that engine | Exists |
+| 3 | `App.framework/Info.plist`, `flutter_assets` | `buildFlutterAssets`, and a writer of the framework's plist | `ios/Flutter/AppFrameworkInfo.plist` with `MinimumOSVersion`; the app's assets and shaders | `buildFlutterAssets` exists. The plist is spike A's script today (`spikes/a-gen-snapshot/make_app.sh`); the writer is new |
+| 4 | `Flutter.framework` | A new step: the engine slice | Google's `ios-release` artifact (below) | New |
+| 5 | Native-asset frameworks | The hook run and `buildNativeAssetFramework` | The build hooks of the app's packages (ADR-0010) | The function exists; the hook run is spike E's scripts. The drivers of build 17 did not run it: the framework came with the base IPA |
+| 6 | Resource bundles | `swift build`, `normalizeResourceBundle` | The packages' resources | Exists |
+| 7 to 9 | Catalogs, loose icon PNGs | `assembleAssetResources` | The output of the cloud job, checked against its manifest (ADR-0016) | Exists |
+| 10 | Storyboard | Nobody | ADR-0011 rule 3; the storyboard check | `buildInfoPlist` drops the keys. The check of the storyboard files is designed, not built |
+| 11 | `Info.plist` | `buildInfoPlist` | The app's plist, the build settings, the SDK's files (ADR-0011 rule 2) | Exists |
+| 12 | `PkgInfo`, `AppFrameworkInfo.plist`, the app's privacy manifest | A new step: the Resources phase (below) | The app's project | New |
+| 13, 15 | Signatures, `embedded.mobileprovision` | `wincode sign` | Not part of the unsigned IPA | Exists |
+| 14 | The four Xcode keys | Nobody | ADR-0011 rule 2 | By policy |
+
+New with them: the step that puts the files into one `Runner.app` folder and zips it (`assembleApp`), which the private assemble script did by editing an older IPA. It reads no other IPA. The entries are written in sorted order with fixed times and modes, so the same inputs give the same `unsigned.ipa` bytes, and "build twice, compare" is a check that costs nothing. `wincode_core` reads zip files today and writes none; the writer uses the Dart library's own deflate and adds no dependency.
+
+### The three small files
+
+Measured on 2026-12-13, read-only, on five Xcode-built apps kept outside the repository: Flutter's template app and the hooks sample of two runs of `oracle-reference-builds` in October 2026 (Flutter 3.47.7, the artifacts that ADR-0011 names as kept outside the repository), and the reference app (Flutter 3.47.5).
+
+| File | What Xcode wrote | Its input | The rule |
+| --- | --- | --- | --- |
+| `PkgInfo` | 8 bytes, `APPL????`, in all five | `CFBundlePackageType` and `CFBundleSignature` of the app's `Info.plist`, which are `APPL` and `????` in all five | The assembler writes the two values of the merged `Info.plist`, one after the other. Only this pair is measured: with another value the build stops |
+| `AppFrameworkInfo.plist` | A binary property list of 347 bytes with one SHA-256 (`275c1f72…e317`) in all five | `ios/Flutter/AppFrameworkInfo.plist`, an XML file with the same nine keys and values (720 bytes in the reference app's sources). The Runner target's Resources phase lists it | The assembler writes that file as a binary property list (`writePlistBinary`, which exists). A plain binary writer gives the same 347 bytes from those values (checked with Python's `plistlib`), so equal bytes is the test: a golden test with that hash |
+| `PrivacyInfo.xcprivacy` at the root | The reference app: 4,179 bytes, XML. The four template builds: no such file | The reference app's `ios/Runner/PrivacyInfo.xcprivacy`, byte for byte, listed in the Resources phase. The template has none | The assembler copies the app's file when the Resources phase lists one, without changing a byte. With none, the bundle has none |
+
+winCode never writes a privacy manifest for an app. What it says (tracking, collected data, the reasons for the listed APIs) is the owner's statement. Spike C's C1 wrote an empty one for the stock runner; that was a spike and is not carried over. `doctor --store` says what a missing one means (section 2).
+
+Not known: whether an app is accepted without `PkgInfo` and `AppFrameworkInfo.plist`. C1 had neither and was processed as valid (spike C). They are written anyway, because Xcode's bundle has them and they cost nothing.
+
+### The rule behind them: the Resources phase
+
+The builder reads the Runner target's Resources phase from `project.pbxproj`. `wincode_core` already reads the project for the flavors and the build settings (`parseOpenStep`, `resolveBuildSettings`); the phase reader is new. The flavor's `EXCLUDED_SOURCE_FILE_NAMES` and `INCLUDED_SOURCE_FILE_NAMES` are applied, because that is how the measured app chooses its catalog per flavor.
+
+| Entry | What the builder does | Shown by |
+| --- | --- | --- |
+| `*.xcassets` | Nothing on the PC. The catalog is an input of the cloud job, and the assembler places the job's files (ADR-0016) | Build 18 |
+| `Main.storyboard`, `LaunchScreen.storyboard` | The storyboard check of ADR-0011 rule 3. Nothing is shipped in their place | Build 17 |
+| `AppFrameworkInfo.plist` | Written as a binary property list | The table above |
+| `PrivacyInfo.xcprivacy` | Copied | The table above |
+| Anything else: another property list, a `.strings` file, a `.lproj` folder, a settings bundle, a loose file | **The build stops** and names the entry | Not measured. Xcode converts some of these and copies others, and nothing here says which |
+
+Flutter's template lists the first three kinds. The measured app lists those and the privacy manifest, so neither proof step meets the last row. An app that does builds in the hybrid lane until its kind is measured on a sample with the oracle workflow and gets a rule.
+
+The same reading refuses what the lane cannot build, before anything compiles: a target that is not the app or its unit tests (an app extension), a script phase other than Flutter's two (reported and not run), an Objective-C source other than Flutter's generated registrant (winCode writes its own registrant, `generatedPluginRegistrant`), a synchronized folder group, and a plugin without a `Package.swift` (ADR-0003).
+
+### The plugins and the pins
+
+- **The plugin list** comes from `.flutter-plugins-dependencies`, which `flutter pub get` writes, and from each plugin's own `pubspec.yaml` (its plugin class and its Swift package folder). It replaces the nine hard-coded lines of the private driver.
+- **The pins** are the app's `Package.resolved` (`ios/Runner.xcworkspace/xcshareddata/swiftpm/`), as in build 17. An app that never met Xcode has none. winCode then resolves once on the PC, writes the file to that place, and tells the user to commit it. A later build never changes an existing file silently. The hybrid lane reads the same file, so both lanes build the same versions.
+- **The Dart side** is pinned by the app's `pubspec.lock`: the copy in the build folder runs `flutter pub get --enforce-lockfile`.
+
+### The engine
+
+- **Where it comes from.** The app's own Flutter SDK fetches it: `flutter precache --ios` downloads Google's published `ios-release` artifact for the engine that the SDK names in `bin/internal/engine.version`, and the builder takes the folder `Flutter.xcframework/ios-arm64/Flutter.framework` whole. Spike A measured this on Linux (22 seconds; equal to `ios-release/artifacts.zip` apart from a licence file). On Windows it has not been run; step 0 of the proof does.
+- **Checked at build time.** The engine version is the one whose `gen_snapshot` the build uses (`engine/README.md`), and the snapshot hash inside the engine binary equals the one inside the `gen_snapshot` (ADR-0004, check 1). A mismatch does not fail an upload; it fails the launch.
+- **Compared once with an Xcode build's copy,** on 2026-12-13, for engine `deb287481e` (Flutter 3.47.7): the artifact that `flutter precache --ios` unpacked for spike A against the `Flutter.framework` inside the four Xcode-built template apps above.
+
+| | Result |
+| --- | --- |
+| Files | 25 in both |
+| Equal by SHA-256 | 24: `Info.plist`, `icudtl.dat`, the privacy manifest, the headers, the module map and `_CodeSignature/CodeResources` |
+| The `Flutter` binary | Differs: 9,416,288 bytes in Google's artifact, 9,416,112 in Xcode's build |
+| Before the code signature | The first 9,324,976 bytes are equal except three bytes: the two fields that hold the signature's length (the file size of `__LINKEDIT`, and the data size of `LC_CODE_SIGNATURE`) |
+| The signature | Google's artifact carries Google's own: not ad hoc, with a team identifier and a CMS signature of 9,057 bytes. Xcode's build carries an ad-hoc one, with no team and an empty CMS blob, 176 bytes shorter |
+
+So `flutter build ipa --no-codesign` signs the engine again, ad hoc, and changes nothing else in it. The reference app's copy (engine `af7e796e16`) has the same ad-hoc form and the same size. Google's artifact for that engine is not on the PC, so that pair is not compared yet (step 0).
+
+- **Decision (maintainer, 2026-12-13): the artifact goes in as published, and its signer is checked after signing.** Store signing replaces every signature (ADR-0011 rule 4), so signing it ad hoc first would add a step and a signer that winCode does not have outside its tests, for bytes that do not survive. Not shown: that zsign gives the same signed file from both forms, since the space for the signature differs by 176 bytes. Step 0 signs both with a test certificate and compares. Either result is acceptable when the check below passes; it is recorded.
+- **The engine's signer check.** After `sign`, `sign --verify-only` must show that `Flutter.framework/Flutter` carries the signature of the user's team, made by the user's certificate, and not Google's. `checkSignedIpa` already requires this of every Mach-O in the IPA: a code directory signed for the team, and a CMS signature that is the configured certificate's. Google's signature left in place therefore fails today, as "signed for team <other>, not <team>". Three things are added, so that the engine, the one binary that arrives already signed by someone else, is not covered only by a loop over all files:
+  - the result names the engine on a line of its own: the framework, its team and its signer, redacted as `--redact` redacts the rest;
+  - a test with an IPA whose engine binary keeps a signature of another team, which must fail, and one whose engine was signed by the test certificate, which must pass;
+  - the same line is part of `doctor --store` on a signed IPA, and a condition of the stops S3 and S5 (section 5).
+
+### The catalogs, for an app with no copy
+
+- **The settings** that ADR-0016 read from the Xcode-built copy's `Info.plist` come from the project's build settings instead: `IPHONEOS_DEPLOYMENT_TARGET`, `TARGETED_DEVICE_FAMILY`, the development region and `ASSETCATALOG_COMPILER_APPICON_NAME`. A catalog setting that the recipe has no flag for (an accent colour name) stops the build: the recipe is Xcode's captured line, and nothing is added to it by guess.
+- **`wincode-assets.json`** is written by hand in the first version (ADR-0016). Writing it from the project is a later convenience: the app's catalogs from the Resources phase, each package's catalog from the resolved packages and their pinned commits.
+- **`swift build` needs an executable named `actool`** as soon as a package has a catalog (ADR-0012, item 1). The private driver uses a stand-in that compiles nothing. ADR-0012 refused to ship one, because it would hide the missing catalogs behind a silent success. This record amends that (decided by the maintainer on 2026-12-13): the builder writes a stand-in into the build folder that only records each catalog it is asked for, and the build fails unless the job's manifest delivers a file for every one of them.
+  - **The stand-in writes nothing that ships.** What it makes is the empty output folder and the partial property list that `swift build` asks for, and a log of its command lines, all in the build folder. It compiles nothing and writes no `Assets.car`.
+  - **That is enforced, not assumed.** The build manifest gives every `Assets.car` in the bundle the producer "the cloud job", with the SHA-256 of the job's manifest. The stand-in is not a producer. A file in the bundle that the manifest does not list fails the build, and `doctor --store` compares each catalog with the job's manifest.
+- **A dependency that needs a recorded patch** (today one: the four `#Preview` blocks of the payments SDK, `third_party/README.md`) gets it from the builder, in the scratch checkout only, and the build stops when the checksum of the resulting diff is not the recorded one. The patch is named in the build manifest.
+
+## 2. Checking without a reference
+
+Three things replace the copy. None of them runs an Apple tool or sends anything.
+
+### `wincode doctor --store`
+
+It reads the app's IPA from its output folder (the signed one when there is one), the build manifest beside it, and the project. Each rule answers PASS, FAIL, WARN or SKIP with a reason. `build --lane pc` runs it on its own output, and `upload` refuses an IPA that fails it.
+
+The rules follow the zero-rejection table of `docs/PLAN.md`, row by row:
+
+| Row of the table | The rule, with no reference | Today |
+| --- | --- | --- |
+| Final Xcode and the iOS SDK | The executable's build version says platform iOS and an SDK of at least the required major version (26 today; section 6). `DTSDKName`, `DTPlatformVersion` and `DTSDKBuild` are present and name that SDK | The link flag and the keys are written (ADR-0011 rules 1 and 2); nothing checks them |
+| Minimum iOS 13 | `MinimumOSVersion` is at least 13.0 and equals the executable's minimum; no embedded binary needs a higher one; no binding is newer than the minimum | The last part exists (`doctor --binary --sdk`) |
+| App icon | `CFBundleIconName` is set; the root `Assets.car` is the job's file for a catalog whose app icon has that name; every file that `CFBundleIcons` names is in the bundle; the job's icon keys equal the plist's (`iconKeyDifferences`); the job's `assetutil` dump has the 1,024 pixel icon | The assembler checks part of it |
+| Privacy manifests, required-reason APIs | Every `PrivacyInfo.xcprivacy` in the bundle is a property list with Apple's four keys. The app's own equals the project's file. WARN: the executable imports a symbol of one of Apple's published required-reason categories and no manifest in the bundle declares that category | Nothing |
+| Purpose strings | For each class in a fixed table (camera, microphone, photo library, location, contacts, calendars, Bluetooth, motion, speech, Face ID, tracking, NFC), a binary that refers to the class needs its key in `Info.plist`, with text. Every purpose string of the project's plist is in the built one, unchanged | Nothing; `readMachO` gives the imports |
+| Device-only arm64 | Every Mach-O has one arm64 slice for platform iOS: no simulator platform, no other architecture, no static library, no `.xcframework` | `readMachO` reads it; no rule |
+| Signatures and entitlements | `sign --verify-only` on the signed IPA, with the engine's own line: its team and signer are the user's, not Google's (section 1) | Exists, except the engine's own line |
+| Launch screen, iPad orientations | `UILaunchScreen` is present, and no key names a storyboard; its colour and image names are in the app's catalog (from the job's dump); with iPad in `UIDeviceFamily`, all four orientations or `UIRequiresFullScreen` | Nothing |
+| Build number | `preflight` | Exists |
+| `ITSAppUsesNonExemptEncryption` | WARN when the key is absent | In pull request 36, as a `preflight` warning |
+| Same structure as the Xcode reference | The layout rules and the build manifest, below | Nothing |
+| Apple's validation | `upload` reads the state, the errors, the warnings and the infos. A message code that was never seen is reported as new | Exists, except the report of a new code |
+
+The two lists (required-reason symbols, classes and their keys) are written from Apple's public documentation, with the date read. They are lists of names, not Apple software.
+
+**The layout rules** stand where "same structure as the reference" stood:
+
+- one app in `Payload/`; `CFBundleExecutable` names a Mach-O executable at its root; the identity keys are present and well formed;
+- each framework has an `Info.plist` and the library it names, with the install name `@rpath/<name>.framework/<name>`;
+- every library that a binary loads through `@rpath` is in `Frameworks/`, and every other one is in the SDK;
+- the executable's rpaths are exactly `/usr/lib/swift` and `@executable_path/Frameworks` (ADR-0011 rule 3), and it does not load `SwiftUICore` (ADR-0012);
+- each resource bundle has an `Info.plist`;
+- nothing that never belongs: sources, an uncompiled catalog or storyboard, a compiled storyboard or nib, a `.DS_Store`, an object file, a symbol bundle, a symbolic link;
+- no `$(` is left in any property list value;
+- no path leak (section 4).
+
+### The build manifest
+
+`build-manifest.json`, written by `build --lane pc` beside `unsigned.ipa`. For every file of the bundle: its path, size, SHA-256, its producer (the matrix row) and what it was made from (the app's commit, a plugin and its version, the engine version, the job's `inputs_sha256`, a recorded patch). It also holds the winCode commit, the toolchain versions and the resolved build settings.
+
+`doctor --store` checks the IPA against it: every file is listed and equal, nothing listed is missing, and after signing only signatures and the profile were added. This is what the reference's file list did, with the build's own plan as the list.
+
+What it cannot see is a file that Xcode would have made and that no rule knows. That is why the builder stops on an input it has no rule for (section 1) and never leaves one out silently.
+
+The manifest names the app's files. It stays beside the IPA, outside git, and is never public.
+
+### The declarations, against the app's own sources
+
+The four rules of `tools/ipa-declarations` (URL types, queried schemes, entitlements, universal-link hosts), with the expected side read from the project instead of from a reference bundle: `ios/Runner/Info.plist`, and the entitlements file that the configuration's `CODE_SIGN_ENTITLEMENTS` names. It is a group of `doctor --store`, in Dart, because a user's PC has no Python (ADR-0013). The Python tool keeps its two-bundle form.
+
+Its limit, said plainly: a value such as `$(SOME_CLIENT_ID)` is filled from winCode's own reading of the xcconfig files, on both sides. A wrong reading there is not caught by this check. A device test of the flow that returns through that URL catches it.
+
+### What stays a reference-only check
+
+| Check | Needs | Where it stays |
+| --- | --- | --- |
+| `tools/ipa-diff`, `tools/ipa-declarations` with two bundles | An Xcode-built copy | winCode's own sample apps, built by Xcode in the oracle workflow; and an app that has a copy, as a cross-check |
+| `doctor --binary --reference` | Xcode's binary | The same |
+| Rung 1 of ADR-0016: each catalog's `assetutil` entries against the reference's | The reference's catalogs | The same. For a new app the job checks its dump against the sources instead: every image set, colour set and icon set of the catalog's folders is an entry, and the header has the input file's platform and deployment target. That is a small addition to the job |
+| Byte equality of `App` and `Runner` with an earlier build | An earlier build of the same commit | The reference app's cross-check (section 5) |
+
+From its second release on, an app has a reference of its own: its last accepted winCode build. `tools/ipa-diff` against it shows what a release changed.
+
+No rule replaces a run on a device, or App Review.
+
+## 3. From the private drivers to generic code
+
+### What moves where
+
+| Private driver | What it hard-codes | Becomes |
+| --- | --- | --- |
+| The kernel driver | The app's folder, the Flutter SDK's folder, the flavor, the entry file | A step of `build --lane pc`: `buildKernel`, with `flavor` and `target` from `wincode.yaml` and the SDK that `flutter_version` names |
+| The `App` driver | The engine version, the toolchain's paths under one user's home folder, the minimum iOS version, the WSL distribution | `buildAppBinary`, `finishAppBinary`; the engine version from the SDK; the tools found by a toolchain lookup, as `sign` finds zsign; the minimum from the build settings |
+| The WSL prepare script | Nine plugin folders with their versions, private input folders; it deletes the build folder first | `prepareBuildRoot` in `wincode_core` (new): it owns the folder through a marker file (section 4), and copies the plugin packages and the engine slice in. SwiftPM's own cache replaces the private mirrors |
+| The `Runner` driver | Nine plugin lines (name, version, folder, class), the two app sources, the deployment target, a `PATH` | Plugin discovery (new); `writeRunnerPackage`, `buildRunner` |
+| The resolve-and-patch script | The patch's path and checksum | The pins rule and the recorded patches of section 1 |
+| The assemble script | A base IPA, the three storyboard entries, the three replaced files, the build number | `assembleApp` (new), which reads no IPA |
+| The `actool` stand-in | A log file under a home folder | Written by the builder into the build folder, with the manifest check (section 1) |
+| The drivers' own package file | The path of one checkout of winCode | Nothing: the CLI depends on `wincode_core` |
+
+The drivers are not copied and parameterised. The generic code is written against the same `wincode_core` functions. The private repository stays as it is, as the record of build 17, and its outputs are the oracle of the cross-check in section 5.
+
+### What lives where
+
+| Place | What |
+| --- | --- |
+| `wincode_core` | Reading the project (the Resources phase, the plugins, the pins); `prepareBuildRoot`; the engine slice; the writers of the small files; `assembleApp` and the zip writer; the build manifest; the path-leak check; the store rules |
+| `wincode_cli` | `build --lane pc`, `doctor --store`, the lane key, the events, the exit codes, the redaction, the choice of the WSL runner |
+| `wincode.yaml`, per app | The keys that exist: `bundle_id`, `team_id`, `profile`, `credentials`, `flavor`, `configuration`, `target`, `build_name`, `build_number`, `flutter_version`, `output`. One new key: `lane` |
+| The app's own repository | `wincode-assets.json` (ADR-0016), `Package.resolved`, `pubspec.lock` |
+| The PC, outside every repository | The keys (ADR-0014), the store of the job's results, the toolchain, the neutral build folder, an optional list of words for the path-leak check |
+| **Never public** | An app's sources, names and identifiers. An Xcode-built IPA of a real app, or any file from one. The output of Apple's tools: the job's files stay in the user's private repository and on the PC. The build manifest and the logs of a real app. The list of words. Signing material. The private drivers |
+| Public | The generic code, its tests with generated fixtures, and the sample app's sources |
+
+Not added: Dart defines. Neither proof app needs them. An app that does is not covered yet.
+
+### The lanes
+
+| | Pure lane | Hybrid lane |
+| --- | --- | --- |
+| The plan's name | `wincode ship` | `wincode ship --lane mac` |
+| The commands | `wincode build --lane pc`, then `sign`, then `upload` | `wincode build --lane mac` (what `wincode build` does today, ADR-0015), then `sign`, then `upload` |
+| Who makes `unsigned.ipa` | The PC | Xcode, on a macOS runner in the user's repository |
+| What the Mac does | The asset job: about one billed minute, and only when a catalog or the Xcode build changes | Every build: about 3 billed minutes for a small sample, about 7 minutes for a real app |
+| The reference | None | The build is Xcode's own |
+| Checks before signing | `doctor --store`, the build manifest, the path-leak check | The checks of ADR-0015 on the artifact |
+| Checks after | The same: `sign --verify-only`, `preflight`, the strict checks of `upload`, Apple's validation | The same |
+| Default for store builds | No, until the gates of section 6 | Yes |
+
+`lane` in `wincode.yaml` is `mac` or `pc`, per app, and `mac` when absent. `--lane` on the command line wins. `build --lane pc` states the licence risk of the plan ("Licence and account risk") each time it runs.
+
+There is still no `ship` command, for the reasons of ADR-0015 (section 1): a chain needs its own plan, one confirmation, a record to resume from, and one mapping of exit codes. When it is designed, `ship` is these three steps, and its `--lane` is `build`'s.
+
+## 4. The neutral build folder, and the path-leak check
+
+### The folder
+
+Dart's snapshot holds the file URI of the generated entry file, and the Swift link keeps the paths of object files and package sources (`docs/spikes/spike-f-device-test.md`). A build in a person's own folders puts a user name and a project name into the binaries that go to TestFlight. Builds 17 and 18 were made in fixed neutral folders, by hand. The generic build makes that a rule.
+
+| Where | Folder | Holds |
+| --- | --- | --- |
+| Windows | `C:\build\app` | The tracked files of the commit that is built. `flutter pub get --enforce-lockfile` and the kernel compile run here |
+| Windows | `C:\build\out`, `snap`, `runner-layout`, `runner-work` | The kernel, `App`, `Runner`, the generated runner package, the logs |
+| WSL2 | `/var/tmp/build/pub`, `layout`, `scratch`, `fw`, `stubs` | The plugin packages, the runner package, SwiftPM's scratch folder, the engine folder, the `actool` stand-in |
+
+On a Linux host everything is under `/var/tmp/build`. These are the folders of builds 17 and 18, kept on purpose: the reference app's from-scratch build can then be compared with build 17's files byte for byte (section 5).
+
+**Decided by the maintainer on 2026-12-13:** these names are for the proof. After step 2, once the byte comparison with build 17 is no longer needed, the folders move to a name that winCode owns, in a pull request of its own. The rules below do not depend on the name.
+
+- **The same for every app and every PC.** There is no key for it in `wincode.yaml`: a folder per app would put the app's name into the binaries.
+- **winCode owns the folder through a marker file.** It creates the folder when there is none. A folder of that name without the marker stops the build; winCode never empties a folder it did not make. With the marker it empties and refills it for each build, as the private script did.
+- **One build at a time** on a PC: a lock file in the folder; a second build stops with a message.
+- **What is built is a commit.** The copy holds the tracked files of the checked-out commit, and the commit is in the build manifest. A changed tracked file stops the build.
+- **One override for the whole PC,** `WINCODE_BUILD_ROOT` (and its WSL2 twin), for a PC where the name is taken. The bytes then differ from another PC's. The check below judges the result, whatever the folder.
+
+### The check
+
+`path-leak`, in `wincode_core`. It runs on `Runner` and `App` when they are built, and on every file of the assembled bundle before the IPA is written. `doctor --store` runs it on any IPA.
+
+- **What it looks for.** The words are computed on the PC at build time and stored nowhere: the user names of Windows and of WSL2; the home folders, and the shapes of one (`C:\Users\`, `/home/`, `/Users/`, `/root/`, each followed by a name and a separator); a drive mount (`/mnt/` and a drive letter); the PC's name; the real path of the app's project, and its folder's name; the name of its git remote. Plus the lines of an optional file on the PC, outside every repository, for names that only the maintainer knows, such as a client's.
+- **How.** Each word is searched in each file as UTF-8, UTF-16LE and UTF-16BE, names without regard to case.
+- **A hit fails the build,** before signing, with the file and the kind of word. The word itself is not printed with `--redact`.
+- **A census, reported and not enforced.** The manifest gets the count of path-like strings in `Runner` and `App` by their first folders. Build 17's `Runner` had 2,696, all under `/var/tmp/build`. A new first folder is a WARN.
+- **What it does not see.** The inside of compressed files (`NOTICES.Z`, the renditions of an `Assets.car`). And what is the app's own: its Dart package name, its class names and its routes are part of the app, in Xcode's build too. A route such as `/home/` followed by nothing is not a hit; the shape needs a name after it.
+- **Its test** is a fixture with a planted name in each encoding, which must fail, and one without, which must pass.
+
+Paths as such are not what Apple refuses: the Xcode-built copy holds its runner's paths. The rule is for the owner's and the user's privacy.
+
+## 5. The proof plan
+
+Two steps. Each ends on an iPhone, from internal TestFlight, on the test app record only. No step touches a store record, external testing or App Review.
+
+Minutes only, as in ADR-0015 and ADR-0016. A build number is used for good by every upload that reaches processing, valid or not. The test app record has 18 builds, so 19 is the next free number; `preflight` says so before each upload.
+
+### Step 0: on the PC, no word needed
+
+No macOS minute, no build number, nothing sent to Apple.
+
+- `flutter precache --ios` on Windows, and the engine slice out of it.
+- Google's artifact for the reference app's engine against the copy inside the Xcode-built reference: expected equal except the signature of the one binary, as for the template (section 1).
+- zsign on both forms of the engine binary with a test certificate; the two results compared. Each is put through `sign --verify-only`, which must show the engine signed for the test team by the test certificate, and not Google's (section 1).
+- The golden test of `AppFrameworkInfo.plist` (347 bytes) and of `PkgInfo`.
+- `build --lane pc` of the sample twice from an empty build folder, up to the point where it asks for the catalogs: equal bytes both times.
+
+### Step 1: a generic sample app with plugins, from scratch
+
+**The sample** is `samples/plugins_demo` (the plan's name; the folder is a placeholder today). No client, no account, no service key.
+
+- A `flutter create` app on the Flutter release whose `gen_snapshot` exists and passed ADR-0004's check (3.47.5), Swift Package Manager only.
+- Plugins, proposed: `path_provider` (the native build hook, ADR-0010), `shared_preferences` (a plugin class, a resource bundle with a privacy manifest), `url_launcher`, `package_info_plus` (shows the version and build number that the device sees).
+- A local plugin with a small generated catalog, in the shape of the capture's probe A, so that the job's `bundle` kind is in a from-scratch build.
+- A generated full-colour 1,024 pixel icon and a launch colour, a privacy manifest of its own, and a custom URL scheme that the app shows when it is opened through it. That exercises a URL callback through the code-made scene delegate without any account, which the matrix lists as not exercised.
+- Its identity in the public sources is a placeholder. The test record's bundle ID is set only in the private test repository's copy.
+
+| # | What | Stop | Cost |
+| --- | --- | --- | --- |
+| 1 | The pull requests of section 7, merged | | None |
+| 2 | Step 0 | | None |
+| 3 | The asset job for the sample's two catalogs, in the private test repository | **`RUN`** (stop S1) | About 1 macOS minute billed (the first compile on real inputs took 28 seconds and was billed 1), 3 to 5 Linux minutes |
+| 4 | `build --lane pc`: the unsigned IPA, its manifest, `doctor --store`, the path-leak check. Then `sign`, `sign --verify-only` (the engine signed for the user's team, not Google's), `preflight`, `upload --dry-run` | | None |
+| 5 | Xcode's build of the same commit, through the hybrid lane, in the private test repository. `tools/ipa-diff` and `tools/ipa-declarations` between the two: only the differences that the matrix names | **`RUN`** (stop S2), once (decided 2026-12-13): it makes the sample the standing reference, where the reference-only checks live from now on | 3 to 5 macOS minutes billed (the first real `wincode build` job was billed 3) |
+| 6 | The upload | **`UPLOAD`** (stop S3) | Build number 19 |
+| 7 | Processed as valid, with no error. Warnings are recorded; code 90725 is expected (section 6) | | |
+| 8 | The maintainer's device test from internal TestFlight | | |
+
+**The device test:** the build number that TestFlight shows; the icon; two cold launches with the launch colour; each plugin's value on screen (a documents path, a stored value that survives a relaunch, the version and build 19); a link opened in the browser and the way back; the custom scheme opened from another app, and the app showing the URL; the local plugin's image, in light and in dark mode. The iOS version is recorded this time; it was not for builds 17 and 18.
+
+**A failure** is reported with its step and stops the work. A new binary costs the next build number and a new `UPLOAD`.
+
+**Pass:** the matrix gains "assembled from scratch", row 12 reads "written by winCode", and row 4 reads "Google's published artifact".
+
+### Step 2: the reference app, from scratch
+
+Private. The public record gets neutral results only, as the matrix does. The configuration, the input file of the catalogs and the notes are in the maintainer's private repository and notes.
+
+| # | What | Stop | Cost |
+| --- | --- | --- | --- |
+| 1 | `build --lane pc` at the commit that build 17 was made from, in the same folders | | None |
+| 2 | The catalogs: the job's result for these inputs exists already (build 18's, `inputs_sha256` `39dd07e0…`) | **`RUN`** (stop S4) only if the hash changed, which a new Xcode build or a new recipe would cause | 0 macOS minutes expected; about 1 if it runs |
+| 3 | The cross-checks, below | | None |
+| 4 | `sign`, `sign --verify-only` (the engine signed for the user's team, not Google's), `preflight`, `upload --dry-run` | | None |
+| 5 | The upload, to the test app record, internal group only | **`UPLOAD`** (stop S5) | The next free build number: 20 if step 1 used only 19 |
+| 6 | Valid, then the device test of build 18: the icon, two cold launches, the payment sheet in light and dark mode, Google sign-in, Apple sign-in. Nobody pays: the build carries the production key. The iOS version is recorded | | |
+
+**The old reference is used only here, as a cross-check.** The generic checks of section 2 decide; the reference must agree with them.
+
+- **Against build 18, file by file.** Expected equal: everything except `Info.plist` (the build number), `Flutter.framework/Flutter` (Google's signature in place of the ad-hoc one; equal before the signature), and `Runner` where a change in `wincode_core` since build 17 explains it. `App`, built from the same commit in the same folder, is expected byte-equal. The zip containers differ; the comparison is by content. Any other difference is a fault in the from-scratch assembly, and the work stops.
+- **Against the Xcode-built copy.** `tools/ipa-diff` shows only the differences that the producer matrix names. `tools/ipa-declarations` with two bundles gives 4 of 4.
+- **The two kinds of check against each other.** `doctor --store` with the project gives the same verdict on the declarations as the two-bundle tool. This is the test of the reference-free rules: on the one app that has a reference, both are run, and they must agree.
+
+### The stops
+
+| Stop | Word | What must be true before it | After the word |
+| --- | --- | --- | --- |
+| S1 | `RUN` | The sample's commit and its input file are in the private test repository; the repository is private; the hash is computed; the PC's store has no result for it | The maintainer starts the job. The artifact is read the same day (it is kept one day) |
+| S2 | `RUN` | The same commit; `doctor --build` passes | The maintainer starts the build |
+| S3 | `UPLOAD` | Every local check of step 1 passed, the engine's signer among them (the user's team, not Google's); the dry run sent nothing; the report is given | The maintainer runs `wincode upload` and types the app's name, or says so |
+| S4 | `RUN` | Only when the hash of the reference app's catalogs changed | As S1, in the owner's private repository |
+| S5 | `UPLOAD` | The cross-checks passed or every difference is explained; the engine's signer is the user's team, not Google's; the dry run sent nothing | As S3 |
+
+A word covers one run or one upload. It comes from the maintainer, in the conversation, for that action. The maintainer starts every macOS run with their own token; a coding agent never holds the token and never dispatches (ADR-0016).
+
+**In all, when nothing fails:** two build numbers (19 and 20), about 4 to 6 macOS minutes, two `UPLOAD` words and two `RUN` words.
+
+**What the proof does not show:** App Review; a store record; another device or iOS version, or the minimum version; an app with a Resources entry that has no rule; Dart defines; the iOS 27 SDK.
+
+## 6. Risks, and the gates still open
+
+### The iOS 27 SDK, April 2027
+
+Apple attached this to builds 17 and 18 (warning 90725):
+
+> SDK version issue. This app was built with the iOS 26.5 SDK. Starting April 2027, iOS and iPadOS apps must be built with the iOS 27 SDK or later, included in Xcode 27 or later, in order to be uploaded to App Store Connect or submitted for distribution.
+
+Apple's "Upcoming Requirements" page, read on 2026-12-13, lists only today's rule (Xcode 26 and an SDK for iOS 26, since April 28, 2026). The day in April is not published. Until it is, the plan counts on 1 April 2027.
+
+What has to move, in order:
+
+| # | What | How | Not known |
+| --- | --- | --- | --- |
+| 1 | The Darwin SDK on the PC | The user's own final Xcode 27 `.xip`, through `tools/setup-wsl-toolchain.sh` (xtool's SDK builder). The stamp and the SDK keys follow by themselves: both are read from the SDK (ADR-0011 rules 1 and 2) | Whether xtool 1.22.2 unpacks that archive, and whether Swift 6.4.0 reads the new SDK's module interfaces. A newer pin of either is a change to the setup script, and to `third_party/xtool` by its README's procedure |
+| 2 | What was found on the 26.5 SDK | Run again: the two compile options and the `SwiftUICore` check (ADR-0012), the Mach-O conformance check, the macro server and the `#Preview` patch | Whether each still holds |
+| 3 | The asset job | The recipe is valid for one Xcode build (ADR-0016): a new capture and a new proof replay on Xcode 27, each a macOS run with its `RUN` (4 billed minutes each for 26.6). Then every app's catalogs compile once more, about a minute each | Which runner image has Xcode 27 then. Read GitHub's runner-images list at that time |
+| 4 | The hybrid lane's template | `XCODE_APP`, the runner label, and `min_xcode_version` in `wincode.yaml` | |
+| 5 | Flutter | The app's Flutter release must support Xcode 27; then a `gen_snapshot` for that release (below) | Which release that is. The engine carries Google's own SDK stamp, in Xcode's builds too |
+| 6 | `doctor --store` | The required major version becomes 27 on Apple's date; before it, a WARN, as Apple does | |
+| 7 | A rehearsal | The sample from scratch with the 27 SDK, uploaded: one build number, one `UPLOAD`, and no warning 90725 expected | |
+
+The rehearsal should pass by the end of February 2027, which leaves March for what it finds. If the PC's SDK cannot move in time, the hybrid lane carries the releases: it needs only row 4. The pure lane then stops at `doctor --store` on the date, not at Apple's refusal.
+
+### The legal review, before G2
+
+G2 is a real app approved on the App Store (PLAN, the roadmap). The pure lane runs the SDK on a PC, which the Xcode and Apple SDKs Agreement allows only on Apple-branded computers (PLAN, "Licence and account risk").
+
+- **Where this proof stays:** where builds 1 to 18 were. The test app record that the account holder agreed to in writing for spike C; internal TestFlight, which needs no Beta App Review; nothing submitted. Whether that agreement covers a from-scratch build as it covered the grafts is for the maintainer to confirm with the account holder before stop S3.
+- **Not before the review,** or at the least the account holder's informed written OK: external TestFlight, App Review, any store record, and `pc` as a default lane.
+- **For the reviewer, new with this design:** a bundle built on a PC now holds files that Apple's `actool` made on a Mac in the user's own repository. They are never published and never shared between users; the cache in winCode's own CI that ADR-0012 mentions is still not built, for this reason.
+- **The order of the gates:** the legal review; then one from-scratch build through Beta App Review or App Review, which is also ADR-0012's gate for `lld`; only then is the pure lane a candidate for the default.
+
+### A Linux `gen_snapshot` for each Flutter release
+
+Today the tool is built on the PC by `engine/sync.sh` and `engine/build.sh`, for one release at a time (3.47.5: 294 and 175 seconds, 5.9 GB). ADR-0004 decided that CI builds and publishes it per release and that each one passes two checks; `engine/README.md` lists the publishing job and the second check as not here yet.
+
+- An app on another Flutter release cannot use the pure lane until someone builds the tool. `build --lane pc` stops with the engine version and the two scripts' names.
+- The second check of ADR-0004 needs a short macOS run per release, with its `RUN`.
+- A Dart change can break the anchored GN edits; that release is then held (PLAN, "Risks").
+- A published tool is a program that users run. It is published with its SHA-256 and the Dart revision it was built from, and the PC records the hash on first use, as it does for zsign.
+- The proof needs none of this: both proof apps use 3.47.5.
+
+### Other risks
+
+- **The rules are winCode's reading of Apple's rules.** A rule that is missing is not Apple accepting. Apple's validation stays the last word, and each new message code becomes a rule (PLAN, spike C: "Fix, add a doctor check").
+- **Resources that have no rule** (section 1). Such an app builds in the hybrid lane until its kind is measured.
+- **`actool` is not byte-stable** for catalogs with dark variants (ADR-0016, build 18). "The same inputs, the same IPA" holds for what the PC makes; the job's files are fixed by the stored result, not by a second compile.
+- **The build hooks inside the command.** ADR-0010 is Accepted (its own pull request), and the run is still spike E's scripts, not a command.
+- **A first resolution on the PC,** for an app that has no `Package.resolved`, picks the versions. They are written down and shown, not chosen silently.
+- **One device.** Builds 17 and 18 ran on one iPhone, with no iOS version recorded. The minimum version is not covered.
+- **Flutter changes its iOS project and its plugin package layout between releases.** The readers of section 1 are written for one release and tested on the template of each supported one.
+- **macOS minutes are few.** Every run is a stop, and the plan above needs two.
+
+## 7. Plan of pull requests
+
+None is started. Each is one concern, with tests, and costs no macOS minute.
+
+1. `wincode_core`: the Resources phase reader, and the writers of the three small files with their golden tests.
+2. `wincode_core`: plugin discovery, and the pins rule.
+3. `wincode_core`: the neutral build folder (marker, lock) and the path-leak check.
+4. `wincode_core`: `assembleApp`, the zip writer, the build manifest.
+5. `wincode_core` and the CLI: the store rules and `wincode doctor --store`.
+6. The CLI: `wincode build --lane pc` and the `lane` key, with the engine slice, the `actool` stand-in and the recorded patches.
+7. `samples/plugins_demo`, and its build in the oracle workflow.
+8. Documentation after each proof step: the matrix, the plan's status lines.
+
+The commands that plan, start and fetch the asset job (left open by ADR-0016) are their own pull request. The proof can use the job by hand, as build 18 did.
+
+## Decisions of the maintainer
+
+Made on 2026-12-13, on the first draft of this record, each as recommended in it or with the change named.
+
+1. **The lane's name:** `--lane pc` and `lane: pc`, with `mac` the default. The plan writes the pure lane as `wincode ship` with no option; `ship` stays undesigned (section 3).
+2. **The sample's plugins,** as section 5 proposes: its sources are public, and its runs are in the private test repository.
+3. **Stop S2:** Xcode's build of the sample, once, as the standing reference.
+4. **The folder names:** `C:uild` and `/var/tmp/build` for the proof, because the byte comparison with build 17 needs them. After step 2 they move to a name that winCode owns, in a pull request of its own (section 4).
+5. **The engine** goes in as published, with Google's signature until `sign` replaces it. **Added by the maintainer:** after `sign`, `sign --verify-only` must show that `Flutter.framework` carries the user's team signature, not Google's (section 1, "The engine's signer check"; the stops S3 and S5).
+6. **The recording `actool` stand-in** with the manifest check, which amends ADR-0012. It writes nothing that ships (section 1).
+7. **`#Preview`:** the recorded patch stays. Adopting the newer macro server that `third_party/README.md` lists as not used is a separate, later decision.
+8. **The record for step 2:** the test app record. Never a store record before the legal review.
+
+**Also decided:** ADR-0010 (build hooks) is marked Accepted, in its own pull request, because spike E passed on 2026-10-19. This record's status stays Proposed until the proof has run.
+
+## Consequences
+
+- A new app can be built without a Mac build of it ever existing. The Mac compiles its catalogs, for about a minute, when they change.
+- The reference stops being an input. It stays as a cross-check where one exists, and winCode's sample becomes the one place where Xcode's output is compared on every change.
+- The plan's `wincode doctor --store` gets a definition, and the zero-rejection gate no longer needs a copy of the app.
+- More to keep: the readers of Flutter's project layout per release, the two lists from Apple's documentation, the rules for each kind of resource, a second file contract (the build manifest).
+- An app that the rules do not cover is refused, with the hybrid lane named. That is more refusals at first, and no silent gap.
+- ADR-0012 is amended in two places: an app whose packages ship catalogs can use the pure lane through the job, and a recording stand-in for `actool` is allowed. ADR-0016's rung 1 gains a form without a reference.
+- To revisit: the default lane after the gates of section 6; the folder names after step 2 (decision 4); the macro server for `#Preview` (decision 7); the rules that stop a build, as each kind is measured.
+
+## Alternatives considered
+
+- **Keep grafting on a reference.** It needs a Mac build per app, which is what a new app lacks.
+- **A skeleton IPA shipped by winCode,** taken from an Xcode-built template app. It would ship files that Xcode made, and the small files would not be the app's own.
+- **The hybrid lane for every new app.** It works today and stays the default. It gives up the pure lane, and costs a full Mac build for each release.
+- **Path-prefix options instead of fixed folders.** The Swift compiler, the linker and the Dart front end each have their own, and none is proven here. The fixed folders are: two builds, and a byte-equal re-run.
+- **Stripping the symbol table.** It changes a binary that is proven as it is, Xcode's build keeps the same kind of strings, and it does nothing for the path in `App`.
+- **A folder per app.** It puts the app's name into the binaries.
+- **Signing the engine ad hoc, as Flutter's build does.** A signer to write, for a signature that store signing replaces.
+- **Downloading the engine from the storage URL ourselves.** A downloader and a source for the expected hash, where the app's Flutter SDK already fetches it and names the engine.
+- **Turning the private scripts into options of themselves.** They are shell and Python around one app; a user's PC has neither (ADR-0013).
+- **The template app's Xcode build as a stand-in reference for every app.** Another plugin set gives differences that mean nothing.
+- **`ship` now.** ADR-0015's reasons still hold.

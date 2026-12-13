@@ -20,3 +20,4 @@ Architecture Decision Records. Copy `0000-template.md` for each new decision.
 | [0014](0014-one-project-many-apps.md) | One project, many apps: several apps in one wincode.yaml, a credentials reference per app | Accepted |
 | [0015](0015-wincode-build.md) | wincode build: the unsigned IPA from a GitHub macOS runner, started and followed through GitHub's REST API | Accepted |
 | [0016](0016-asset-catalog-cloud-job.md) | A cloud job compiles asset catalogs with `actool`, cached by a hash of its inputs (design; recipe proven by a replay) | Proposed |
+| [0017](0017-ipa-from-scratch.md) | An IPA from scratch: `wincode build --lane pc` assembles the bundle from the app's sources, checked by rules instead of an Xcode-built copy (design) | Proposed |
