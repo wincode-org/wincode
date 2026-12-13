@@ -142,6 +142,27 @@ export 'src/path_leak.dart'
 export 'src/process.dart' show RunProcess, runProcess;
 export 'src/provisioning_profile.dart'
     show ProvisioningProfile, readProvisioningProfile;
+export 'src/pc_build.dart'
+    show PcBuildRequest, PcBuildResult, buildPcLane, pcSwiftVersion;
+export 'src/pc_build_steps.dart'
+    show
+        ArtifactHashes,
+        PcBuildException,
+        PcBuildFolders,
+        RecordedPatch,
+        actoolStandIn,
+        applyRecordedPatches,
+        catalogCompilesOf,
+        copyCommit,
+        flutterArtifacts,
+        isEmptyCatalog,
+        pcAssetInputsSha256,
+        prepareBuildRoot,
+        provideEngineArtifact,
+        recordedPatches,
+        removePreviewBlocks,
+        requireCatalogsDelivered,
+        unzipOnce;
 export 'src/plist.dart'
     show PlistMap, parsePlist, parsePlistBytes, writePlist, writePlistBinary;
 export 'src/resource_bundle.dart'
@@ -163,6 +184,7 @@ export 'src/resources_phase.dart'
         ResourceEntry,
         ResourceKind,
         readResourcesPhase,
+        readSourcesPhase,
         requireSupportedResources;
 export 'src/root_files.dart'
     show

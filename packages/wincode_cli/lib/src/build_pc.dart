@@ -1,0 +1,295 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:wincode_core/wincode_core.dart';
+
+import 'config.dart';
+import 'failure.dart';
+import 'preflight.dart' show Finding;
+import 'store.dart';
+import 'zsign.dart' show distroVariable;
+
+/// The SHA-256 of the asset job's recipe, `tools/asset-recipe/recipe.json` as [assetRecipeSha256] reads it. The catalogs'
+/// hash names it, so a result of the job made with another recipe is never used. `test/build_pc_test.dart` checks it
+/// against the file.
+const assetRecipePinnedSha256 =
+    '698cd797b8e247ae1cae3ea6732a5d9a571a73fe9c9765d245dd7140f4759006';
+
+/// What `build --lane pc` says each time it runs (ADR-0017, section 3).
+const pcLaneLicence =
+    "the pure lane runs Apple's iOS SDK on this PC, which the Xcode and Apple SDKs Agreement allows only on "
+    'Apple-branded computers (docs/PLAN.md, "Licence and account risk"); until the legal review, its builds go to a '
+    'test app record only';
+
+/// `wincode build --lane pc` (ADR-0017): the unsigned IPA made on this PC from the app's commit, with no Mac, then
+/// `doctor --store` on it. The findings say what was made or why it stopped; progress lines go to [progress].
+///
+/// It runs on Windows with WSL2 (the distribution of [distroVariable], or the default one). The app's Flutter SDK is
+/// `FLUTTER_ROOT`, else the `flutter` on `PATH`, and must be `flutter_version`.
+Future<List<Finding>> pcBuildFindings(
+  WincodeConfig config, {
+  required String? buildName,
+  required String? buildNumber,
+  required Map<String, String> environment,
+  required StringSink progress,
+  RunProcess host = runProcess,
+  RunProcess? wsl,
+  bool? isWindows,
+}) async {
+  final findings = <Finding>[Finding.info('lane', 'lane pc: $pcLaneLicence')];
+  Finding fail(
+    String message, {
+    String? why,
+    String? next,
+    ExitCode code = ExitCode.failed,
+  }) => Finding.fail(
+    'pc-build',
+    WincodeException(code, 'pc-build', message, why: why, next: next),
+  );
+
+  if (!(isWindows ?? Platform.isWindows)) {
+    return [
+      ...findings,
+      fail(
+        'the pure lane runs on Windows with WSL2 in this version',
+        code: ExitCode.unavailable,
+        next:
+            'build on the Windows PC, or with the cloud Mac lane (--lane mac).',
+      ),
+    ];
+  }
+  final project = config.file.parent;
+  final flutterVersion = config.flutterVersion;
+  if (flutterVersion == null) {
+    return [
+      ...findings,
+      fail(
+        'wincode.yaml names no flutter_version',
+        code: ExitCode.config,
+        next: "add flutter_version: <the release the app is made with>, such as 3.47.5.",
+      ),
+    ];
+  }
+  final flutterRoot = await _flutterRoot(environment, host);
+  final found = flutterRoot == null ? null : _flutterVersion(flutterRoot);
+  if (flutterRoot == null || found != flutterVersion) {
+    return [
+      ...findings,
+      fail(
+        flutterRoot == null
+            ? 'no Flutter SDK was found: FLUTTER_ROOT is not set and flutter is not on PATH'
+            : 'the Flutter SDK at ${flutterRoot.path} is ${found ?? 'of no known release'}, and flutter_version is '
+                  '$flutterVersion',
+        code: ExitCode.unavailable,
+        why: 'the pure lane builds with the app\'s own Flutter release, whose engine its gen_snapshot belongs to.',
+        next: 'set FLUTTER_ROOT to a Flutter SDK of release $flutterVersion.',
+      ),
+    ];
+  }
+
+  // A CRLF checkout of the SDK changes the licence list of flutter_assets (NOTICES.Z): said, not refused.
+  if (checkFlutterSdkLineEndings(flutterRoot) case final f?) {
+    findings.add(
+      Finding.warn(
+        'flutter-line-endings',
+        WincodeException(
+          ExitCode.failed,
+          f.id,
+          f.message,
+          next:
+              'check out the Flutter SDK with LF line ends (core.autocrlf=false) for a licence list equal to a Mac '
+              "build's; the build goes on.",
+        ),
+      ),
+    );
+  }
+
+  final pubspec = File('${project.path}/pubspec.yaml');
+  final version = RegExp(
+    r'^version:\s*([0-9][^\s+]*)(?:\+(\d+))?',
+    multiLine: true,
+  ).firstMatch(pubspec.existsSync() ? pubspec.readAsStringSync() : '');
+  final name = buildName ?? config.buildName ?? version?[1];
+  final number = buildNumber ?? version?[2];
+  if (name == null || number == null) {
+    return [
+      ...findings,
+      fail(
+        'the build has no ${name == null ? 'version' : 'build number'}',
+        code: ExitCode.config,
+        next: 'give --build-name and --build-number, or set version: x.y.z+n in pubspec.yaml.',
+      ),
+    ];
+  }
+  if (!RegExp(r'^\d{1,9}$').hasMatch(number)) {
+    return [
+      ...findings,
+      fail(
+        'the build number $number is not a whole number',
+        code: ExitCode.usage,
+        why:
+            'auto asks App Store Connect, which the pure lane does not do yet.',
+        next: 'give the number: --build-number <n> (wincode preflight shows the next free one).',
+      ),
+    ];
+  }
+
+  final distro = environment[distroVariable];
+  final run =
+      wsl ??
+      wslRunner(distro == null || distro.trim().isEmpty ? null : distro.trim());
+  final about = await run('sh', [
+    '-c',
+    r'printf "%s\n%s\n%s\n" "$HOME" "$WSL_DISTRO_NAME" "$(id -un)"',
+  ]);
+  final lines = const LineSplitter().convert('${about.stdout}');
+  if (about.exitCode != 0 ||
+      lines.length < 3 ||
+      lines.any((l) => l.trim().isEmpty)) {
+    return [
+      ...findings,
+      fail(
+        'WSL2 cannot be reached, or it does not say its home folder and distribution',
+        code: ExitCode.unavailable,
+        why: 'the pure lane runs Swift, gen_snapshot and the build hooks inside WSL2 (ADR-0017).',
+        next:
+            'install the toolchain with tools/setup-wsl-toolchain.sh, or set $distroVariable to the distribution that has it.',
+      ),
+    ];
+  }
+  final [wslHome, distribution, wslUser, ...] = lines;
+
+  final local =
+      environment['LOCALAPPDATA'] ??
+      '${environment['USERPROFILE']}\\AppData\\Local';
+  final wordList = File('$local\\wincode\\leak-words.txt');
+  final remote = await host('git', [
+    '-C',
+    project.path,
+    'remote',
+    'get-url',
+    'origin',
+  ]);
+  final remoteName = remote.exitCode == 0
+      ? '${remote.stdout}'
+            .trim()
+            .split(RegExp(r'[\\/:]'))
+            .last
+            .replaceFirst(RegExp(r'\.git$'), '')
+      : null;
+  final request = PcBuildRequest(
+    project: project,
+    flutterRoot: flutterRoot,
+    folders: PcBuildFolders(
+      windows: Directory(windowsBuildRoot),
+      linux: linuxBuildRoot,
+      distribution: '\\\\wsl.localhost\\$distribution',
+    ),
+    configuration: config.configuration,
+    flavor: config.flavor,
+    target: config.target ?? 'lib/main.dart',
+    buildName: name,
+    buildNumber: number,
+    bundleId: config.bundleId,
+    teamId: config.teamId,
+    displayName: config.displayName,
+    output: config.output,
+    wslHome: wslHome,
+    assetStore: Directory('${environment['USERPROFILE']}\\.wincode\\resources'),
+    recipeSha256: assetRecipePinnedSha256,
+    hashes: ArtifactHashes(File('$local\\wincode\\engine-artifacts.json')),
+    leakWords: [
+      ...pcLeakWords(
+        windowsUser: environment['USERNAME'],
+        wslUser: wslUser,
+        machineName: Platform.localHostname,
+        projectPath: project.absolute.path,
+        remoteName: remoteName,
+      ),
+      if (wordList.existsSync()) ...readLeakWordList(wordList),
+    ],
+    run: run,
+    host: host,
+    log: progress.writeln,
+  );
+
+  final PcBuildResult result;
+  try {
+    result = await buildPcLane(request);
+  } on PcBuildException catch (e) {
+    return [...findings, fail(e.message, next: e.next)];
+  } on BuildRootException catch (e) {
+    return [
+      ...findings,
+      fail(
+        e.message,
+        why: 'the build folder is winCode\'s own (ADR-0017, section 4).',
+      ),
+    ];
+  } on BuildHookException catch (e) {
+    return [
+      ...findings,
+      fail(e.message, why: 'winCode runs the build hooks itself (ADR-0010).'),
+    ];
+  } on PathLeakException catch (e) {
+    return [
+      ...findings,
+      fail(
+        'a file of the app holds private text, so no IPA was written:\n${e.report}',
+        why: 'nothing that names a person, a home folder or the project may go to Apple (ADR-0017, section 4).',
+      ),
+    ];
+  } on AssetInputsException catch (e) {
+    return [...findings, fail('the catalogs: ${e.message}')];
+  } on FormatException catch (e) {
+    return [...findings, fail(e.message)];
+  } on ProcessException catch (e) {
+    return [
+      ...findings,
+      fail('${e.executable} failed (exit code ${e.errorCode}): ${e.message}'),
+    ];
+  }
+  return [
+    ...findings,
+    Finding.pass(
+      'pc-build',
+      'unsigned.ipa made on this PC from commit ${result.commit.substring(0, 12)}: ${result.manifest.files.length} files, '
+          '${result.ipa.lengthSync()} bytes, each with its producer in build-manifest.json',
+    ),
+    for (final note in result.notes) Finding.info('pc-build-note', note),
+    ...storeFindings(config, environment: environment, ipa: result.ipa),
+  ];
+}
+
+Future<Directory?> _flutterRoot(
+  Map<String, String> environment,
+  RunProcess host,
+) async {
+  final root = environment['FLUTTER_ROOT'];
+  if (root != null && root.trim().isNotEmpty) return Directory(root.trim());
+  final where = await host(Platform.isWindows ? 'where.exe' : 'which', [
+    'flutter',
+  ]);
+  if (where.exitCode != 0) return null;
+  final flutter = const LineSplitter()
+      .convert('${where.stdout}')
+      .firstOrNull
+      ?.trim();
+  if (flutter == null || flutter.isEmpty) return null;
+  return File(flutter).parent.parent;
+}
+
+String? _flutterVersion(Directory root) {
+  try {
+    if (jsonDecode(
+          File('${root.path}/bin/cache/flutter.version.json')
+              .readAsStringSync(),
+        )
+        case {'frameworkVersion': final String v}) {
+      return v;
+    }
+  } on Object {
+    // An SDK that never ran.
+  }
+  return null;
+}

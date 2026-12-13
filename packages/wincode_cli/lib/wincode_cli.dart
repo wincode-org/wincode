@@ -8,6 +8,7 @@ import 'package:args/command_runner.dart';
 import 'package:wincode_core/wincode_core.dart';
 
 import 'src/build.dart';
+import 'src/build_pc.dart';
 import 'src/build_number.dart' show isDottedNumber;
 import 'src/build_run.dart';
 import 'src/config.dart';
@@ -1362,6 +1363,14 @@ class _Build extends _Command {
         help: 'Start the run without asking. Needed in CI, with --json or --events, and without a terminal.',
       )
       ..addOption(
+        'lane',
+        allowed: ['mac', 'pc'],
+        valueHelp: 'mac|pc',
+        help:
+            'Who makes the IPA: mac, a GitHub macOS runner with Xcode, or pc, this PC with no Mac (ADR-0017). Without it: '
+            'lane: in wincode.yaml, else mac.',
+      )
+      ..addOption(
         'run',
         valueHelp: 'id',
         help:
@@ -1377,6 +1386,48 @@ class _Build extends _Command {
   final AscConnect connect;
   final GithubConnect connectGithub;
   final RunProcess runProcess;
+
+  /// `--lane pc`: the IPA made on this PC (ADR-0017). Nothing is started elsewhere, so nothing is asked.
+  Future<int> _runPc(WincodeConfig app) async {
+    for (final option in ['ref', 'run', 'allow-public']) {
+      if (argResults!.wasParsed(option)) {
+        usageException(
+          '--$option is for the cloud Mac lane: --lane pc builds the checked-out commit on this PC.',
+        );
+      }
+    }
+    if (globalResults!.flag('dry-run')) {
+      usageException(
+        '--dry-run is for the cloud Mac lane: --lane pc starts nothing that costs, and has no plan to print.',
+      );
+    }
+    if (eventsOutput) {
+      usageException(
+        '--events is not written by --lane pc yet: use --json, or no option.',
+      );
+    }
+    final findings = await pcBuildFindings(
+      app,
+      buildName: argResults!.option('build-name'),
+      buildNumber: argResults!.option('build-number'),
+      environment: environment,
+      progress: err,
+      host: runProcess,
+    );
+    final report = jsonOutput ? err : out;
+    writeFindings(findings, report);
+    writeSummary(findings, report, command: name);
+    if (jsonOutput) {
+      out.writeln(
+        jsonEncode({
+          ...jsonOf(findings, command: name, app: app.name),
+          'lane': 'pc',
+        }),
+      );
+    }
+    return exitCodeOf(findings).code;
+  }
+
   final Future<String?> Function()? answer;
   final bool terminal;
   final Duration pollInterval;
@@ -1402,6 +1453,10 @@ class _Build extends _Command {
       'output folder as unsigned.ipa. With --allow-public, in a public repository, it then deletes the artifact.\n\n'
       '--dry-run sends no request at all: it prints the plan from wincode.yaml and the options, and the dispatch '
       'request as it would go out. wincode doctor --build makes the checks without starting anything.\n\n'
+      'With --lane pc (or lane: pc in wincode.yaml) the IPA is made on this PC instead, from the checked-out commit, '
+      'with no Mac (ADR-0017): Windows with WSL2 and winCode\'s toolchain, the gen_snapshot of the app\'s engine, and '
+      'for an app with asset catalogs the asset job\'s result in the store. It writes unsigned.ipa and '
+      'build-manifest.json, then runs doctor --store on them. It says the licence risk each time.\n\n'
       'Exit codes: 0 the IPA is in the output folder, 1 a check or the run failed, 64 usage, 69 GitHub cannot be '
       'reached, 75 the run was still going when winCode stopped waiting (collect it with --run), 77 GitHub refused '
       'the token, 78 the setup is wrong.';
@@ -1447,6 +1502,7 @@ class _Build extends _Command {
       readOnly: false,
       redactor: redactor,
     ).single;
+    if ((argResults!.option('lane') ?? app.lane) == 'pc') return _runPc(app);
     // The question is asked at a terminal only, and never in CI or where stdout is for a program.
     final yes = argResults!.flag('yes');
     final canAsk =
