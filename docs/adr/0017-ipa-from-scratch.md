@@ -117,6 +117,18 @@ So `flutter build ipa --no-codesign` signs the engine again, ad hoc, and changes
   - a test with an IPA whose engine binary keeps a signature of another team, which must fail, and one whose engine was signed by the test certificate, which must pass;
   - the same line is part of `doctor --store` on a signed IPA, and a condition of the stops S3 and S5 (section 5).
 
+### The resource bundles' inputs, as built (pull request 6b)
+
+The 25 resource bundles of the measured app were rewritten by `normalizeResourceBundle` with inputs that the lost build 13 driver held. They are now derived, and each of the 25 `Info.plist` files was produced and compared with build 18's (read-only):
+
+- **`findResourceBundles`** selects the `*.bundle` folders of the products folder (84 entries: objects, module folders, a dSYM, the executable and more, and 25 bundles).
+- **`dumpSwiftPackage`** runs `swift package dump-package` for a package (the plugins' copies, and SwiftPM's checkouts), which reads the manifest and resolves nothing.
+- **`resourceBundleInputs`** matches each bundle to the package and the target it is named for, `<package name>_<target>.bundle`, where the package name is the `name` of its manifest. Reading the name apart at an underscore is ambiguous (`a_b_c`), so the match runs the other way, from the packages' own names; a bundle that no package explains, or that two could have made, stops the build, and so does a package with no iOS platform, for which what Xcode builds is not measured. The package's iOS version is `declaredIosTarget` of its dump (raised to 12.0 when lower).
+- **The package directory** of a bundle's identifier is `<name>-<version>` for a plugin (`SwiftPackage(directoryName:)`) and the identity for a package fetched from git, which is the checkout folder's name in lower case (`SwiftPackage.checkout`): SwiftPM keeps the case of the URL in the folder (`GoogleSignIn-iOS`) and Xcode uses `googlesignin-ios`. The first version of the check took the folder's name as it is, and 7 of 25 bundles differed in `CFBundleIdentifier` and nothing else.
+- **`ResourceBundleInput.infoPlist`** writes the plist with `resourceBundleInfo` as a binary property list.
+
+On the maintainer's PC: 18 package manifests read (12 seconds in WSL2), all 25 bundles matched to exactly one package and target (7 bundles of plugins, 18 of SwiftPM's packages), and **25 of 25 `Info.plist` files equal build 18's byte for byte**. The device family came from the project's build settings, and the SDK keys from the SDK.
+
 ### The catalogs, for an app with no copy
 
 - **The settings** that ADR-0016 read from the Xcode-built copy's `Info.plist` come from the project's build settings instead: `IPHONEOS_DEPLOYMENT_TARGET`, `TARGETED_DEVICE_FAMILY`, the development region and `ASSETCATALOG_COMPILER_APPICON_NAME`. A catalog setting that the recipe has no flag for (an accent colour name) stops the build: the recipe is Xcode's captured line, and nothing is added to it by guess.

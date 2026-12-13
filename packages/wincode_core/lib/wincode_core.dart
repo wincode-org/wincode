@@ -134,6 +134,13 @@ export 'src/resource_bundle.dart'
         resourceBundleIdentifier,
         resourceBundleInfo,
         swiftPackageIdentity;
+export 'src/resource_bundle_inputs.dart'
+    show
+        ResourceBundleInput,
+        SwiftPackage,
+        dumpSwiftPackage,
+        findResourceBundles,
+        resourceBundleInputs;
 export 'src/resources_phase.dart'
     show
         ResourceEntry,
