@@ -107,13 +107,19 @@ The same reading refuses what the lane cannot build, before anything compiles: a
 
 So `flutter build ipa --no-codesign` signs the engine again, ad hoc, and changes nothing else in it. The reference app's copy (engine `af7e796e16`) has the same ad-hoc form and the same size. Google's artifact for that engine is not on the PC, so that pair is not compared yet (step 0).
 
-- **Decision: the artifact goes in as published.** Store signing replaces every signature (ADR-0011 rule 4), so signing it ad hoc first would add a step and a signer that winCode does not have outside its tests, for bytes that do not survive. Not shown: that zsign gives the same signed file from both forms, since the space for the signature differs by 176 bytes. Step 0 signs both with a test certificate and compares. Either result is acceptable when `sign --verify-only` passes; it is recorded.
+- **Decision (maintainer, 2026-12-13): the artifact goes in as published, and its signer is checked after signing.** Store signing replaces every signature (ADR-0011 rule 4), so signing it ad hoc first would add a step and a signer that winCode does not have outside its tests, for bytes that do not survive. Not shown: that zsign gives the same signed file from both forms, since the space for the signature differs by 176 bytes. Step 0 signs both with a test certificate and compares. Either result is acceptable when the check below passes; it is recorded.
+- **The engine's signer check.** After `sign`, `sign --verify-only` must show that `Flutter.framework/Flutter` carries the signature of the user's team, made by the user's certificate, and not Google's. `checkSignedIpa` already requires this of every Mach-O in the IPA: a code directory signed for the team, and a CMS signature that is the configured certificate's. Google's signature left in place therefore fails today, as "signed for team <other>, not <team>". Three things are added, so that the engine, the one binary that arrives already signed by someone else, is not covered only by a loop over all files:
+  - the result names the engine on a line of its own: the framework, its team and its signer, redacted as `--redact` redacts the rest;
+  - a test with an IPA whose engine binary keeps a signature of another team, which must fail, and one whose engine was signed by the test certificate, which must pass;
+  - the same line is part of `doctor --store` on a signed IPA, and a condition of the stops S3 and S5 (section 5).
 
 ### The catalogs, for an app with no copy
 
 - **The settings** that ADR-0016 read from the Xcode-built copy's `Info.plist` come from the project's build settings instead: `IPHONEOS_DEPLOYMENT_TARGET`, `TARGETED_DEVICE_FAMILY`, the development region and `ASSETCATALOG_COMPILER_APPICON_NAME`. A catalog setting that the recipe has no flag for (an accent colour name) stops the build: the recipe is Xcode's captured line, and nothing is added to it by guess.
 - **`wincode-assets.json`** is written by hand in the first version (ADR-0016). Writing it from the project is a later convenience: the app's catalogs from the Resources phase, each package's catalog from the resolved packages and their pinned commits.
-- **`swift build` needs an executable named `actool`** as soon as a package has a catalog (ADR-0012, item 1). The private driver uses a stand-in that compiles nothing. ADR-0012 refused to ship one, because it would hide the missing catalogs behind a silent success. This record amends that: the builder writes a stand-in into the build folder that only records each catalog it is asked for, and the build fails unless the job's manifest delivers a file for every one of them. Nothing the stand-in writes is shipped.
+- **`swift build` needs an executable named `actool`** as soon as a package has a catalog (ADR-0012, item 1). The private driver uses a stand-in that compiles nothing. ADR-0012 refused to ship one, because it would hide the missing catalogs behind a silent success. This record amends that (decided by the maintainer on 2026-12-13): the builder writes a stand-in into the build folder that only records each catalog it is asked for, and the build fails unless the job's manifest delivers a file for every one of them.
+  - **The stand-in writes nothing that ships.** What it makes is the empty output folder and the partial property list that `swift build` asks for, and a log of its command lines, all in the build folder. It compiles nothing and writes no `Assets.car`.
+  - **That is enforced, not assumed.** The build manifest gives every `Assets.car` in the bundle the producer "the cloud job", with the SHA-256 of the job's manifest. The stand-in is not a producer. A file in the bundle that the manifest does not list fails the build, and `doctor --store` compares each catalog with the job's manifest.
 - **A dependency that needs a recorded patch** (today one: the four `#Preview` blocks of the payments SDK, `third_party/README.md`) gets it from the builder, in the scratch checkout only, and the build stops when the checksum of the resulting diff is not the recorded one. The patch is named in the build manifest.
 
 ## 2. Checking without a reference
@@ -134,7 +140,7 @@ The rules follow the zero-rejection table of `docs/PLAN.md`, row by row:
 | Privacy manifests, required-reason APIs | Every `PrivacyInfo.xcprivacy` in the bundle is a property list with Apple's four keys. The app's own equals the project's file. WARN: the executable imports a symbol of one of Apple's published required-reason categories and no manifest in the bundle declares that category | Nothing |
 | Purpose strings | For each class in a fixed table (camera, microphone, photo library, location, contacts, calendars, Bluetooth, motion, speech, Face ID, tracking, NFC), a binary that refers to the class needs its key in `Info.plist`, with text. Every purpose string of the project's plist is in the built one, unchanged | Nothing; `readMachO` gives the imports |
 | Device-only arm64 | Every Mach-O has one arm64 slice for platform iOS: no simulator platform, no other architecture, no static library, no `.xcframework` | `readMachO` reads it; no rule |
-| Signatures and entitlements | `sign --verify-only` on the signed IPA | Exists |
+| Signatures and entitlements | `sign --verify-only` on the signed IPA, with the engine's own line: its team and signer are the user's, not Google's (section 1) | Exists, except the engine's own line |
 | Launch screen, iPad orientations | `UILaunchScreen` is present, and no key names a storyboard; its colour and image names are in the app's catalog (from the job's dump); with iPad in `UIDeviceFamily`, all four orientations or `UIRequiresFullScreen` | Nothing |
 | Build number | `preflight` | Exists |
 | `ITSAppUsesNonExemptEncryption` | WARN when the key is absent | In pull request 36, as a `preflight` warning |
@@ -245,6 +251,8 @@ Dart's snapshot holds the file URI of the generated entry file, and the Swift li
 
 On a Linux host everything is under `/var/tmp/build`. These are the folders of builds 17 and 18, kept on purpose: the reference app's from-scratch build can then be compared with build 17's files byte for byte (section 5).
 
+**Decided by the maintainer on 2026-12-13:** these names are for the proof. After step 2, once the byte comparison with build 17 is no longer needed, the folders move to a name that winCode owns, in a pull request of its own. The rules below do not depend on the name.
+
 - **The same for every app and every PC.** There is no key for it in `wincode.yaml`: a folder per app would put the app's name into the binaries.
 - **winCode owns the folder through a marker file.** It creates the folder when there is none. A folder of that name without the marker stops the build; winCode never empties a folder it did not make. With the marker it empties and refills it for each build, as the private script did.
 - **One build at a time** on a PC: a lock file in the folder; a second build stops with a message.
@@ -276,7 +284,7 @@ No macOS minute, no build number, nothing sent to Apple.
 
 - `flutter precache --ios` on Windows, and the engine slice out of it.
 - Google's artifact for the reference app's engine against the copy inside the Xcode-built reference: expected equal except the signature of the one binary, as for the template (section 1).
-- zsign on both forms of the engine binary with a test certificate; the two results compared.
+- zsign on both forms of the engine binary with a test certificate; the two results compared. Each is put through `sign --verify-only`, which must show the engine signed for the test team by the test certificate, and not Google's (section 1).
 - The golden test of `AppFrameworkInfo.plist` (347 bytes) and of `PkgInfo`.
 - `build --lane pc` of the sample twice from an empty build folder, up to the point where it asks for the catalogs: equal bytes both times.
 
@@ -295,8 +303,8 @@ No macOS minute, no build number, nothing sent to Apple.
 | 1 | The pull requests of section 7, merged | | None |
 | 2 | Step 0 | | None |
 | 3 | The asset job for the sample's two catalogs, in the private test repository | **`RUN`** (stop S1) | About 1 macOS minute billed (the first compile on real inputs took 28 seconds and was billed 1), 3 to 5 Linux minutes |
-| 4 | `build --lane pc`: the unsigned IPA, its manifest, `doctor --store`, the path-leak check. Then `sign`, `sign --verify-only`, `preflight`, `upload --dry-run` | | None |
-| 5 | Xcode's build of the same commit, through the hybrid lane, in the private test repository. `tools/ipa-diff` and `tools/ipa-declarations` between the two: only the differences that the matrix names | **`RUN`** (stop S2). Recommended once: it makes the sample the standing reference, where the reference-only checks live from now on | 3 to 5 macOS minutes billed (the first real `wincode build` job was billed 3) |
+| 4 | `build --lane pc`: the unsigned IPA, its manifest, `doctor --store`, the path-leak check. Then `sign`, `sign --verify-only` (the engine signed for the user's team, not Google's), `preflight`, `upload --dry-run` | | None |
+| 5 | Xcode's build of the same commit, through the hybrid lane, in the private test repository. `tools/ipa-diff` and `tools/ipa-declarations` between the two: only the differences that the matrix names | **`RUN`** (stop S2), once (decided 2026-12-13): it makes the sample the standing reference, where the reference-only checks live from now on | 3 to 5 macOS minutes billed (the first real `wincode build` job was billed 3) |
 | 6 | The upload | **`UPLOAD`** (stop S3) | Build number 19 |
 | 7 | Processed as valid, with no error. Warnings are recorded; code 90725 is expected (section 6) | | |
 | 8 | The maintainer's device test from internal TestFlight | | |
@@ -316,7 +324,7 @@ Private. The public record gets neutral results only, as the matrix does. The co
 | 1 | `build --lane pc` at the commit that build 17 was made from, in the same folders | | None |
 | 2 | The catalogs: the job's result for these inputs exists already (build 18's, `inputs_sha256` `39dd07e0…`) | **`RUN`** (stop S4) only if the hash changed, which a new Xcode build or a new recipe would cause | 0 macOS minutes expected; about 1 if it runs |
 | 3 | The cross-checks, below | | None |
-| 4 | `sign`, `sign --verify-only`, `preflight`, `upload --dry-run` | | None |
+| 4 | `sign`, `sign --verify-only` (the engine signed for the user's team, not Google's), `preflight`, `upload --dry-run` | | None |
 | 5 | The upload, to the test app record, internal group only | **`UPLOAD`** (stop S5) | The next free build number: 20 if step 1 used only 19 |
 | 6 | Valid, then the device test of build 18: the icon, two cold launches, the payment sheet in light and dark mode, Google sign-in, Apple sign-in. Nobody pays: the build carries the production key. The iOS version is recorded | | |
 
@@ -332,9 +340,9 @@ Private. The public record gets neutral results only, as the matrix does. The co
 | --- | --- | --- | --- |
 | S1 | `RUN` | The sample's commit and its input file are in the private test repository; the repository is private; the hash is computed; the PC's store has no result for it | The maintainer starts the job. The artifact is read the same day (it is kept one day) |
 | S2 | `RUN` | The same commit; `doctor --build` passes | The maintainer starts the build |
-| S3 | `UPLOAD` | Every local check of step 1 passed; the dry run sent nothing; the report is given | The maintainer runs `wincode upload` and types the app's name, or says so |
+| S3 | `UPLOAD` | Every local check of step 1 passed, the engine's signer among them (the user's team, not Google's); the dry run sent nothing; the report is given | The maintainer runs `wincode upload` and types the app's name, or says so |
 | S4 | `RUN` | Only when the hash of the reference app's catalogs changed | As S1, in the owner's private repository |
-| S5 | `UPLOAD` | The cross-checks passed or every difference is explained; the dry run sent nothing | As S3 |
+| S5 | `UPLOAD` | The cross-checks passed or every difference is explained; the engine's signer is the user's team, not Google's; the dry run sent nothing | As S3 |
 
 A word covers one run or one upload. It comes from the maintainer, in the conversation, for that action. The maintainer starts every macOS run with their own token; a coding agent never holds the token and never dispatches (ADR-0016).
 
@@ -390,7 +398,7 @@ Today the tool is built on the PC by `engine/sync.sh` and `engine/build.sh`, for
 - **The rules are winCode's reading of Apple's rules.** A rule that is missing is not Apple accepting. Apple's validation stays the last word, and each new message code becomes a rule (PLAN, spike C: "Fix, add a doctor check").
 - **Resources that have no rule** (section 1). Such an app builds in the hybrid lane until its kind is measured.
 - **`actool` is not byte-stable** for catalogs with dark variants (ADR-0016, build 18). "The same inputs, the same IPA" holds for what the PC makes; the job's files are fixed by the stored result, not by a second compile.
-- **The build hooks inside the command.** ADR-0010 is still Proposed, and the run is spike E's scripts.
+- **The build hooks inside the command.** ADR-0010 is Accepted (its own pull request), and the run is still spike E's scripts, not a command.
 - **A first resolution on the PC,** for an app that has no `Package.resolved`, picks the versions. They are written down and shown, not chosen silently.
 - **One device.** Builds 17 and 18 ran on one iPhone, with no iOS version recorded. The minimum version is not covered.
 - **Flutter changes its iOS project and its plugin package layout between releases.** The readers of section 1 are written for one release and tested on the template of each supported one.
@@ -411,16 +419,20 @@ None is started. Each is one concern, with tests, and costs no macOS minute.
 
 The commands that plan, start and fetch the asset job (left open by ADR-0016) are their own pull request. The proof can use the job by hand, as build 18 did.
 
-## Decisions for the maintainer
+## Decisions of the maintainer
 
-1. **The lane's name:** `--lane pc` and `lane: pc`, with `mac` the default (recommended). The plan writes the pure lane as `wincode ship` with no option.
-2. **The sample's plugins,** and that its sources are public while its runs are in the private test repository (recommended as in section 5).
-3. **Stop S2,** Xcode's build of the sample as the standing reference (recommended: yes, once).
-4. **The folder names:** keep `C:\build` and `/var/tmp/build` (recommended for the proof, because the byte comparison with build 17 needs them), or a name of winCode's own later.
-5. **The engine as published,** with Google's signature until `sign` replaces it (recommended), or signed ad hoc first as Flutter's build does.
-6. **The `actool` stand-in with the manifest check,** which amends ADR-0012 (recommended), or no pure lane for an app whose packages have catalogs.
-7. **`#Preview`:** keep the recorded patch, or adopt the newer macro server that `third_party/README.md` lists as not used, which would remove the patch step.
-8. **The record for step 2:** the test app record (recommended). Never a store record before the legal review.
+Made on 2026-12-13, on the first draft of this record, each as recommended in it or with the change named.
+
+1. **The lane's name:** `--lane pc` and `lane: pc`, with `mac` the default. The plan writes the pure lane as `wincode ship` with no option; `ship` stays undesigned (section 3).
+2. **The sample's plugins,** as section 5 proposes: its sources are public, and its runs are in the private test repository.
+3. **Stop S2:** Xcode's build of the sample, once, as the standing reference.
+4. **The folder names:** `C:uild` and `/var/tmp/build` for the proof, because the byte comparison with build 17 needs them. After step 2 they move to a name that winCode owns, in a pull request of its own (section 4).
+5. **The engine** goes in as published, with Google's signature until `sign` replaces it. **Added by the maintainer:** after `sign`, `sign --verify-only` must show that `Flutter.framework` carries the user's team signature, not Google's (section 1, "The engine's signer check"; the stops S3 and S5).
+6. **The recording `actool` stand-in** with the manifest check, which amends ADR-0012. It writes nothing that ships (section 1).
+7. **`#Preview`:** the recorded patch stays. Adopting the newer macro server that `third_party/README.md` lists as not used is a separate, later decision.
+8. **The record for step 2:** the test app record. Never a store record before the legal review.
+
+**Also decided:** ADR-0010 (build hooks) is marked Accepted, in its own pull request, because spike E passed on 2026-10-19. This record's status stays Proposed until the proof has run.
 
 ## Consequences
 
@@ -430,7 +442,7 @@ The commands that plan, start and fetch the asset job (left open by ADR-0016) ar
 - More to keep: the readers of Flutter's project layout per release, the two lists from Apple's documentation, the rules for each kind of resource, a second file contract (the build manifest).
 - An app that the rules do not cover is refused, with the hybrid lane named. That is more refusals at first, and no silent gap.
 - ADR-0012 is amended in two places: an app whose packages ship catalogs can use the pure lane through the job, and a recording stand-in for `actool` is allowed. ADR-0016's rung 1 gains a form without a reference.
-- To revisit: the default lane after the gates of section 6; the folder names; the rules that stop a build, as each kind is measured.
+- To revisit: the default lane after the gates of section 6; the folder names after step 2 (decision 4); the macro server for `#Preview` (decision 7); the rules that stop a build, as each kind is measured.
 
 ## Alternatives considered
 
