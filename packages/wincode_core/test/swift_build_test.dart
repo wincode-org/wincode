@@ -208,5 +208,19 @@ void main() {
       expect(toWslPath('/home/me/x'), '/home/me/x');
       expect(() => toWslPath('relative/path'), throwsFormatException);
     });
+
+    test('turns a path in a WSL2 distribution, as Windows reads it, into the path inside it', () {
+      expect(
+        toWslPath(r'\\wsl.localhost\Ubuntu-24.04\var\tmp\build\hooks'),
+        '/var/tmp/build/hooks',
+      );
+      expect(
+        toWslPath(r'\\wsl$\Ubuntu\var\tmp\build\hooks/packages/x'),
+        '/var/tmp/build/hooks/packages/x',
+      );
+      expect(toWslPath('//WSL.localhost/Ubuntu/opt/'), '/opt');
+      expect(toWslPath(r'\\wsl.localhost\Ubuntu'), '/');
+      expect(() => toWslPath(r'\\server\share\x'), throwsFormatException);
+    });
   });
 }

@@ -3,9 +3,18 @@ import 'dart:io';
 
 import 'process.dart';
 
-/// The path inside WSL2 of a Windows path: `C:\Users\me\app` becomes `/mnt/c/Users/me/app`. A path that is already a Linux
-/// path (it starts with `/`) is returned as it is.
+/// The path inside WSL2 of a Windows path: `C:\Users\me\app` becomes `/mnt/c/Users/me/app`, and a path in a WSL2
+/// distribution as Windows reads it, `\\wsl.localhost\Ubuntu\var\tmp\build` (or `\\wsl$\...`), becomes
+/// `/var/tmp/build`. A path that is already a Linux path (it starts with `/`) is returned as it is.
 String toWslPath(String path) {
+  final unc = RegExp(
+    r'^[\\/]{2}wsl(?:\.localhost|\$)[\\/][^\\/]+(.*)$',
+    caseSensitive: false,
+  ).firstMatch(path);
+  if (unc != null) {
+    final rest = unc[1]!.replaceAll(r'\', '/').replaceFirst(RegExp(r'/+$'), '');
+    return rest.isEmpty ? '/' : rest;
+  }
   if (path.startsWith('/')) {
     return path;
   }

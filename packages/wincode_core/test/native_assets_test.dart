@@ -107,7 +107,7 @@ void main() {
         '--discard-all',
         '--strip-debug',
       ]);
-      expect(calls.single.last, '${framework.path}/objective_c');
+      expect(calls.single.last, toWslPath('${framework.path}/objective_c'));
       final binary = File('${framework.path}/objective_c').readAsBytesSync();
       final data = ByteData.sublistView(binary);
       final start = 32 + data.getUint32(32 + 8, Endian.little);
