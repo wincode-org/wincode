@@ -1917,7 +1917,7 @@ Build plan:
         environment: asc(),
       );
       expect(other, 64);
-      expect(message, contains('--sign and --build check the setup'));
+      expect(message, contains('--sign, --build and --store check the setup'));
       expect(github!.requests, isEmpty);
     });
 

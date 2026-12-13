@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 const _magic64 = 0xFEEDFACF;
+const _lcIdDylib = 0xD;
 const _lcRpath = 0x8000001C;
 const _lcBuildVersion = 0x32;
 const _lcDyldChainedFixups = 0x80000034;
@@ -34,6 +35,7 @@ class MachO {
     required this.rpaths,
     required this.buildVersion,
     required this.imports,
+    this.installName,
   });
 
   /// The kind (`cmd`) of each load command, in order.
@@ -50,6 +52,9 @@ class MachO {
 
   /// The chained-fixups import table, or null when the file has none (a file that binds with opcodes).
   final List<Import>? imports;
+
+  /// The install name of a dynamic library (`LC_ID_DYLIB`), or null for a file that has none, such as an executable.
+  final String? installName;
 }
 
 /// Reads the load commands of the 64-bit little-endian Mach-O file [macho] and the import table of its
@@ -73,6 +78,7 @@ MachO readMachO(Uint8List macho) {
     final dylibs = <Dylib>[];
     final rpaths = <String>[];
     BuildVersion? buildVersion;
+    String? installName;
     int? fixups;
     var offset = 32;
     for (var i = data.getUint32(16, Endian.little); i > 0; i--) {
@@ -92,6 +98,11 @@ MachO readMachO(Uint8List macho) {
           ),
           kind: kind,
         ));
+      } else if (command == _lcIdDylib) {
+        installName = cString(
+          offset + data.getUint32(offset + 8, Endian.little),
+          end,
+        );
       } else if (command == _lcRpath) {
         rpaths.add(
           cString(offset + data.getUint32(offset + 8, Endian.little), end),
@@ -113,6 +124,7 @@ MachO readMachO(Uint8List macho) {
       rpaths: rpaths,
       buildVersion: buildVersion,
       imports: fixups == null ? null : _imports(data, fixups, dylibs, cString),
+      installName: installName,
     );
   } on RangeError {
     throw const FormatException('the Mach-O file is truncated');

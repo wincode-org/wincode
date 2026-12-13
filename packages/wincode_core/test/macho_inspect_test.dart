@@ -80,6 +80,32 @@ void main() {
     });
   });
 
+  group('the install name', () {
+    test(
+      'is the LC_ID_DYLIB of a library, and not one of the libraries it loads',
+      () {
+        final macho = readMachO(
+          withLibraries([
+            ('@rpath/Demo.framework/Demo', 0xD),
+            ('/usr/lib/libSystem.B.dylib', 0xC),
+          ]),
+        );
+        expect(macho.installName, '@rpath/Demo.framework/Demo');
+        expect(macho.dylibs.map((d) => d.installName), [
+          '/usr/lib/libSystem.B.dylib',
+        ]);
+      },
+    );
+
+    test('is null for an executable, which has none', () {
+      expect(
+        readMachO(withLibraries([('/usr/lib/libSystem.B.dylib', 0xC)]))
+            .installName,
+        isNull,
+      );
+    });
+  });
+
   group('libraryUse', () {
     test('counts the load commands and the symbols bound to the framework', () {
       final macho = withLibraries(

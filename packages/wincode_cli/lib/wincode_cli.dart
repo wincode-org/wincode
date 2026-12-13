@@ -20,6 +20,7 @@ import 'src/preflight.dart';
 import 'src/redact.dart';
 import 'src/select.dart';
 import 'src/sign.dart';
+import 'src/store.dart';
 import 'src/upload.dart';
 import 'src/zsign.dart';
 
@@ -498,6 +499,15 @@ class _Doctor extends _Command {
         help:
             'Also make every check that wincode build makes before it starts a run, with real reads of GitHub and, for '
             'the build number, of App Store Connect, and start nothing (ADR-0015, section 10).',
+      )
+      ..addFlag(
+        'store',
+        negatable: false,
+        help:
+            'Also check the IPA in the output folder (signed.ipa, else unsigned.ipa) against the store rules, with its '
+            'build-manifest.json and the app\'s ios folder when they are there: the SDK, the minimum iOS, the icon, the '
+            'privacy manifests and purpose strings, device-only code, the launch screen, the layout and the path-leak '
+            'check (ADR-0017, section 2). It reads files only.',
       );
   }
 
@@ -521,8 +531,9 @@ class _Doctor extends _Command {
       'and an issuer-id, outside git working trees and OneDrive, and on Linux closed to other users). With --sign, it '
       'also checks WSL2 on Windows, the pinned zsign $zsignVersion (${zsignCommit.substring(0, 8)}), whose build '
       'commands it prints, and where the distribution key is; the first check that finds zsign records its SHA-256 '
-      'outside the repository, and wincode sign runs only that binary. To check a binary, give --binary and at least '
-      'one of --sdk and --reference.';
+      'outside the repository, and wincode sign runs only that binary. With --store, it also checks the IPA in the '
+      'output folder against the store rules (ADR-0017). To check a binary, give --binary and at least one of --sdk and '
+      '--reference.';
 
   @override
   bool get takesArguments => false;
@@ -546,9 +557,11 @@ class _Doctor extends _Command {
       }
       return _setup();
     }
-    if (argResults!.flag('sign') || argResults!.flag('build')) {
+    if (argResults!.flag('sign') ||
+        argResults!.flag('build') ||
+        argResults!.flag('store')) {
       usageException(
-        '--sign and --build check the setup. The binary checks read no settings.',
+        '--sign, --build and --store check the setup. The binary checks read no settings.',
       );
     }
     if (globalResults!.option('app') != null || globalResults!.flag('all')) {
@@ -671,6 +684,9 @@ extension on _Doctor {
             log: globalResults!.flag('verbose') ? err.writeln : null,
           ),
         );
+      }
+      if (argResults!.flag('store')) {
+        findings.addAll(storeFindings(app, environment: environment));
       }
       if (argResults!.flag('build')) {
         findings.addAll(

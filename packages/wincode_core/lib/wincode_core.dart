@@ -161,6 +161,8 @@ export 'src/signature_check.dart'
         nestedCodeOf,
         plistEquals,
         signerCertificateOf;
+export 'src/store_rules.dart'
+    show StoreFinding, StoreProject, StoreStatus, checkStore, verdictOf;
 export 'src/swift_build.dart'
     show SwiftBuild, buildSwiftPackage, swiftBuildCommand;
 export 'src/wsl.dart' show toWslPath, wslRunner;
