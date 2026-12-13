@@ -164,6 +164,49 @@ Why, measured:
 - **`LC_UUID`.** lld's UUID is a hash of the linked file before it is stripped, and of the file's name. That file holds the install name and 24 debug-map entries with the paths of the object files and of the sources, so the UUID follows the folders. Linking the sample run's own object files again, where they are, with its command, gave its library byte for byte, UUID included, and `buildHookFrameworks` on that library gave **build 18's two files byte for byte**. Changing only the object files' modification times changed nothing.
 - **Reproducible.** Two runs in `/var/tmp/build/hooks` gave the same bytes. The folder is the same on every PC and the packages are fetched into it, so the bytes do not depend on who builds.
 
+### `wincode build --lane pc`, as built (pull request 6d)
+
+`wincode build --lane pc` (or `lane: pc` in `wincode.yaml`; `mac` stays the default) runs `buildPcLane` of `wincode_core` on a Windows PC with WSL2, then `doctor --store` on its output, and states the licence risk each time it runs. In order, with its stops:
+
+1. **The project, before anything is emptied.** The Resources phase (an entry with no rule stops the build). The Sources phase (`readSourcesPhase`, new): the Swift files of `Runner` are the runner's sources, and an Objective-C file other than Flutter's registrant stops the build. An app catalog without `wincode-assets.json` stops it. The `gen_snapshot` of the app's engine must be in WSL2 (`~/.wincode/engines/<engine>/gen_snapshot`), or the build stops with the engine and the two scripts that build it.
+2. **The neutral folders** `C:\build` and `/var/tmp/build`, owned through their marker (`prepareBuildRoot`). The WSL2 side is checked, made or emptied inside WSL2, after the Windows side's lock is taken.
+3. **The commit.** The tracked files of the checked-out commit go to `C:\build\app`; a changed tracked file stops the build.
+4. **The catalogs.** `inputs_sha256` is computed on the PC: the tree IDs of the app's folders by Git for Windows, those of a package's folders by Git in WSL2 after a shallow fetch of the commit (ADR-0016, section 4). The job's result must be in the store, `%USERPROFILE%\.wincode\resources\<inputs_sha256>\`, and it is checked file by file. Without it, the build stops with the hash, and says that the job is a macOS run that needs `RUN`.
+5. **The engine's published artifacts** (`flutter_infra_release/flutter/<engine>/`): the Linux Dart SDK, for the build hooks, and the iOS engine (`ios-release/artifacts.zip`, of which `ios-arm64/Flutter.framework`). The SHA-256 of each is recorded on first use in `%LOCALAPPDATA%\wincode\engine-artifacts.json`, and checked against it every time after.
+6. **The Dart side:** `flutter pub get --enforce-lockfile`, the kernel, `App` (`gen_snapshot` in WSL2), `flutter_assets`.
+7. **The build hooks** (pull request 6c) and their frameworks, and `NativeAssetsManifest.json` in `flutter_assets`.
+8. **The runner:** the plugins of `.flutter-plugins-dependencies`, copied into `/var/tmp/build/pub`; the runner package; `swift package resolve`; the pins rule (the app's `Package.resolved` must equal the resolution, and a missing one is written into the project and said); the recorded patches, each checked by the SHA-256 of its diff (third_party/README.md); `swift build` with the recording `actool` stand-in.
+9. **The catalogs that `swift build` asked for:** the job's manifest must deliver each one. A catalog with nothing but its `Contents.json` needs no file.
+10. **The plists and the small files:** the 25 bundles' `Info.plist` (6b), the app's `Info.plist` (6a), the three small files (pull request 1).
+11. **The output:** the path-leak check on every file, `assembleApp`, then `unsigned.ipa` and `build-manifest.json` in the output folder, and `doctor --store` on them.
+
+**What the first runs changed:**
+
+- **winCode fetches the engine.** Flutter on Windows downloads no iOS artifact: `flutter precache --ios` leaves them out on any host but macOS, and `--all-platforms` downloads every platform's. The builder fetches the one file, the engine's `ios-release/artifacts.zip`, from where Flutter's own cache fetches it, as it does the Linux Dart SDK, and records its hash on first use. That replaces "the app's own Flutter SDK fetches it" (above), and the refused alternative "Downloading the engine from the storage URL ourselves" is now the design.
+- **`wslRunner` gave its arguments to a shell.** It ran `wsl.exe -- command`, which joins the arguments into one line for the default shell, so `$` was expanded and quotes dropped. It now runs `wsl.exe --exec`, which passes them as given, as its documentation said. The earlier steps passed plain words, so their results do not change.
+- **`swift build` runs `actool` from the runner package's folder,** so the stand-in is installed there too. It compiles a bundle's catalog into `<bundle>-b.build/assetcatalog_output/thinned`, and runs a second pass per target into the products folder for the asset symbols. The payments SDK's `StripeiOS.xcassets` holds only its `Contents.json`, and build 18's `Stripe_Stripe.bundle` has no `Assets.car`.
+- **SwiftPM leaves its checkouts read-only.** The recorded patch makes the folder writable first. The patch is a rule: each `#Preview` block below an `@available` line is removed with it. Checked by the recorded hash, it gives the recorded diff exactly: 4 files, 74 lines, SHA-256 `5cfd56da…`.
+- **Flutter's `dart.bat` sets `FLUTTER_ROOT`** to its own SDK. A `wincode` started through it builds with that SDK, whatever the variable said. The Dart VM itself (`dart.exe`) and a compiled `wincode` keep the variable.
+- **A CRLF checkout of the Flutter SDK changes the licence list,** and the app's snapshot (below). The lane warns (`flutter-line-endings`) and goes on.
+
+**Not built:** a Linux host (the lane runs on Windows with WSL2), `WINCODE_BUILD_ROOT`, `--events`, `--build-number auto`, the census's WARN for a new first folder (the counts are in the manifest), user defines for hooks and hook packages that are not hosted (6c). The first resolution for an app with no `Package.resolved` is written, and was not run.
+
+**Proof, read-only on the maintainer's PC.** Nothing was signed, uploaded or run on macOS. The input was build 17's commit (`7cc6a69`) in a private clone, with the test record's identity and build number 19. Each run was `wincode build --lane pc` into the neutral folders; build 17's old folders were moved aside, and nothing was deleted.
+
+- **The first run** used the default WSL2 distribution, which has no toolchain. It stopped before anything was emptied: "winCode has no gen_snapshot for engine af7e796e16 …". With `WINCODE_WSL_DISTRO` naming the toolchain's distribution, the build ran.
+- **With the Flutter checkout that build 17's kernel came from** (`C:\src\flutter`, 3.47.5, line ends CRLF): 377 seconds; 906 files, 29,091,592 bytes, each with its producer (9 producers). `doctor --store` passed with build 18's three warnings: the iOS 26.5 SDK notice, and `CLLocationManager` and `LAContext` without their keys. A second run from an empty folder gave the same files.
+- **Against build 18, by content:** 906 files in both, and **902 equal by SHA-256.** Among them are `Runner`, `App`, the 25 bundles with their `Info.plist`, the job's five catalogs and two icons, `App.framework/Info.plist`, `flutter_assets` except one file, the three small files, and the engine's other 24 files. The differences:
+
+| File | Why |
+| --- | --- |
+| `Info.plist` | `CFBundleVersion` only: 19 against 18 |
+| `Flutter.framework/Flutter` | Google's signature in place of Xcode's ad-hoc one. Before the signature, the 9,324,976 bytes are equal except the 3 bytes of the two length fields, as section 1 measured for 3.47.7. The signature is 176 bytes longer: requirements of 180 bytes against 12, and a CMS signature of 9,055 bytes against an empty one. `sign` replaces it (decision 5) |
+| `objective_c.framework/objective_c` | The 103 load-command bytes of 6c, accepted by the maintainer: the hook ran in another folder |
+| `flutter_assets/NOTICES.Z` | The Flutter SDK's `LICENSE` has 25 carriage returns in a CRLF checkout. They are in the list, and they change the sort order of its two `flutter` entries. Build 18's list was made with an LF checkout of the same release |
+| `App.framework/_CodeSignature/CodeResources`, only in build 18 | Xcode's ad-hoc signature of `App.framework`, from build 18's base. An unsigned IPA has none, and `sign` writes one. The hook's framework has none in either |
+
+- **With the LF checkout of the same Flutter release** (`FLUTTER_ROOT`): `NOTICES.Z` is equal to build 18's, and `App` differs from it in 500 bytes. The two runs differ in those two files and nothing else, and build 17's own `App`, kept from its run, equals the CRLF run's byte for byte. Build 18 was assembled from two checkouts of one release: its `App` from build 17's CRLF checkout, its `flutter_assets` from the base's LF checkout. A build from one checkout matches one of them. An LF checkout is what a Mac has, and it is what the warning asks for.
+
 ### The catalogs, for an app with no copy
 
 - **The settings** that ADR-0016 read from the Xcode-built copy's `Info.plist` come from the project's build settings instead: `IPHONEOS_DEPLOYMENT_TARGET`, `TARGETED_DEVICE_FAMILY`, the development region and `ASSETCATALOG_COMPILER_APPICON_NAME`. A catalog setting that the recipe has no flag for (an accent colour name) stops the build: the recipe is Xcode's captured line, and nothing is added to it by guess.

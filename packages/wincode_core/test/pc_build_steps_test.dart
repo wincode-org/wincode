@@ -1,0 +1,604 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:test/test.dart';
+import 'package:wincode_core/wincode_core.dart';
+
+Directory _temp(String name) {
+  final d = Directory.systemTemp.createTempSync(name);
+  addTearDown(() {
+    if (d.existsSync()) d.deleteSync(recursive: true);
+  });
+  return d;
+}
+
+Future<ProcessResult> _ok(
+  String e,
+  List<String> a, {
+  String? workingDirectory,
+}) async => ProcessResult(0, 0, '', '');
+
+const _skipWindows = 'needs sh';
+
+void main() {
+  group('PcBuildFolders', () {
+    test('a WSL2 path is read through the distribution on Windows, and as it is on Linux', () {
+      final windows = PcBuildFolders(
+        windows: Directory(r'C:\build'),
+        linux: '/var/tmp/build',
+        distribution: r'\\wsl.localhost\Ubuntu',
+      );
+      expect(
+        windows.onHost('/var/tmp/build/hooks').path,
+        r'\\wsl.localhost\Ubuntu\var\tmp\build\hooks',
+      );
+      expect(
+        toWslPath(windows.onHost('/var/tmp/build/hooks').path),
+        '/var/tmp/build/hooks',
+      );
+      expect(windows.hooks, '/var/tmp/build/hooks');
+      final linux = PcBuildFolders(
+        windows: Directory('/b/win'),
+        linux: '/b/linux',
+        distribution: '',
+      );
+      expect(linux.onHost('/b/linux/fw').path, '/b/linux/fw');
+    });
+  });
+
+  group('prepareBuildRoot', () {
+    test('takes the Windows folder, then prepares the WSL2 one, and gives the folder back on a refusal', () async {
+      final base = _temp('pc_root_');
+      final folders = PcBuildFolders(
+        windows: Directory('${base.path}/win'),
+        linux: '/var/tmp/build',
+        distribution: '',
+      );
+      final calls = <List<String>>[];
+      final root = await prepareBuildRoot(
+        folders,
+        run: (e, a, {workingDirectory}) async {
+          calls.add([e, ...a]);
+          return ProcessResult(0, 0, '', '');
+        },
+      );
+      root.release();
+      expect(calls.single.first, 'sh');
+      expect(calls.single.last, '/var/tmp/build');
+      expect(File('${base.path}/win/$buildRootMarker').existsSync(), isTrue);
+
+      await expectLater(
+        prepareBuildRoot(
+          folders,
+          run: (e, a, {workingDirectory}) async => ProcessResult(0, 3, '', ''),
+        ),
+        throwsA(
+          isA<BuildRootException>()
+              .having((e) => e.problem, 'problem', BuildRootProblem.notOwned)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('/var/tmp/build in WSL2'),
+              ),
+        ),
+      );
+      // The lock was given back: the next build takes the folder.
+      (await prepareBuildRoot(folders, run: _ok)).release();
+    });
+
+    test('the WSL2 side: makes a missing folder with its marker, empties its own, and refuses another', () async {
+      final base = _temp('pc_root_linux_');
+      PcBuildFolders folders(String linux) => PcBuildFolders(
+        windows: Directory('${base.path}/win-$linux'),
+        linux: '${base.path}/$linux',
+        distribution: '',
+      );
+
+      (await prepareBuildRoot(folders('new'), run: runProcess)).release();
+      expect(File('${base.path}/new/$buildRootMarker').existsSync(), isTrue);
+
+      File('${base.path}/new/old.txt').writeAsStringSync('x');
+      Directory('${base.path}/new/sub').createSync();
+      (await prepareBuildRoot(folders('new'), run: runProcess)).release();
+      expect(
+        Directory('${base.path}/new')
+            .listSync()
+            .map((e) => e.path.split('/').last),
+        [buildRootMarker],
+      );
+
+      Directory('${base.path}/theirs').createSync();
+      File('${base.path}/theirs/keep.txt').writeAsStringSync('mine');
+      await expectLater(
+        prepareBuildRoot(folders('theirs'), run: runProcess),
+        throwsA(isA<BuildRootException>()),
+      );
+      expect(File('${base.path}/theirs/keep.txt').readAsStringSync(), 'mine');
+
+      File('${base.path}/file').writeAsStringSync('a file');
+      await expectLater(
+        prepareBuildRoot(folders('file'), run: runProcess),
+        throwsA(isA<BuildRootException>()),
+      );
+    }, skip: Platform.isWindows ? _skipWindows : false);
+  });
+
+  group('copyCommit', () {
+    Future<Directory> repo() async {
+      final dir = _temp('pc_repo_');
+      Future<void> git(List<String> a) async {
+        final r = await Process.run('git', ['-C', dir.path, ...a]);
+        if (r.exitCode != 0) throw StateError('${r.stderr}');
+      }
+
+      await git(['init', '-q']);
+      await git(['config', 'user.email', 'test@example.org']);
+      await git(['config', 'user.name', 'Test']);
+      await git(['config', 'core.autocrlf', 'false']);
+      await git(['config', 'commit.gpgsign', 'false']);
+      File('${dir.path}/pubspec.yaml').writeAsStringSync('name: demo\n');
+      File('${dir.path}/lib/main.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('void main() {}\n');
+      await git(['add', '.']);
+      await git(['commit', '-q', '-m', 'one']);
+      return dir;
+    }
+
+    test('copies the tracked files of the commit and returns it', () async {
+      final project = await repo();
+      File('${project.path}/notes.txt').writeAsStringSync('untracked');
+      final into = Directory('${_temp('pc_copy_').path}/app');
+      final commit = await copyCommit(project: project, into: into);
+      expect(commit, matches(RegExp(r'^[0-9a-f]{40}$')));
+      expect(
+        File('${into.path}/lib/main.dart').readAsStringSync(),
+        'void main() {}\n',
+      );
+      expect(File('${into.path}/pubspec.yaml').existsSync(), isTrue);
+      expect(File('${into.path}/notes.txt').existsSync(), isFalse);
+    });
+
+    test(
+      'a tracked file that differs from the commit stops the build',
+      () async {
+        final project = await repo();
+        File('${project.path}/lib/main.dart')
+            .writeAsStringSync('void main() { print(1); }\n');
+        await expectLater(
+          copyCommit(
+            project: project,
+            into: Directory('${_temp('pc_copy_').path}/app'),
+          ),
+          throwsA(
+            isA<PcBuildException>().having(
+              (e) => e.message,
+              'message',
+              contains('differ from the commit'),
+            ),
+          ),
+        );
+      },
+    );
+
+    test('a folder that is not a git checkout stops the build', () async {
+      await expectLater(
+        copyCommit(
+          project: _temp('pc_nogit_'),
+          into: Directory('${_temp('pc_copy_').path}/app'),
+        ),
+        throwsA(isA<PcBuildException>()),
+      );
+    });
+  });
+
+  group('provideEngineArtifact', () {
+    test(
+      'records the hash on first use, accepts it after, and stops on another',
+      () async {
+        final hashes = ArtifactHashes(
+          File('${_temp('pc_hashes_').path}/engine-artifacts.json'),
+        );
+        var hash = 'a' * 64;
+        final calls = <List<String>>[];
+        Future<String> provide() => provideEngineArtifact(
+          engine: 'e' * 40,
+          name: 'dart-sdk-linux-x64.zip',
+          folder: '/srv/u/.wincode/engines/${'e' * 40}',
+          hashes: hashes,
+          run: (e, a, {workingDirectory}) async {
+            calls.add([e, ...a]);
+            return ProcessResult(0, 0, '$hash  ${a.last}\n', '');
+          },
+        );
+        expect(
+          await provide(),
+          '/srv/u/.wincode/engines/${'e' * 40}/dart-sdk-linux-x64.zip',
+        );
+        expect(
+          calls.single,
+          contains('$flutterArtifacts/${'e' * 40}/dart-sdk-linux-x64.zip'),
+        );
+        expect(hashes['${'e' * 40}/dart-sdk-linux-x64.zip'], 'a' * 64);
+        await provide();
+        hash = 'b' * 64;
+        await expectLater(
+          provide(),
+          throwsA(
+            isA<PcBuildException>().having(
+              (e) => e.message,
+              'message',
+              contains('winCode recorded ${'a' * 64}'),
+            ),
+          ),
+        );
+        expect(hashes['${'e' * 40}/dart-sdk-linux-x64.zip'], 'a' * 64);
+      },
+    );
+
+    test('a download that fails stops the build', () async {
+      await expectLater(
+        provideEngineArtifact(
+          engine: 'e' * 40,
+          name: 'ios-release/artifacts.zip',
+          folder: '/x',
+          hashes: ArtifactHashes(File('${_temp('pc_hashes_').path}/h.json')),
+          run: (e, a, {workingDirectory}) async =>
+              ProcessResult(0, 22, '', 'curl: (22) 404'),
+        ),
+        throwsA(
+          isA<PcBuildException>().having(
+            (e) => e.message,
+            'message',
+            contains('404'),
+          ),
+        ),
+      );
+    });
+
+    test('a file that is there is not fetched again', () async {
+      final dir = _temp('pc_artifact_');
+      File('${dir.path}/x.zip').writeAsStringSync('zip');
+      final path = await provideEngineArtifact(
+        engine: 'e' * 40,
+        name: 'x.zip',
+        folder: dir.path,
+        hashes: ArtifactHashes(File('${dir.path}/h.json')),
+        run: runProcess,
+      );
+      expect(path, '${dir.path}/x.zip');
+      expect(
+        ArtifactHashes(File('${dir.path}/h.json'))['${'e' * 40}/x.zip'],
+        sha256.convert(utf8.encode('zip')).toString(),
+      );
+    }, skip: Platform.isWindows ? _skipWindows : false);
+  });
+
+  group('the actool stand-in', () {
+    test('answers the version probe, makes the files asked for, compiles nothing, and logs each call', () async {
+      final dir = _temp('pc_actool_');
+      final tool = File('${dir.path}/actool')
+        ..writeAsStringSync(actoolStandIn(log: '${dir.path}/actool.log'));
+      final version = await Process.run('sh', [
+        tool.path,
+        '--version',
+        '--output-format',
+        'xml1',
+      ]);
+      expect(version.stdout, contains('<key>com.apple.actool.version</key>'));
+      final compile = await Process.run('sh', [
+        tool.path,
+        '${dir.path}/in/Media.xcassets',
+        '--compile',
+        '${dir.path}/Intermediates/Pkg_Pkg-b.build/assetcatalog_output/thinned',
+        '--output-partial-info-plist',
+        '${dir.path}/tmp/partial.plist',
+        '--export-dependency-info',
+        '${dir.path}/tmp/deps',
+        '--generate-swift-asset-symbols',
+        '${dir.path}/tmp/symbols.swift',
+      ]);
+      expect(compile.exitCode, 0);
+      expect(
+        Directory(
+          '${dir.path}/Intermediates/Pkg_Pkg-b.build/assetcatalog_output/thinned',
+        ).listSync(),
+        isEmpty,
+      );
+      expect(
+        File('${dir.path}/tmp/partial.plist').readAsStringSync(),
+        contains('<dict/></plist>'),
+      );
+      expect(File('${dir.path}/tmp/deps').readAsBytesSync(), [
+        0,
+        ...utf8.encode('actool-stand-in'),
+        0,
+      ]);
+      expect(
+        File('${dir.path}/tmp/symbols.swift').readAsStringSync(),
+        contains('No asset symbols'),
+      );
+      final log = File('${dir.path}/actool.log').readAsStringSync();
+      expect(const LineSplitter().convert(log), hasLength(2));
+      expect(catalogCompilesOf(log).single.bundle, 'Pkg_Pkg.bundle');
+    }, skip: Platform.isWindows ? _skipWindows : false);
+
+    test('the bundle compiles are read from the log: each bundle once, with its catalogs', () {
+      const thinned = '/b/Intermediates.noindex/P.build/Release-iphoneos';
+      final compiles = catalogCompilesOf(
+        '--version --output-format xml1\n'
+        '/s/A/Media.xcassets --compile /b/Products/Release-iphoneos --generate-swift-asset-symbols /b/x.swift\n'
+        '/s/A/Media.xcassets --compile $thinned/P_A-b.build/assetcatalog_output/thinned --platform iphoneos\n'
+        '/s/A/More.xcassets --compile $thinned/P_A-b.build/assetcatalog_output/thinned --platform iphoneos\n'
+        '/s/C/Media.xcassets --compile $thinned/P_C-b.build/assetcatalog_output/thinned\n',
+      );
+      expect(
+        [for (final c in compiles) '${c.bundle}: ${c.catalogs.join(' ')}'],
+        [
+          'P_A.bundle: /s/A/Media.xcassets /s/A/More.xcassets',
+          'P_C.bundle: /s/C/Media.xcassets',
+        ],
+      );
+      expect(
+        () => catalogCompilesOf('x.xcassets --compile /b/elsewhere\n'),
+        throwsA(
+          isA<PcBuildException>().having(
+            (e) => e.message,
+            'message',
+            contains('/b/elsewhere'),
+          ),
+        ),
+      );
+    });
+
+    test('a catalog with nothing but its Contents.json is empty; one with an entry is not', () {
+      final dir = _temp('pc_catalog_');
+      final empty = Directory('${dir.path}/Empty.xcassets')..createSync();
+      File('${empty.path}/Contents.json').writeAsStringSync('{}');
+      expect(isEmptyCatalog(empty), isTrue);
+      final full = Directory('${dir.path}/Full.xcassets/Icon.imageset')
+        ..createSync(recursive: true);
+      File('${full.parent.path}/Contents.json').writeAsStringSync('{}');
+      File('${full.path}/Contents.json').writeAsStringSync('{}');
+      File('${full.path}/icon.png').writeAsBytesSync([1]);
+      expect(isEmptyCatalog(full.parent), isFalse);
+    });
+
+    test('every catalog asked for must be delivered by the job', () {
+      final manifest = AssetManifest(
+        inputsSha256: 'a' * 64,
+        recipeSha256: 'b' * 64,
+        warnings: const [],
+        files: [
+          AssetManifestFile(
+            path: 'app/Assets.car',
+            size: 1,
+            sha256: 'c' * 64,
+            install: 'Assets.car',
+            row: 7,
+          ),
+          AssetManifestFile(
+            path: 'p/Assets.car',
+            size: 1,
+            sha256: 'd' * 64,
+            install: 'A_A.bundle/Assets.car',
+            row: 8,
+          ),
+        ],
+      );
+      requireCatalogsDelivered(['A_A.bundle'], manifest, appCatalog: true);
+      requireCatalogsDelivered([], null);
+      expect(
+        () => requireCatalogsDelivered(['A_A.bundle', 'C_C.bundle'], manifest),
+        throwsA(
+          isA<PcBuildException>().having(
+            (e) => e.message,
+            'message',
+            contains('C_C.bundle/Assets.car'),
+          ),
+        ),
+      );
+      expect(
+        () => requireCatalogsDelivered(['A_A.bundle'], null),
+        throwsA(
+          isA<PcBuildException>().having(
+            (e) => e.message,
+            'message',
+            contains('no result of the asset job'),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('recorded patches', () {
+    const source = '''
+import SwiftUI
+
+struct Card: View {
+    var body: some View { Text("x") }
+}
+
+@available(iOS 17.0, *)
+#Preview {
+    VStack {
+        Card()
+    }
+}
+#if DEBUG
+    @available(iOS 16.0, *)
+    #Preview {
+        Card()
+    }
+#endif
+#Preview {
+    Card()
+}
+''';
+
+    test('a #Preview block below an @available line is removed with it; other text stays', () {
+      expect(removePreviewBlocks(source), '''
+import SwiftUI
+
+struct Card: View {
+    var body: some View { Text("x") }
+}
+
+#if DEBUG
+#endif
+#Preview {
+    Card()
+}
+''');
+      expect(
+        () => removePreviewBlocks('@available(iOS 17, *)\n#Preview {\n  {\n'),
+        throwsFormatException,
+      );
+    });
+
+    test('the diff of the checkout must have the recorded SHA-256', () async {
+      final checkouts = _temp('pc_checkouts_');
+      final file = File('${checkouts.path}/pkg/Sources/Card.swift')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(source);
+      final diff = 'diff --git a/Sources/Card.swift b/Sources/Card.swift\n';
+      final patch = RecordedPatch(
+        package: 'pkg',
+        folder: 'Sources',
+        what: 'the previews removed',
+        diffSha256: sha256.convert(utf8.encode(diff)).toString(),
+      );
+      final calls = <List<String>>[];
+      Future<ProcessResult> run(
+        String e,
+        List<String> a, {
+        String? workingDirectory,
+      }) async {
+        calls.add([e, ...a]);
+        return ProcessResult(0, 0, e == 'git' ? diff : '', '');
+      }
+
+      final made = await applyRecordedPatches(
+        checkouts: '/scratch/checkouts',
+        checkoutsOnHost: checkouts,
+        run: run,
+        patches: [patch],
+      );
+      expect(made.single, startsWith('pkg: the previews removed'));
+      expect(file.readAsStringSync(), isNot(contains('@available')));
+      expect(calls, [
+        ['chmod', '-R', 'u+w', '/scratch/checkouts/pkg/Sources'],
+        ['git', '-C', '/scratch/checkouts/pkg', 'diff'],
+      ]);
+
+      await expectLater(
+        applyRecordedPatches(
+          checkouts: '/scratch/checkouts',
+          checkoutsOnHost: checkouts,
+          run: run,
+          patches: [
+            RecordedPatch(
+              package: 'pkg',
+              folder: 'Sources',
+              what: 'w',
+              diffSha256: '0' * 64,
+            ),
+          ],
+        ),
+        throwsA(
+          isA<PcBuildException>().having(
+            (e) => e.message,
+            'message',
+            contains('the record says ${'0' * 64}'),
+          ),
+        ),
+      );
+      expect(
+        await applyRecordedPatches(
+          checkouts: '/s',
+          checkoutsOnHost: checkouts,
+          run: run,
+          patches: [
+            RecordedPatch(
+              package: 'other',
+              folder: 'Sources',
+              what: 'w',
+              diffSha256: '0' * 64,
+            ),
+          ],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('the Stripe patch is the one third_party/README.md records', () {
+      final readme = File('../../third_party/README.md').readAsStringSync();
+      expect(readme, contains(recordedPatches.single.diffSha256));
+      expect(readme, contains('stripe-ios-spm'));
+    });
+  });
+
+  group('pcAssetInputsSha256', () {
+    test('takes the tree IDs from the app\'s commit and from fetched commits, and hashes the canonical text', () async {
+      final inputs = AssetInputs.parse(
+        jsonEncode({
+          'format': 1,
+          'xcode': {'version': '26.6', 'build': '17F113'},
+          'platform': 'iphoneos',
+          'minimum_deployment_target': '15.0',
+          'target_devices': ['iphone', 'ipad'],
+          'development_region': 'en',
+          'catalogs': [
+            {
+              'name': 'app',
+              'kind': 'app',
+              'app_icon': 'AppIcon',
+              'source': {'repo': 'ios/Runner/Assets.xcassets'},
+              'install': 'Assets.car',
+            },
+            {
+              'name': 'pkg',
+              'kind': 'bundle',
+              'source': {
+                'git': 'https://example.org/pkg.git',
+                'commit': 'c' * 40,
+                'path': 'Res/Media.xcassets',
+              },
+              'install': 'Pkg_Pkg.bundle/Assets.car',
+            },
+          ],
+        }),
+      );
+      final wsl = <List<String>>[];
+      final hash = await pcAssetInputsSha256(
+        inputs: inputs,
+        recipeSha256: 'r' * 64,
+        repo: Directory('/repo'),
+        scratch: '/build/assets',
+        run: (e, a, {workingDirectory}) async {
+          wsl.add([e, ...a]);
+          return ProcessResult(0, 0, '${'2' * 40}\n', '');
+        },
+        git: (e, a, {workingDirectory}) async =>
+            ProcessResult(0, 0, '${'1' * 40}\n', ''),
+      );
+      expect(
+        hash,
+        assetInputsSha256(
+          canonicalInputsText(
+            inputs,
+            recipeSha256: 'r' * 64,
+            treeIds: {'app': '1' * 40, 'pkg': '2' * 40},
+          ),
+        ),
+      );
+      expect(wsl.single.sublist(wsl.single.length - 4), [
+        '/build/assets/source-0.git',
+        'https://example.org/pkg.git',
+        'c' * 40,
+        'Res/Media.xcassets',
+      ]);
+    });
+  });
+}

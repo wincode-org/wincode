@@ -26,17 +26,17 @@ String toWslPath(String path) {
       .replaceFirst(RegExp(r'/$'), '');
 }
 
-/// A [RunProcess] that runs every command inside the WSL2 distribution [distro], with
-/// `wsl.exe -d distro --cd folder -- command`. The arguments must already be Linux paths and plain words: `wsl.exe` passes
-/// them on without a shell.
-RunProcess wslRunner(String distro) =>
+/// A [RunProcess] that runs every command inside the WSL2 distribution [distro] (the default one when null), with
+/// `wsl.exe -d distro --cd folder --exec command`. The arguments must already be Linux paths. `--exec` hands them to the
+/// program exactly as given, with no shell between: `wsl.exe -- command` would join them into one line for the default
+/// shell, which expands `$` and drops quotes.
+RunProcess wslRunner(String? distro) =>
     (executable, arguments, {workingDirectory}) => Process.run(
       'wsl.exe',
       [
-        '-d',
-        distro,
+        if (distro != null) ...['-d', distro],
         if (workingDirectory != null) ...['--cd', toWslPath(workingDirectory)],
-        '--',
+        '--exec',
         executable,
         ...arguments,
       ],

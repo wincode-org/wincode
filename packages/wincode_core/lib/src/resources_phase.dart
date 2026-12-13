@@ -55,9 +55,43 @@ List<ResourceEntry> readResourcesPhase(
   String projectText,
   BuildSettings settings, {
   String target = 'Runner',
-}) {
+}) => [
+  for (final (name, path) in _phaseFiles(
+    projectText,
+    settings,
+    target,
+    'PBXResourcesBuildPhase',
+  ))
+    ResourceEntry(name: name, path: path, kind: _kindOf(name)),
+];
+
+/// The files of the Sources phase of [target], by their path from the folder that holds the `.xcodeproj`, in the
+/// order the project lists them, with the same reading of the project and of `EXCLUDED_SOURCE_FILE_NAMES` as
+/// [readResourcesPhase]. The pure lane builds the Swift files of the app target into the runner (ADR-0017, section 1).
+List<String> readSourcesPhase(
+  String projectText,
+  BuildSettings settings, {
+  String target = 'Runner',
+}) => [
+  for (final (_, path) in _phaseFiles(
+    projectText,
+    settings,
+    target,
+    'PBXSourcesBuildPhase',
+  ))
+    path,
+];
+
+/// The (name, path) of each file of the phases of kind [isa] of [target], with the excluded files left out.
+List<(String, String)> _phaseFiles(
+  String projectText,
+  BuildSettings settings,
+  String target,
+  String isa,
+) {
   final excluded = _patterns(settings, 'EXCLUDED_SOURCE_FILE_NAMES');
   final included = _patterns(settings, 'INCLUDED_SOURCE_FILE_NAMES');
+  final phaseName = isa == 'PBXResourcesBuildPhase' ? 'Resources' : 'Sources';
   try {
     final root = parseOpenStep(projectText) as Map<String, Object?>;
     final objects = root['objects']! as Map<String, Object?>;
@@ -91,15 +125,15 @@ List<ResourceEntry> readResourcesPhase(
       orElse: () =>
           throw FormatException('the project has no target named $target'),
     );
-    final entries = <ResourceEntry>[];
+    final files = <(String, String)>[];
     for (final phaseId in object(targetId)['buildPhases']! as List<Object?>) {
       final phase = object(phaseId);
-      if (phase['isa'] != 'PBXResourcesBuildPhase') continue;
+      if (phase['isa'] != isa) continue;
       for (final fileId in phase['files']! as List<Object?>) {
         final ref = object(fileId)['fileRef'];
         if (ref == null) {
-          throw const FormatException(
-            'project file: a file of the Resources phase names no file',
+          throw FormatException(
+            'project file: a file of the $phaseName phase names no file',
           );
         }
         final file = object(ref);
@@ -109,13 +143,13 @@ List<ResourceEntry> readResourcesPhase(
             : pathOf(ref);
         final name = (file['name'] as String?) ?? path.split('/').last;
         if (_matches(excluded, name) && !_matches(included, name)) continue;
-        entries.add(ResourceEntry(name: name, path: path, kind: _kindOf(name)));
+        files.add((name, path));
       }
     }
-    return entries;
+    return files;
   } on TypeError {
-    throw const FormatException(
-      'project file: it holds no target with a Resources phase in the form Xcode writes',
+    throw FormatException(
+      'project file: it holds no target with a $phaseName phase in the form Xcode writes',
     );
   }
 }

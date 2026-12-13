@@ -46,6 +46,8 @@ It then starts the workflow, once, and reads the run every 30 s until it ends, o
 
 --dry-run sends no request at all: it prints the plan from wincode.yaml and the options, and the dispatch request as it would go out. wincode doctor --build makes the checks without starting anything.
 
+With --lane pc (or lane: pc in wincode.yaml) the IPA is made on this PC instead, from the checked-out commit, with no Mac (ADR-0017): Windows with WSL2 and winCode's toolchain, the gen_snapshot of the app's engine, and for an app with asset catalogs the asset job's result in the store. It writes unsigned.ipa and build-manifest.json, then runs doctor --store on them. It says the licence risk each time.
+
 Exit codes: 0 the IPA is in the output folder, 1 a check or the run failed, 64 usage, 69 GitHub cannot be reached, 75 the run was still going when winCode stopped waiting (collect it with --run), 77 GitHub refused the token, 78 the setup is wrong.
 
 Usage: wincode build [--app <name>]
@@ -58,6 +60,8 @@ Usage: wincode build [--app <name>]
     --timeout=<minutes>        How long to wait for the run, from the dispatch: a number of minutes, such as 60, or of seconds with an s. When it passes, the exit code is 75 and the run goes on: this ends the wait, never the run.
                                (defaults to "60")
 -y, --yes                      Start the run without asking. Needed in CI, with --json or --events, and without a terminal.
+    --lane=<mac|pc>            Who makes the IPA: mac, a GitHub macOS runner with Xcode, or pc, this PC with no Mac (ADR-0017). Without it: lane: in wincode.yaml, else mac.
+                               [mac, pc]
     --run=<id>                 Start nothing: wait for this run, which an earlier wincode build started, then download and check its IPA. Cannot be combined with --ref, --build-name or --build-number: the run has them.
 
 Run "wincode help" to see global options.

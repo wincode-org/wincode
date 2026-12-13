@@ -30,6 +30,7 @@ class WincodeConfig {
     this.flutterVersion,
     this.minXcodeVersion,
     this.displayName,
+    this.lane = 'mac',
   });
 
   /// The file the settings were read from. The paths in it are relative to its folder.
@@ -86,6 +87,10 @@ class WincodeConfig {
   /// The name under the app's icon (`CFBundleDisplayName`), when the app record that the build is signed for has another
   /// than the flavor's own (ADR-0017). Null leaves the flavor's. `bundle_id` is the same for `CFBundleIdentifier`.
   final String? displayName;
+
+  /// Who makes the unsigned IPA (ADR-0017, section 3): `mac`, the cloud Mac lane (the default), or `pc`, the pure lane.
+  /// `--lane` on the command line wins.
+  final String lane;
 }
 
 /// Everything `wincode.yaml` says: one app for a flat file (ADR-0013), or the apps of a file with `apps:` in file order
@@ -127,6 +132,7 @@ const _appKeys = [
   'flutter_version',
   'min_xcode_version',
   'display_name',
+  'lane',
 ];
 
 /// The keys that apps may share through `defaults`. The others are per app by nature.
@@ -140,6 +146,7 @@ const _defaultsKeys = [
   'target',
   'flutter_version',
   'min_xcode_version',
+  'lane',
 ];
 
 /// Words that an app name or a credentials reference may not be (ADR-0014, section 4): winCode prints them itself, so
@@ -412,6 +419,13 @@ final _rules = <String, _Rule>{
     'a pure-lane build gives it to the Info.plist as CFBundleDisplayName, in place of the flavor\'s own. It is 1 to 64 '
         'characters, with no control character and no \$(...) variable.',
     'write the name that the app record has, or remove the line to keep the flavor\'s.',
+  ),
+  'lane': _Rule(
+    (l) => l == 'mac' || l == 'pc',
+    'lane is not mac or pc',
+    'it says who makes the unsigned IPA (ADR-0017): mac, a GitHub macOS runner with Xcode (the default), or pc, this PC '
+        'with no Mac (the pure lane).',
+    'write lane: mac or lane: pc, or remove the line for mac.',
   ),
   'configuration': _Rule(
     (c) => _configuration.hasMatch(c) && c.trim().isNotEmpty,
@@ -894,6 +908,7 @@ class _Parser {
       'flutter_version',
       'min_xcode_version',
       'display_name',
+      'lane',
     ]) {
       check(key);
     }
@@ -941,6 +956,7 @@ class _Parser {
       flutterVersion: text('flutter_version'),
       minXcodeVersion: text('min_xcode_version'),
       displayName: text('display_name'),
+      lane: text('lane') ?? 'mac',
       workflowInputs: Map.unmodifiable({
         for (final MapEntry<dynamic, dynamic>(:key, :value)
             in inputs?.entries ?? const <MapEntry<dynamic, dynamic>>[])

@@ -10,7 +10,8 @@ import 'preflight.dart';
 /// The findings of `wincode doctor --store` (ADR-0017, section 2) for [config]'s app: the store rules of
 /// `wincode_core` on the IPA in its output folder, with the build manifest beside it and the app's project.
 ///
-/// - **The IPA** is `signed.ipa` when there is one, else `unsigned.ipa`.
+/// - **The IPA** is [ipa] when given (`build --lane pc` checks the one it made), else `signed.ipa` when there is one,
+///   else `unsigned.ipa`.
 /// - **The manifest** is `build-manifest.json` in the same folder, when there is one.
 /// - **The project** is the `ios` folder beside `wincode.yaml`, read with the app's configuration (`Release-<flavor>`);
 ///   when it is not there or cannot be read, the rules that compare with it skip, and one line says so.
@@ -22,12 +23,15 @@ import 'preflight.dart';
 List<Finding> storeFindings(
   WincodeConfig config, {
   required Map<String, String> environment,
+  File? ipa,
 }) {
   final output = config.output.path;
   final sep = Platform.pathSeparator;
-  final signed = File('$output${sep}signed.ipa');
-  final unsigned = File('$output${sep}unsigned.ipa');
-  final ipa = signed.existsSync() ? signed : unsigned;
+  if (ipa == null) {
+    final signed = File('$output${sep}signed.ipa');
+    final unsigned = File('$output${sep}unsigned.ipa');
+    ipa = signed.existsSync() ? signed : unsigned;
+  }
   if (!ipa.existsSync()) {
     return [
       Finding.fail(
