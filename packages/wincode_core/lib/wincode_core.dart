@@ -8,6 +8,16 @@ export 'src/app_snapshot.dart'
         finishAppBinary,
         genSnapshotArguments,
         wrapInFat;
+export 'src/assemble_app.dart'
+    show
+        AppFile,
+        AppPart,
+        BuildManifest,
+        ManifestCheck,
+        ManifestFile,
+        Producer,
+        assembleApp,
+        verifyIpaAgainstManifest;
 export 'src/asset_inputs.dart'
     show
         AssetCatalog,
@@ -162,3 +172,5 @@ export 'src/xcconfig.dart'
         readXcconfig,
         readXcconfigIn;
 export 'src/zip.dart' show ZipArchive, ZipLimits;
+export 'src/zip_writer.dart'
+    show ZipWriter, zipExecutableMode, zipFileMode, zipFolderMode;

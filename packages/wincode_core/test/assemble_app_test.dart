@@ -1,0 +1,570 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:test/test.dart';
+import 'package:wincode_core/wincode_core.dart';
+
+import 'zip_support.dart';
+
+Uint8List bytes(String s) => Uint8List.fromList(utf8.encode(s));
+
+String sha(List<int> b) => sha256.convert(b).toString();
+
+/// The start of a thin arm64 Mach-O file.
+Uint8List macho(String tail) =>
+    Uint8List.fromList([0xCF, 0xFA, 0xED, 0xFE, ...utf8.encode(tail)]);
+
+/// The folder of the job's output that the asset tests use: the same files, made by stand-ins for Apple's tools.
+final job = Directory('test/fixtures/assets_resources');
+final jobInputs = 'a' * 64;
+
+AppPart one(String path, String content, [Producer p = Producer.rootFile]) =>
+    AppPart.bytes(path, bytes(content), producer: p, from: 'test');
+
+void main() {
+  late Directory temp;
+  late File ipa;
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('assemble_app_');
+    ipa = File('${temp.path}/unsigned.ipa');
+  });
+  tearDown(() => temp.deleteSync(recursive: true));
+
+  List<AppPart> sample() => [
+    AppPart.bytes(
+      'Runner',
+      macho('the executable'),
+      producer: Producer.runner,
+      from: 'swift build, commit abc',
+    ),
+    AppPart.bytes(
+      'Frameworks/App.framework/App',
+      macho('the snapshot'),
+      producer: Producer.appSnapshot,
+      from: 'gen_snapshot for engine e1',
+    ),
+    AppPart.bytes(
+      'Info.plist',
+      bytes('<plist/>'),
+      producer: Producer.infoPlist,
+      from: 'ios/Runner/Info.plist, Release-demo',
+    ),
+    AppPart.bytes(
+      'PkgInfo',
+      bytes('APPL????'),
+      producer: Producer.rootFile,
+      from: 'the Info.plist',
+    ),
+  ];
+
+  group('assembleApp', () {
+    test('writes Payload/<app>/ with its folders, in sorted order', () {
+      assembleApp(parts: sample(), ipa: ipa);
+      final zip = ZipArchive.open(ipa);
+      addTearDown(zip.close);
+      expect(zip.names, [
+        'Payload/',
+        'Payload/Runner.app/',
+        'Payload/Runner.app/Frameworks/',
+        'Payload/Runner.app/Frameworks/App.framework/',
+        'Payload/Runner.app/Frameworks/App.framework/App',
+        'Payload/Runner.app/Info.plist',
+        'Payload/Runner.app/PkgInfo',
+        'Payload/Runner.app/Runner',
+      ]);
+      expect(zip.read('Payload/Runner.app/PkgInfo'), bytes('APPL????'));
+    });
+
+    test('a Mach-O file is executable and nothing else is', () {
+      assembleApp(parts: sample(), ipa: ipa);
+      final entries = centralDirectory(ipa);
+      expect(entries['Payload/Runner.app/Runner']!.mode, 0x81ED);
+      expect(
+        entries['Payload/Runner.app/Frameworks/App.framework/App']!.mode,
+        0x81ED,
+      );
+      expect(entries['Payload/Runner.app/Info.plist']!.mode, 0x81A4);
+      expect(entries['Payload/Runner.app/PkgInfo']!.mode, 0x81A4);
+      expect(entries['Payload/Runner.app/']!.mode, 0x41ED);
+    });
+
+    test(
+      'the manifest names a producer, an origin and a hash for every file',
+      () {
+        final manifest = assembleApp(parts: sample(), ipa: ipa);
+        expect(manifest.files.map((f) => f.path), [
+          'Frameworks/App.framework/App',
+          'Info.plist',
+          'PkgInfo',
+          'Runner',
+        ]);
+        final runner = manifest.files.firstWhere((f) => f.path == 'Runner');
+        expect(runner.producer, Producer.runner);
+        expect(runner.row, 1);
+        expect(runner.from, 'swift build, commit abc');
+        expect(runner.size, macho('the executable').length);
+        expect(runner.sha256, sha(macho('the executable')));
+        expect(manifest.files.map((f) => f.row), [
+          2,
+          11,
+          12,
+          1,
+        ], reason: 'the rows of the producer matrix');
+      },
+    );
+
+    test('the same files give the same IPA and the same manifest', () {
+      final other = File('${temp.path}/other.ipa');
+      final a = assembleApp(
+        parts: sample(),
+        ipa: ipa,
+        info: {'b': '2', 'a': '1'},
+      );
+      final b = assembleApp(
+        parts: sample().reversed.toList(),
+        ipa: other,
+        info: {'a': '1', 'b': '2'},
+      );
+      expect(other.readAsBytesSync(), ipa.readAsBytesSync());
+      expect(b.toJson(), a.toJson());
+    });
+
+    test('files come from memory, from disk and from a folder', () {
+      final folder = Directory('${temp.path}/bundle')..createSync();
+      File('${folder.path}/Info.plist').writeAsBytesSync(bytes('i'));
+      Directory('${folder.path}/sub/deeper').createSync(recursive: true);
+      File('${folder.path}/sub/deeper/x.txt').writeAsBytesSync(bytes('x'));
+      Directory('${folder.path}/empty').createSync();
+      final single = File('${temp.path}/PrivacyInfo.xcprivacy')
+        ..writeAsBytesSync(bytes('p'));
+      final manifest = assembleApp(
+        parts: [
+          AppPart.directory(
+            'Demo_Demo.bundle',
+            folder,
+            producer: Producer.resourceBundle,
+            from: 'demo 1.0.0',
+          ),
+          AppPart.file(
+            'PrivacyInfo.xcprivacy',
+            single,
+            producer: Producer.rootFile,
+            from: 'ios/Runner/PrivacyInfo.xcprivacy',
+          ),
+        ],
+        ipa: ipa,
+      );
+      expect(manifest.files.map((f) => f.path), [
+        'Demo_Demo.bundle/Info.plist',
+        'Demo_Demo.bundle/sub/deeper/x.txt',
+        'PrivacyInfo.xcprivacy',
+      ]);
+      final zip = ZipArchive.open(ipa);
+      addTearDown(zip.close);
+      expect(
+        zip.names,
+        [
+          'Payload/',
+          'Payload/Runner.app/',
+          'Payload/Runner.app/Demo_Demo.bundle/',
+          'Payload/Runner.app/Demo_Demo.bundle/Info.plist',
+          'Payload/Runner.app/Demo_Demo.bundle/sub/',
+          'Payload/Runner.app/Demo_Demo.bundle/sub/deeper/',
+          'Payload/Runner.app/Demo_Demo.bundle/sub/deeper/x.txt',
+          'Payload/Runner.app/PrivacyInfo.xcprivacy',
+        ],
+        reason: 'an empty folder is not an entry: nothing in it has a producer',
+      );
+    });
+
+    test('a folder part may sit at the root of the app', () {
+      final folder = Directory('${temp.path}/f')..createSync();
+      File('${folder.path}/a.txt').writeAsBytesSync(bytes('a'));
+      final manifest = assembleApp(
+        parts: [
+          AppPart.directory(
+            '',
+            folder,
+            producer: Producer.rootFile,
+            from: 'test',
+          ),
+        ],
+        ipa: ipa,
+      );
+      expect(manifest.files.single.path, 'a.txt');
+    });
+
+    test('another app name changes the folder', () {
+      assembleApp(parts: sample(), ipa: ipa, app: 'Other.app');
+      final zip = ZipArchive.open(ipa);
+      addTearDown(zip.close);
+      expect(zip.names, contains('Payload/Other.app/Runner'));
+    });
+
+    group('stops, and leaves no IPA, when', () {
+      test('a path is in two parts, naming both producers', () {
+        expect(
+          () => assembleApp(
+            parts: [
+              one('Info.plist', 'a', Producer.infoPlist),
+              one('Info.plist', 'b'),
+            ],
+            ipa: ipa,
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              'Info.plist is in two parts: infoPlist and rootFile',
+            ),
+          ),
+        );
+        expect(ipa.existsSync(), isFalse);
+      });
+
+      test('a compiled catalog comes from anyone but the cloud job', () {
+        for (final producer in Producer.values) {
+          if (producer == Producer.assetCatalogJob) continue;
+          expect(
+            () => assembleApp(
+              parts: [
+                one('Stripe_Stripe.bundle/Assets.car', 'stand-in', producer),
+              ],
+              ipa: ipa,
+            ),
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('only the cloud job makes'),
+                  contains(producer.name),
+                ),
+              ),
+            ),
+            reason: producer.name,
+          );
+        }
+        expect(ipa.existsSync(), isFalse);
+      });
+
+      test('what a stand-in leaves in a bundle folder is a catalog from the wrong place', () {
+        final bundle = Directory(
+          '${temp.path}/swift-build/Stripe_Stripe.bundle',
+        )..createSync(recursive: true);
+        File('${bundle.path}/Info.plist').writeAsBytesSync(bytes('i'));
+        File('${bundle.path}/Assets.car').writeAsBytesSync(bytes('stand-in'));
+        expect(
+          () => assembleApp(
+            parts: [
+              AppPart.directory(
+                'Stripe_Stripe.bundle',
+                bundle,
+                producer: Producer.resourceBundle,
+                from: 'swift build',
+              ),
+            ],
+            ipa: ipa,
+          ),
+          throwsA(isA<FormatException>()),
+        );
+      });
+
+      test('there is no file', () {
+        expect(
+          () => assembleApp(parts: [], ipa: ipa),
+          throwsA(isA<FormatException>()),
+        );
+        expect(ipa.existsSync(), isFalse);
+      });
+
+      test('a file part names a file that is not there', () {
+        expect(
+          () => assembleApp(
+            parts: [
+              ...sample(),
+              AppPart.file(
+                'Missing',
+                File('${temp.path}/missing'),
+                producer: Producer.rootFile,
+                from: 'test',
+              ),
+            ],
+            ipa: ipa,
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(
+          ipa.existsSync(),
+          isFalse,
+          reason: 'a half-written IPA is removed',
+        );
+      });
+    });
+
+    group('refuses a part that', () {
+      test('says nothing of where it came from', () {
+        for (final from in ['', '   ']) {
+          expect(
+            () => AppPart.bytes(
+              'a',
+              bytes('a'),
+              producer: Producer.rootFile,
+              from: from,
+            ),
+            throwsArgumentError,
+          );
+        }
+      });
+
+      for (final path in ['', '/a', 'a/../b', 'a//b', r'a\b', './a', 'a/']) {
+        test('has the path "$path"', () {
+          expect(
+            () => AppPart.bytes(
+              path,
+              bytes('a'),
+              producer: Producer.rootFile,
+              from: 'test',
+            ),
+            throwsArgumentError,
+          );
+        });
+      }
+
+      test('holds a link', () {
+        final folder = Directory('${temp.path}/withlink')..createSync();
+        File('${folder.path}/real.txt').writeAsBytesSync(bytes('x'));
+        try {
+          Link('${folder.path}/link').createSync('${folder.path}/real.txt');
+        } on FileSystemException {
+          markTestSkipped('this account cannot make links');
+          return;
+        }
+        expect(
+          () => AppPart.directory(
+            '',
+            folder,
+            producer: Producer.resourceBundle,
+            from: 'test',
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('not a regular file'),
+            ),
+          ),
+        );
+      });
+    });
+
+    test(
+      'the cloud job output is placed by its own manifest, with its rows',
+      () async {
+        final part = await AppPart.assetCatalogs(
+          resources: job,
+          expectedInputsSha256: jobInputs,
+        );
+        expect(part.producer, Producer.assetCatalogJob);
+        expect(part.from, 'the cloud job, inputs $jobInputs');
+        final manifest = assembleApp(parts: [...sample(), part], ipa: ipa);
+        final catalogs = manifest.files.where(
+          (f) => f.producer == Producer.assetCatalogJob,
+        );
+        expect(catalogs, isNotEmpty);
+        expect(catalogs.map((f) => f.path), contains('Assets.car'));
+        expect(catalogs.every((f) => f.row != null), isTrue);
+        expect(catalogs.every((f) => f.from.contains(jobInputs)), isTrue);
+      },
+    );
+
+    test('output made for other inputs is not used', () async {
+      await expectLater(
+        AppPart.assetCatalogs(resources: job, expectedInputsSha256: 'b' * 64),
+        throwsA(isA<Exception>()),
+      );
+    });
+  });
+
+  group('the build manifest', () {
+    test('is text that reads back as itself', () {
+      final manifest = assembleApp(
+        parts: sample(),
+        ipa: ipa,
+        info: {'wincode_commit': 'abc', 'flutter': '3.47.5'},
+      );
+      final text = manifest.toJson();
+      final again = BuildManifest.parse(text);
+      expect(again.toJson(), text);
+      expect(again.app, 'Runner.app');
+      expect(again.info, {'flutter': '3.47.5', 'wincode_commit': 'abc'});
+      expect(
+        text.indexOf('"flutter"'),
+        lessThan(text.indexOf('"wincode_commit"')),
+      );
+      expect(text, endsWith('}\n'));
+    });
+
+    Map<String, Object?> parsedSample() =>
+        jsonDecode(assembleApp(parts: sample(), ipa: ipa).toJson())
+            as Map<String, Object?>;
+
+    void refuses(void Function(Map<String, Object?> m) change, String reason) {
+      final m = parsedSample();
+      change(m);
+      expect(
+        () => BuildManifest.parse(jsonEncode(m)),
+        throwsFormatException,
+        reason: reason,
+      );
+    }
+
+    List<Map<String, Object?>> files(Map<String, Object?> m) =>
+        (m['files']! as List<Object?>).cast<Map<String, Object?>>();
+
+    test(
+      'is refused when a file has no producer, or one that is not known',
+      () {
+        refuses((m) => files(m).first.remove('producer'), 'no producer');
+        refuses(
+          (m) => files(m).first['producer'] = 'actoolStandIn',
+          'a stand-in',
+        );
+        refuses((m) => files(m).first['producer'] = '', 'empty');
+      },
+    );
+
+    test(
+      'is refused when a file has no origin, a bad hash or a negative size',
+      () {
+        refuses((m) => files(m).first.remove('from'), 'no from');
+        refuses((m) => files(m).first['from'] = '  ', 'blank from');
+        refuses((m) => files(m).first['sha256'] = 'abc', 'short hash');
+        refuses((m) => files(m).first['sha256'] = 'G' * 64, 'not hex');
+        refuses((m) => files(m).first['size'] = -1, 'negative size');
+      },
+    );
+
+    test('is refused for another format, a repeated or an unsafe path, or no files', () {
+      refuses((m) => m['format'] = 2, 'format');
+      refuses((m) => files(m).add(Map.of(files(m).first)), 'twice');
+      refuses((m) => files(m).first['path'] = '../x', 'unsafe');
+      refuses((m) => m.remove('files'), 'no files');
+      refuses((m) => m.remove('info'), 'no info');
+      expect(() => BuildManifest.parse('not json'), throwsFormatException);
+      expect(() => BuildManifest.parse('[]'), throwsFormatException);
+    });
+
+    test('keeps a row that the file gives, and the producer\'s otherwise', () {
+      final m = parsedSample();
+      files(m).first['row'] = 9;
+      files(m).last.remove('row');
+      final read = BuildManifest.parse(jsonEncode(m));
+      expect(read.files.first.row, 9);
+      expect(
+        read.files.last.row,
+        Producer.values
+            .firstWhere((p) => p.name == files(m).last['producer'])
+            .row,
+      );
+    });
+  });
+
+  group('verifyIpaAgainstManifest', () {
+    late BuildManifest manifest;
+    setUp(() => manifest = assembleApp(parts: sample(), ipa: ipa));
+
+    /// An IPA with the sample's files, changed by [change], written by the writer directly.
+    File variant(
+      void Function(Map<String, Uint8List> files, ZipWriter extra) change,
+    ) {
+      final source = ZipArchive.open(ipa);
+      final files = <String, Uint8List>{
+        for (final n in source.names)
+          if (!n.endsWith('/')) n: source.read(n),
+      };
+      source.close();
+      final out = File('${temp.path}/variant.ipa');
+      final writer = ZipWriter(out);
+      change(files, writer);
+      for (final e in files.entries) {
+        writer.addFile(e.key, e.value);
+      }
+      writer.close();
+      return out;
+    }
+
+    ManifestCheck check(File file) {
+      final zip = ZipArchive.open(file);
+      addTearDown(zip.close);
+      return verifyIpaAgainstManifest(zip, manifest);
+    }
+
+    test('an IPA the assembler wrote is the manifest, folders aside', () {
+      final result = check(ipa);
+      expect(result.ok, isTrue);
+      expect(result.problems, isEmpty);
+    });
+
+    test('a file the manifest does not list has no producer', () {
+      final result = check(
+        variant((files, _) => files['Payload/Runner.app/Stray.o'] = bytes('o')),
+      );
+      expect(result.ok, isFalse);
+      expect(result.unlisted, ['Stray.o']);
+      expect(result.problems, [
+        'Stray.o has no producer in the build manifest',
+      ]);
+    });
+
+    test('an entry outside Payload/<app>/ is unlisted by its whole name', () {
+      final result = check(
+        variant((files, _) => files['Extra.txt'] = bytes('x')),
+      );
+      expect(result.unlisted, ['Extra.txt']);
+      final inOtherApp = check(
+        variant((files, _) => files['Payload/Other.app/Runner'] = bytes('x')),
+      );
+      expect(inOtherApp.unlisted, ['Payload/Other.app/Runner']);
+    });
+
+    test('a file that is gone is reported as missing', () {
+      final result = check(
+        variant((files, _) => files.remove('Payload/Runner.app/PkgInfo')),
+      );
+      expect(result.missing, ['PkgInfo']);
+      expect(result.unlisted, isEmpty);
+    });
+
+    test('a file with other bytes, of the same size or not, is changed', () {
+      final same = check(
+        variant(
+          (files, _) => files['Payload/Runner.app/PkgInfo'] = bytes(
+            'APPL????'.replaceFirst('A', 'B'),
+          ),
+        ),
+      );
+      expect(same.changed, ['PkgInfo']);
+      final longer = check(
+        variant(
+          (files, _) =>
+              files['Payload/Runner.app/PkgInfo'] = bytes('APPL????!'),
+        ),
+      );
+      expect(longer.changed, ['PkgInfo']);
+    });
+
+    test('folder entries are not files', () {
+      final result = check(
+        variant((files, writer) {
+          writer.addFolder('Payload/');
+          writer.addFolder('Payload/Runner.app/');
+          writer.addFolder('Payload/Runner.app/Empty/');
+        }),
+      );
+      expect(result.ok, isTrue);
+    });
+  });
+}
