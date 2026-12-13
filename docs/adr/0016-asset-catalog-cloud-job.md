@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-21
 
-Design. Two runs have been made for it: step 0, the capture of Xcode's own `actool` invocations (2026-11-21, 3 min 4 s; section 5), and the proof run, which replayed the recipe next to Xcode's own build (2026-12-04, 3 min 56 s; section 12). The observations are in `docs/formats/assets-car-recipe.md`. The job and the assembler side are built (pull requests 48 and 49) and have not run on macOS. Every macOS run of this design needs the maintainer's word RUN.
+Design, built and used once. Three runs have been made for it: step 0, the capture of Xcode's own `actool` invocations (2026-11-21, 3 min 4 s; section 5), the proof run, which replayed the recipe next to Xcode's own build (2026-12-04, 3 min 56 s; section 12), and the first compile on real inputs, which ran the job itself (2026-12-04; section 13). The observations are in `docs/formats/assets-car-recipe.md`. The job and the assembler side are built and merged (pull requests 48 and 49). Build 18, assembled from the job's files, passed rung 3 (section 14). Every macOS run of this design needs the maintainer's word RUN.
 
 ## Context
 
@@ -19,7 +19,7 @@ winCode's own `Assets.car` writer is the clean-room track (PNG only for now; no 
 - The inputs are named in a file and hashed. The hash is the cache key. A hash that has been made before costs no macOS minute.
 - The flags are Xcode's own, from a capture of Xcode's invocations (done: section 5). They are not written from memory.
 - The recipe was proven before the job is built: a run replayed it next to Xcode's own build of the same catalogs and compared the bytes (section 12: equal for the app catalog and the probe; for a richer catalog the entries are equal and the bytes are not).
-- The output is the files and a `manifest.json`. The assembler takes the manifest as the producer of rows 7 to 9 (the catalogs and the loose PNGs) and checks every file against it. The loose PNGs are the ones `actool` writes, in whatever form it writes them, tested at rung 3 in the next build (section 10, decision 4).
+- The output is the files and a `manifest.json`. The assembler takes the manifest as the producer of rows 7 to 9 (the catalogs and the loose PNGs) and checks every file against it. The loose PNGs are the ones `actool` writes, in whatever form it writes them, tested at rung 3 with build 18 (section 14).
 - The output is checked in three rungs: `assetutil` against the reference, the Simulator, TestFlight with a device (section 8).
 - Nothing in the job needs a secret, a signature or an Apple account.
 
@@ -27,7 +27,7 @@ winCode's own `Assets.car` writer is the clean-room track (PNG only for now; no 
 
 | Kind | Count in the measured app | Output |
 | --- | ---: | --- |
-| App catalog (app icon, launch colour and image) | 1 | `Assets.car`; `partial-Info.plist`, which holds the `CFBundleIcons` keys. The loose icon PNGs (`AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png` in the capture), as `actool` writes them: CgBI for the measured app's full-colour icon, plain palette PNGs for the template's flat placeholder, equal to Xcode's in both cases. Delivered as `actool` writes them (decision 4, section 10), and tested at rung 3 in the next build |
+| App catalog (app icon, launch colour and image) | 1 | `Assets.car`; `partial-Info.plist`, which holds the `CFBundleIcons` keys. The loose icon PNGs (`AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png` in the capture), as `actool` writes them: CgBI for the measured app's full-colour icon, plain palette PNGs for the template's flat placeholder, equal to Xcode's in both cases. Delivered as `actool` writes them (decision 4, section 10), and tested at rung 3 with build 18 (section 14) |
 | Package catalog (vector, PDF and PNG image sets) | 4 | one `Assets.car` each, for the package's resource bundle |
 
 The files are Apple tools' output, so the job never publishes them: it runs only in a private repository (section 2).
@@ -152,7 +152,7 @@ resources/<inputs_sha256>/
   checks/   versions.txt, actool-<name>.txt, assetutil-<name>.json, rung1.txt
 ```
 
-The app's two loose icon PNGs are in the output as `actool` writes them (decision 4, section 10): for the measured app's full-colour icon, CgBI PNGs with the reference's SHA-256; for the template's flat placeholder, plain PNGs equal to Xcode's `build` and `archive` output. Rung 3 tests the assembled IPA in the next build.
+The app's two loose icon PNGs are in the output as `actool` writes them (decision 4, section 10): for the measured app's full-colour icon, CgBI PNGs with the reference's SHA-256; for the template's flat placeholder, plain PNGs equal to Xcode's `build` and `archive` output. Rung 3 tested the assembled IPA with build 18 (section 14).
 
 `manifest.json` holds: the format; `inputs_sha256`; the Xcode, `actool`, `assetutil` and SDK versions; for each catalog its name, kind, source (the commit and folder, or the repo path) and tree ID; for each delivered file its path, size, SHA-256, `install` path and producer-matrix row; the `actool` command line with placeholders; the warnings; and the result of the checks. It holds no bundle ID and no path of the user's.
 
@@ -163,7 +163,7 @@ The app's two loose icon PNGs are in the output as `actool` writes them (decisio
 - compares `partial-Info.plist`'s icon keys with the `Info.plist` that it merges, and reports a difference. Taking those keys from it is a later step;
 - with no manifest, keeps today's behaviour: copy from the Xcode-built copy.
 
-Rows 7 to 9 of the matrix then read "made by the cloud job", with "Proven" only after rung 3.
+Rows 7 to 9 of the matrix then read "made by the cloud job", with "Proven" only after rung 3. Rung 3 passed with build 18 (section 14), and they read so.
 
 ## 8. How the output is checked
 
@@ -171,7 +171,7 @@ Rows 7 to 9 of the matrix then read "made by the cloud job", with "Proven" only 
 | --- | --- | --- | --- |
 | 1. `assetutil` | `assetutil --info` of each catalog against the reference's | In the job, so both dumps come from the same `assetutil` | Every entry equal (all fields except `Timestamp`, which the recipe note shows is not in the file's bytes); the header's version fields are listed, not hidden. Whether the `Assets.car` bytes are equal is reported, and is not the criterion |
 | 2. Simulator | The catalogs loaded in the Simulator | See below | See below |
-| 3. TestFlight and a device | The next build, assembled with the job's files | The maintainer's iPhone | `tools/ipa-diff` against build 17 shows only the catalog differences, `tools/ipa-declarations` still 4 of 4, sign, preflight and the upload dry run pass, STOP for UPLOAD, then valid in App Store Connect, and on the device the app icon, the launch colour, and the screens that show a package's images (the payment sheet opens) look as before |
+| 3. TestFlight and a device | Build 18, assembled with the job's files (section 14) | The maintainer's iPhone | `tools/ipa-diff` against build 17 shows only the catalog differences, `tools/ipa-declarations` still 4 of 4, sign, preflight and the upload dry run pass, STOP for UPLOAD, then valid in App Store Connect, and on the device the app icon, the launch colour, and the screens that show a package's images (the payment sheet opens) look as before |
 
 If the reference was made with another Xcode build than the pinned one, rung 1's header differs and the entries may too. The Xcode build of the reference is in its `Info.plist` (`DTXcodeBuild`). When the runner image has that Xcode, pin it. When it does not, a difference in the entries is a finding to report, not to hide.
 
@@ -205,7 +205,7 @@ Decisions of the maintainer, 2026-12-04. 1 to 3 as recommended:
 2. **The archive in the proof run.** Included. It answered, in the same run, that the `archive` action makes the same files as `build` and that its PNGs are plain too.
 3. **Rung 2.** Skipped for this job (section 8).
 
-4. **The loose icon PNGs.** Decided on 2026-12-04 and changed on 2026-12-11: the job delivers `actool`'s own PNGs, whatever form `actool` writes. The first compile on real inputs (section 13) showed that `actool` writes CgBI PNGs for the measured app's full-colour icon, with the reference's SHA-256; the plain PNGs of the capture and the proof run came from the template's flat placeholder icon. The decision of 2026-12-04 (deliver plain PNGs, and copy the reference's CgBI ones if rung 3 rejects them) rested on that placeholder. Rung 3 (TestFlight and the maintainer's iPhone) tests the assembled IPA in the next build.
+4. **The loose icon PNGs.** Decided on 2026-12-04 and changed on 2026-12-11: the job delivers `actool`'s own PNGs, whatever form `actool` writes. The first compile on real inputs (section 13) showed that `actool` writes CgBI PNGs for the measured app's full-colour icon, with the reference's SHA-256; the plain PNGs of the capture and the proof run came from the template's flat placeholder icon. The decision of 2026-12-04 (deliver plain PNGs, and copy the reference's CgBI ones if rung 3 rejects them) rested on that placeholder. Rung 3 (TestFlight and the maintainer's iPhone) tested the assembled IPA with build 18, and it passed (section 14).
 5. **The rich catalog's bytes.** Decided on 2026-12-04: no extra run. The first `compile` on real inputs has the determinism option (section 6, step 4), which settles whether the replay is deterministic.
 
 ## 11. Risks and what is not known
@@ -285,20 +285,36 @@ By the pass rule below, the recipe passes: the app and the probe are byte-equal,
 
 ## 13. The first compile on real inputs
 
-Prepared, not started. It runs the job (sections 2 to 7), as `packages/wincode_cli/templates/wincode-assets.yml` (pull request 48), in the owner's private repository, on a throwaway branch made at the commit that the reference was built from. The owner's names are in the maintainer's private notes; the outline is generic.
+Run on 2026-12-04; the results are in items 7 and 8. It runs the job (sections 2 to 7), as `packages/wincode_cli/templates/wincode-assets.yml` (pull request 48), in the owner's private repository, on a throwaway branch made at the commit that the reference was built from. The owner's names are in the maintainer's private notes; the outline is generic.
 
 1. **The branch.** From the reference commit: the workflow file with `WINCODE_COMMIT` set to the winCode commit that holds the plan tool and the recipe, `wincode-assets.json` (the app's catalog as a `repo` source, each package's catalog as a `git` source at a full commit), and `reference/<catalog name>/Assets.car` (the Xcode-built copy's catalogs; they are the owner's art and stay in the owner's repository). The maintainer pushes the branch. A repository dispatches only a workflow whose file is on its default branch, so the workflow file takes the name of a dispatchable workflow that the repository already has; on the branch, the branch's copy runs, and the default branch is not changed.
 2. **`RUN`**, from the maintainer, as for every macOS run.
 3. **The start**, by the maintainer: on the Actions page, that workflow, that branch, `determinism` ticked; or `gh workflow run <file> --ref <branch> -f determinism=true`, which checks the inputs against the branch's file. A coding agent does not start it.
 4. **The reading**, by the agent, the same day (the artifact is kept for 1 day): the manifest, the `assetutil` dump of each catalog, rung 1 against the reference, the determinism result, and what differs.
 5. **The cost**: about 2 to 3 macOS minutes and 3 to 5 Linux minutes, in the owner's account. 0 macOS minutes when the Actions cache holds the hash. About 1 when the runner's Xcode is not the one named.
-6. **What it settles**: whether the recipe reproduces the reference's entries for the real catalogs (vector, PDF, packed, an app icon of real size), and whether `actool` is deterministic for them (decision 5). **What it does not**: that an IPA assembled from these files is accepted and shows the icon, which is rung 3 in the next build, with `UPLOAD`.
+6. **What it settles**: whether the recipe reproduces the reference's entries for the real catalogs (vector, PDF, packed, an app icon of real size), and whether `actool` is deterministic for them (decision 5). **What it does not**: that an IPA assembled from these files is accepted and shows the icon, which was rung 3, with build 18 (section 14).
 7. **The result for the loose icon PNGs** (run on 2026-12-04): the measured app's icon set has one full-colour image (1,024 x 1,024 pixels, RGB, idiom `universal`). `actool` wrote both loose PNGs with the `CgBI` chunk first, with the same SHA-256 as the reference's. So `actool` makes the CgBI form, and the plain PNGs of sections 5 and 12 came from the template's flat placeholder icon (decision 4). The recipe note records it.
+8. **The result for the catalogs** (same run): all three jobs passed; the compile took 28 seconds and one macOS minute was billed. Xcode 26.6 (17F113) and `actool` 24765, as the recipe names them. Rung 1 passed for all five catalogs: `assetutil` shows the same header and every entry (5, 28, 579, 198 and 23 entries) as the reference's. By bytes: the app's catalog, the 3-D Secure catalog and both icon PNGs equal the reference's; the other three catalogs have the reference's size and differ in 16 bytes each (section 14). The determinism option compiled each catalog twice: the app, 3-D Secure and payments UI catalogs gave equal bytes, and the payment sheet and UI core catalogs did not (the second compile was not kept). That is decision 5's answer, and no extra run was made.
+
+## 14. Build 18: rung 3
+
+Build 18 is build 17 with the seven files of this job (the four package catalogs, the app's catalog and its two loose icon PNGs) in place of the copies of the Xcode-built app. It was assembled and uploaded on 2026-12-11, and the maintainer reported the device test on 2026-12-13.
+
+- **The files** are run 47348021237 (section 13). `inputs_sha256` was recomputed over the current inputs with the plan step's code, in WSL2 (Git for Windows cannot unpack the Stripe commit: section 4), and equals the manifest's (`39dd07e0…`). `assembleAssetResources` accepted the output, placed the seven files (each replaced the file of build 17), and found no difference between the icon keys of the job's partial `Info.plist` and the app's.
+- **The IPA** is build 17's unsigned IPA with `CFBundleVersion` 18 and those files. `tools/ipa-diff` against build 17: only the build number and the three catalogs below differ; framework layout, load commands and entitlements have no differences; 870 resources are identical. Against the Xcode-built copy: the differences of build 17, plus the same three catalogs. `tools/ipa-declarations` on the signed build: 4 of 4. `wincode sign`, `sign --verify-only`, `preflight` and `upload --dry-run` passed.
+- **App Store Connect:** uploaded on the maintainer's `UPLOAD` to the test app record, internal group only; processed as valid after about 4 minutes; no error; one warning, code 90725, the iOS 27 SDK notice that build 17 also got.
+- **The device:** the maintainer, on one iPhone, from TestFlight: the home-screen icon, two cold launches, the payment sheet in light mode and in dark mode, Google sign-in and Apple sign-in all passed. Nothing was paid. The iOS version was not recorded.
+
+**Three catalogs differ from Xcode's.** The catalogs of the Stripe payment sheet (968,120 bytes), payments UI (340,968 bytes) and UI core (44,792 bytes) have the size of Xcode's file and differ in 16 bytes each. They are the three catalogs with dark-appearance variants (31, 4 and 1 `Contents.json` files with appearances); the app's catalog and the 3-D Secure catalog have none, and are byte-equal to Xcode's. In all three, the 16 bytes are the same values in another order, at the same places: the names `Any` and `Dark` of the two appearances (two runs of 5 bytes) are swapped, and so are six single bytes around them. `assetutil` shows no difference, and rung 1 passes. The maintainer accepted the difference, and the device test passed with it.
+
+**Why equal bytes is not the test for these.** Section 8 makes rung 1's entries the criterion and reports the bytes. The determinism option (section 13, item 8) compiled each catalog twice: the payment sheet's and the UI core's catalogs gave different bytes the second time, so `actool` is not byte-stable for them. The payments UI catalog gave equal bytes twice and still differs from Xcode's, so run-to-run variation is not the whole of the difference; why Xcode's order differs from the job's is not known. A new compile of the same inputs may give another order for some of them, and each result is checked by rung 1.
+
+**What build 18 settles.** The job's files make an IPA that App Store Connect processes and that runs on an iPhone: the app icon (CgBI PNGs made by `actool`), the launch, and the payment sheet with the package catalogs, in light and dark mode. Rows 7 to 9 of the matrix read "made by the cloud job" (`docs/producer-matrix.md`, "Build 18"). **What it does not:** other iOS versions and devices (one iPhone, version not recorded); the images that only other screens of the payment SDK show; another app's catalogs, an accent colour, a package that declares another deployment target, another Xcode build or runner image; App Review.
 
 ## Consequences
 
 - An app whose catalogs change no longer needs a full build on a Mac, and an app with no Xcode-built copy can get its catalogs at all. The Mac does one thing, in a job of a few minutes, and only when an input changes.
-- Rows 7 and 8 of the matrix change from "copied" to "made by the cloud job" once rung 3 passes. Row 9 (the loose PNGs) changes too, with `actool`'s own PNGs as the delivered form (section 10, decision 4). The storyboard needs nothing (row 10).
+- Rows 7 to 9 of the matrix read "made by the cloud job" since rung 3 passed (build 18, section 14); row 9 (the loose PNGs) has `actool`'s own PNGs as the delivered form (section 10, decision 4). The storyboard needs nothing (row 10).
 - A new file contract (`wincode-assets.json`, `recipe.json`, `manifest.json`) and a private repository per user have to be kept. Each new Xcode build needs a new capture.
 - Not decided here: the `wincode` commands that compute the hash (on Windows, in WSL2: section 4), check the store, dispatch and download. They are a later part, as `build` was.
 - Revisit when winCode's own `Assets.car` writer covers vector and packed renditions: the job then stays only as the oracle that the writer is checked against.
