@@ -151,7 +151,15 @@ The rules follow the zero-rejection table of `docs/PLAN.md`, row by row:
 | Same structure as the Xcode reference | The layout rules and the build manifest, below | Nothing |
 | Apple's validation | `upload` reads the state, the errors, the warnings and the infos. A message code that was never seen is reported as new | Exists, except the report of a new code |
 
-The two lists (required-reason symbols, classes and their keys) are written from Apple's public documentation, with the date read. They are lists of names, not Apple software.
+The two lists (required-reason symbols, classes and their keys) are lists of names, not Apple software. They follow Apple's public pages, but the tools that wrote them could not read those pages (they come back empty, 2026-12-13), so they are **not yet checked against the pages**: the maintainer reads each against its page and dates it in `store_lists.dart`. The rules that use them only warn.
+
+**As built (pull request 5).** `checkStore` in `wincode_core` and `wincode doctor --store` in the CLI. Each rule gives PASS, WARN, FAIL or SKIP findings (a skip says what did not run and why); the CLI turns them into the checks `store-<rule>` of the doctor report (INFO for a skip, exit 1 for a FAIL). It reads `signed.ipa` or else `unsigned.ipa` in the output folder, `build-manifest.json` beside it, and the `ios` folder beside `wincode.yaml`. Where the build 18 data differs from the table above, the data won:
+
+- **Privacy manifests:** 5 of the 23 in build 18 lack `NSPrivacyTracking` and `NSPrivacyTrackingDomains`, and the build is valid. The rule checks the structure (a dictionary, the types of the keys, each declared API type with a category and reasons), warns about a key Apple does not define, and compares the app's own manifest with the project's byte for byte. It does not ask for all four keys.
+- **Purpose strings:** build 18's `Runner` refers to `CLLocationManager` and `LAContext`, has neither key, and was processed as valid, so a reference to a class is a WARN, not a FAIL. An empty purpose string, and one that differs from the project's text, fail. A text is never printed.
+- **The App binary is a fat file** (one arm64 slice), so the device-only rule reads fat headers and judges a slice by the fat header's CPU type.
+- **A framework's `_CodeSignature` folder does not make an IPA signed** (Google's engine arrives with one): the profile in the app does.
+- **Not built:** the 1,024 pixel icon and the launch colour and image in the catalog (they need the cloud job's `assetutil` dump); bindings newer than the minimum (`doctor --binary --sdk`); symbolic links in the archive (`ZipArchive` does not expose entry modes); the signatures of a signed IPA, with the engine's own line of decision 5 (they stay in `sign --verify-only`); the word list of the path-leak check (the build command gives it a place).
 
 **The layout rules** stand where "same structure as the reference" stood:
 
