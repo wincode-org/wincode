@@ -95,6 +95,14 @@ export 'src/resource_bundle.dart'
         resourceBundleIdentifier,
         resourceBundleInfo,
         swiftPackageIdentity;
+export 'src/resources_phase.dart'
+    show
+        ResourceEntry,
+        ResourceKind,
+        readResourcesPhase,
+        requireSupportedResources;
+export 'src/root_files.dart'
+    show appFrameworkInfoBinary, pkgInfo, rootResourceFiles;
 export 'src/runner.dart'
     show
         SwiftPlugin,
