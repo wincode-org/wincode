@@ -44,6 +44,21 @@ export 'src/asset_resources.dart'
         placeAssetResources,
         readAssetManifest,
         verifyAssetResources;
+export 'src/build_hooks.dart'
+    show
+        BuildHookException,
+        HookCodeAsset,
+        HookPackages,
+        HookPin,
+        buildHookFrameworks,
+        findHookPackages,
+        hookCompilerWrapper,
+        hookIosVersion,
+        hookPackagesPubspec,
+        hooksRunnerProgram,
+        hooksRunnerPubspec,
+        runBuildHooks,
+        xcrunShim;
 export 'src/build_root.dart'
     show
         BuildRoot,

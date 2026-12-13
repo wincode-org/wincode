@@ -139,6 +139,31 @@ The 25 resource bundles of the measured app were rewritten by `normalizeResource
 
 On the maintainer's PC: 18 package manifests read (12 seconds in WSL2), all 25 bundles matched to exactly one package and target (7 bundles of plugins, 18 of SwiftPM's packages), and **25 of 25 `Info.plist` files equal build 18's byte for byte**. The device family came from the project's build settings, and the SDK keys from the SDK.
 
+### The build hooks, as built (pull request 6c)
+
+Spike E's hook run (`run_hooks.dart`, the `clang-ios` wrapper and the `xcrun` shim) is library code now: `runBuildHooks`, then `buildHookFrameworks`.
+
+- **Which packages.** `findHookPackages` reads the app's resolved package graph (`.dart_tool/package_graph.json` and `package_config.json`) as hooks_runner does for a build: the packages that the app reaches through its dependencies, not its dev dependencies, whose folder has `hook/build.dart`. With none, nothing runs.
+- **Where.** In a folder of the neutral build folder in WSL2 (`/var/tmp/build/hooks`). The packages that the hooks need are fetched again into it with `dart pub get` and `PUB_CACHE` inside the folder, fixed at the versions of the app's `pubspec.lock` (as dependency overrides), and each content hash must equal the lock's. Their sources then have a path that names nobody, and a package's files come in the order of its archive, as on any Linux (a hook that lists its sources links them in that order). A package the hooks need that is not hosted (a path, git or SDK package), and user defines for hooks, stop the build: they are not measured.
+- **Which runner.** The runner program is written into the folder with a `pubspec.yaml` that pins `hooks_runner`, `hooks`, `code_assets`, `data_assets`, `file`, `logging` and `package_config` at the versions in the app's Flutter's `flutter_tools/pubspec.yaml`. The `dart` that runs it must be that Flutter's Dart (`bin/cache/dart-sdk/version`); for the check, the Linux Dart SDK of Flutter 3.47.5's engine (3.13.4). The hooks get what flutter_tools 3.47 gives them for an iOS release build: arm64, the iPhoneOS SDK, iOS 15 (`targetIOSVersion`), dynamic linking and linking enabled, and then the link hooks run. Spike E ran them with linking disabled.
+- **The wrapper and the shim** are written into the folder only (`bin/clang`, `xcrun/xcrun`), with their paths written in rather than derived from `HOME`. The shim's folder is first on the hooks' own `PATH`, followed by `/usr/local/bin:/usr/bin:/bin`, so nothing of Windows' `PATH` reaches a hook.
+- **Stops.** The shim answers `xcrun --show-sdk-path --sdk iphoneos` and nothing else. It logs any other call (another tool, or another SDK such as the simulator's) with the folder it came from, which is the package's, and the run then stops with the package and the call, even when the hook went on. A hook that fails stops the run with hooks_runner's report (the package, its exit code, its output). A library outside the folder, and a link mode other than a bundled dynamic library, stop it too.
+- **Frameworks.** `buildHookFrameworks` makes each framework with `buildNativeAssetFramework` and returns the names for `nativeAssetsManifest`. `toWslPath` now also turns the `\\wsl.localhost\<distribution>\...` form, which is how Windows names a WSL2 folder, into the path inside it, and `buildNativeAssetFramework` gives `llvm-objcopy` that path.
+
+Read-only check on the maintainer's PC, for build 17's commit (the copy in `C:\build\app`): one package with a hook (`objective_c` 9.5.0), 16 packages pinned for it, all with the lock's hashes; one code asset, bundled. The run took 13 seconds the first time, and 4 to 6 seconds in later runs from an empty folder. Against build 18's `objective_c.framework`:
+
+| File | Result |
+| --- | --- |
+| `Info.plist` | 791 bytes, **equal byte for byte** |
+| `objective_c` | 149,456 bytes, the same size. **103 bytes differ, all in the load commands:** `sizeofcmds`, the size of `LC_ID_DYLIB` (136 bytes against 128), the four commands after it, which sit 8 bytes later, and `LC_UUID` |
+
+Why, measured:
+
+- **Where build 18's framework came from.** Neither build 17's drivers nor the real app made it. It was made on 2026-10-26 by spike E's scripts, from a sample app with the same `objective_c` 9.5.0, in a folder under a home directory, with linking disabled. That run's files are still in WSL2.
+- **`LC_ID_DYLIB`.** lld gives a library its output path as its install name, and sizes the command for that path. `setInstallName` writes `@rpath/objective_c.framework/objective_c` into the same command and keeps its size. The hook writes to `<packages>/.dart_tool/hooks_runner/shared/objective_c/build/<hash>/objective_c.dylib`, which is 5 characters longer from `/var/tmp/build/hooks/packages` than from the sample app's folder, so the command is 8 bytes longer. The header has room for it, so nothing after the load commands moves. A run in a folder whose path is as long as the sample app's gave a command of the same size, and then **only the 8 hash bytes of `LC_UUID` differed**.
+- **`LC_UUID`.** lld's UUID is a hash of the linked file before it is stripped, and of the file's name. That file holds the install name and 24 debug-map entries with the paths of the object files and of the sources, so the UUID follows the folders. Linking the sample run's own object files again, where they are, with its command, gave its library byte for byte, UUID included, and `buildHookFrameworks` on that library gave **build 18's two files byte for byte**. Changing only the object files' modification times changed nothing.
+- **Reproducible.** Two runs in `/var/tmp/build/hooks` gave the same bytes. The folder is the same on every PC and the packages are fetched into it, so the bytes do not depend on who builds.
+
 ### The catalogs, for an app with no copy
 
 - **The settings** that ADR-0016 read from the Xcode-built copy's `Info.plist` come from the project's build settings instead: `IPHONEOS_DEPLOYMENT_TARGET`, `TARGETED_DEVICE_FAMILY`, the development region and `ASSETCATALOG_COMPILER_APPICON_NAME`. A catalog setting that the recipe has no flag for (an accent colour name) stops the build: the recipe is Xcode's captured line, and nothing is added to it by guess.

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'macho_edit.dart';
 import 'process.dart';
+import 'wsl.dart';
 
 /// The name of the framework for a bundled native library, by flutter_tools' rule (`frameworkUri`): a `.dylib` loses its
 /// extension and a leading `lib`, characters other than letters, digits, dots, underscores and hyphens are dropped, and a
@@ -85,7 +86,8 @@ String nativeAssetsManifest(
 
 /// Makes `<name>.framework` in [outDirectory] from the dynamic library a build hook wrote, the way flutter_tools does for
 /// iOS (`copyNativeCodeAssetsIOS`): the library is copied in as `<name>/<name>`, its local symbols are removed with
-/// [objcopy] (`llvm-objcopy --discard-all --strip-debug`, which is `strip -x -S`), its install name becomes
+/// [objcopy] (`llvm-objcopy --discard-all --strip-debug`, which is `strip -x -S`, given the [toWslPath] of the copy, as
+/// [run] runs it in WSL2 on Windows), its install name becomes
 /// `@rpath/<name>.framework/<name>`, and `Info.plist` is written next to it. Returns the framework folder.
 ///
 /// There is no dSYM here: a dSYM is not part of the bundle. The code signature is made when the bundle is signed.
@@ -101,7 +103,7 @@ Future<Directory> buildNativeAssetFramework({
     ..createSync(recursive: true);
   final binary = File('${framework.path}/$name');
   dylib.copySync(binary.path);
-  final arguments = ['--discard-all', '--strip-debug', binary.path];
+  final arguments = ['--discard-all', '--strip-debug', toWslPath(binary.path)];
   final result = await run(objcopy, arguments);
   if (result.exitCode != 0) {
     throw ProcessException(

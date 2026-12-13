@@ -42,7 +42,7 @@ Spike E results (2026-10-19, `docs/spikes/spike-e-native-build-hooks.md`):
 
 Accepted on 2026-12-13 by the maintainer, on the result of spike E (2026-10-19): every GREEN criterion of its plan was met except step 7, the comparison with an Xcode-built reference. That comparison was made afterwards, for the same framework, by spike D (`tools/ipa-diff` against the reference run) and in the producer matrix (`docs/producer-matrix.md`, row 5): the framework's `Info.plist` is equal, and the only differences are the `lld` tag, chained fixups and an exports trie where `ld` writes the older dyld info, and no `LC_SOURCE_VERSION`. Builds that carried this framework were processed as valid by App Store Connect and ran on an iPhone.
 
-What acceptance covers is the approach: winCode runs the hooks itself with an `xcrun` shim, and no AMBER workaround beyond the compiler wrapper of finding 1 was needed. It does not make the run a command: the hooks are still run by spike E's scripts, and `wincode build` does not call them yet (ADR-0017 plans that).
+What acceptance covers is the approach: winCode runs the hooks itself with an `xcrun` shim, and no AMBER workaround beyond the compiler wrapper of finding 1 was needed. It does not make the run a command: the hooks are still run by spike E's scripts, and `wincode build` does not call them yet (ADR-0017 plans that). Since ADR-0017's pull request 6c, the run is library code (`runBuildHooks`, `buildHookFrameworks`), and spike E's scripts are the spike's record.
 
 ## Alternatives considered
 
