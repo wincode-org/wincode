@@ -571,15 +571,31 @@ void main() {
   });
 
   group('required-reason-apis', () {
-    test('an import of a category that no manifest declares warns', () {
+    /// A manifest in a framework that declares [category].
+    AppPart declaring(String category) => AppPart.bytes(
+      'Frameworks/Flutter.framework/PrivacyInfo.xcprivacy',
+      plistBytes({
+        'NSPrivacyAccessedAPITypes': [
+          {
+            'NSPrivacyAccessedAPIType': category,
+            'NSPrivacyAccessedAPITypeReasons': ['C617.1'],
+          },
+        ],
+      }),
+      producer: Producer.engine,
+      from: 'test',
+    );
+
+    test('an import of a category that no manifest declares fails', () {
       fx.symbols = ['_stat'];
       final findings = fx.check();
-      expect(verdict(findings, 'required-reason-apis'), StoreStatus.warn);
+      expect(verdict(findings, 'required-reason-apis'), StoreStatus.fail);
       expect(
-        messages(findings, 'required-reason-apis', StoreStatus.warn).single,
+        messages(findings, 'required-reason-apis', StoreStatus.fail).single,
         allOf(
           contains('Runner'),
           contains('NSPrivacyAccessedAPICategoryFileTimestamp'),
+          contains('2024-05-01'),
         ),
       );
     });
@@ -592,29 +608,59 @@ void main() {
     test('a manifest in a framework declares it for the app', () {
       fx
         ..symbols = ['_mach_absolute_time']
-        ..extra.add(
-          AppPart.bytes(
-            'Frameworks/Flutter.framework/PrivacyInfo.xcprivacy',
-            plistBytes({
-              'NSPrivacyAccessedAPITypes': [
-                {
-                  'NSPrivacyAccessedAPIType':
-                      'NSPrivacyAccessedAPICategorySystemBootTime',
-                  'NSPrivacyAccessedAPITypeReasons': ['35F9.1'],
-                },
-              ],
-            }),
-            producer: Producer.engine,
-            from: 'test',
-          ),
-        );
+        ..extra.add(declaring('NSPrivacyAccessedAPICategorySystemBootTime'));
       expect(verdict(fx.check(), 'required-reason-apis'), StoreStatus.pass);
     });
 
-    test('says that the list is not yet checked against Apple\'s page', () {
+    test('a declaration of another category does not do', () {
+      fx
+        ..symbols = ['_statfs']
+        ..extra.add(declaring('NSPrivacyAccessedAPICategoryFileTimestamp'));
+      expect(
+        messages(fx.check(), 'required-reason-apis', StoreStatus.fail).single,
+        contains('NSPrivacyAccessedAPICategoryDiskSpace'),
+      );
+    });
+
+    test('getattrlist is in two categories, and either one will do', () {
+      fx.symbols = ['_getattrlist'];
+      final undeclared = fx.check();
+      expect(
+        messages(undeclared, 'required-reason-apis', StoreStatus.fail).single,
+        allOf(
+          contains('NSPrivacyAccessedAPICategoryFileTimestamp or '),
+          contains('NSPrivacyAccessedAPICategoryDiskSpace'),
+          contains('declares either'),
+        ),
+      );
+      for (final category in [
+        'NSPrivacyAccessedAPICategoryFileTimestamp',
+        'NSPrivacyAccessedAPICategoryDiskSpace',
+      ]) {
+        final again = Fixture()
+          ..symbols = ['_getattrlist']
+          ..extra.add(declaring(category));
+        addTearDown(again.dispose);
+        expect(
+          verdict(again.check(), 'required-reason-apis'),
+          StoreStatus.pass,
+          reason: category,
+        );
+      }
+    });
+
+    test('each binary and each undeclared category is one finding', () {
+      fx.symbols = ['_stat', '_fstat', '_lstat', '_statfs'];
+      expect(
+        messages(fx.check(), 'required-reason-apis', StoreStatus.fail),
+        hasLength(2),
+      );
+    });
+
+    test('says which APIs it cannot see', () {
       expect(
         messages(fx.check(), 'required-reason-apis', StoreStatus.skip).single,
-        contains('store_lists.dart'),
+        allOf(contains('selectors'), contains('store_lists.dart')),
       );
     });
   });
