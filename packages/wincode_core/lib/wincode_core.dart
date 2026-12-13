@@ -83,6 +83,15 @@ export 'src/native_assets.dart'
         nativeAssetFrameworkName,
         nativeAssetsManifest;
 export 'src/openstep.dart' show parseOpenStep;
+export 'src/package_pins.dart'
+    show
+        PackagePin,
+        PinsAction,
+        PinsDecision,
+        packageResolvedPath,
+        readPackageResolved,
+        settlePins;
+export 'src/plugin_discovery.dart' show DiscoveredPlugin, discoverSwiftPlugins;
 export 'src/process.dart' show RunProcess, runProcess;
 export 'src/provisioning_profile.dart'
     show ProvisioningProfile, readProvisioningProfile;

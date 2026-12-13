@@ -10,6 +10,8 @@ dependencies:
   # SHA-1 and SHA-256 for the signature read-back (docs/formats/code-signature-verification.md).
   crypto: 3.0.8
   xml: ^7.0.1
+  # A plugin's pubspec.yaml, for its iOS pluginClass (plugin discovery, ADR-0017). Already a dependency of wincode_cli.
+  yaml: ^3.1.3
 
 dev_dependencies:
   lints: ^6.0.0
