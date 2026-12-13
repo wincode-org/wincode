@@ -607,16 +607,20 @@ List<StoreFinding> _requiredReasons(_Bundle b) {
     final imports = file.arm64?.imports;
     if (imports == null) continue;
     files++;
-    final symbols = {for (final i in imports) i.symbol};
-    for (final MapEntry(key: category, value: names)
-        in requiredReasonImports.entries) {
-      if (names.any(symbols.contains) && !declared.contains(category)) {
-        out.add(
-          _warn(
-            rule,
-            '$path uses an API of $category and no privacy manifest in the app declares it',
-          ),
-        );
+    final used = <String>{};
+    for (final i in imports) {
+      final categories = requiredReasonImports[i.symbol];
+      if (categories != null && !categories.any(declared.contains)) {
+        // One finding for each place an undeclared category is used, whatever symbols reach it.
+        if (used.add(categories.join(' or '))) {
+          out.add(
+            _fail(
+              rule,
+              '$path uses an API of ${categories.join(' or ')}, and no privacy manifest in the app declares '
+              '${categories.length > 1 ? 'either' : 'it'}: App Store Connect refuses that since 2024-05-01',
+            ),
+          );
+        }
       }
     }
   }
@@ -631,7 +635,7 @@ List<StoreFinding> _requiredReasons(_Bundle b) {
   out.add(
     _skip(
       rule,
-      'only categories that leave an import are found; the list is not yet checked against Apple\'s page (store_lists.dart)',
+      'only the APIs that leave an import are found (the C functions and NSUserDefaults); the properties and keys of the rest of Apple\'s list are called through selectors (store_lists.dart)',
     ),
   );
   return out;
