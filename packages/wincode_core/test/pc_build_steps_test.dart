@@ -182,6 +182,26 @@ void main() {
       },
     );
 
+    test('copies a folder of a larger repository: only its files, and only its changes count', () async {
+      final repository = await repo();
+      final project = Directory('${repository.path}/lib');
+      File('${repository.path}/pubspec.yaml')
+          .writeAsStringSync('name: changed\n');
+      final into = Directory('${_temp('pc_copy_').path}/app');
+      await copyCommit(project: project, into: into);
+      expect(File('${into.path}/main.dart').existsSync(), isTrue);
+      expect(File('${into.path}/pubspec.yaml').existsSync(), isFalse);
+      File('${project.path}/main.dart')
+          .writeAsStringSync('void main() { print(2); }\n');
+      await expectLater(
+        copyCommit(
+          project: project,
+          into: Directory('${_temp('pc_copy_').path}/app'),
+        ),
+        throwsA(isA<PcBuildException>()),
+      );
+    });
+
     test('a folder that is not a git checkout stops the build', () async {
       await expectLater(
         copyCommit(

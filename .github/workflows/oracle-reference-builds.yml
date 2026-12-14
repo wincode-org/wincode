@@ -6,8 +6,10 @@ name: oracle-reference-builds
 # and the colour set and image set that a UILaunchScreen entry names (ADR-0011, rule 3). The last steps save the `actool`
 # command lines that Xcode itself passes for an app's catalog and for a Swift package's resource bundle (ADR-0016, step 0),
 # and then replay the recipe next to Xcode's own files and compare them (ADR-0016, section 12: the proof run).
+# The job plugins_demo builds samples/plugins_demo with Xcode, as `wincode build --lane mac` does, as the standing reference of
+# the pure lane's sample (ADR-0017, section 5, stop S2).
 # Outputs only: no signing, no Apple account, no secrets. Compare with the Windows-built bundles
-# using tools/ipa-diff. Manual only: gh workflow run oracle-reference-builds.yml --ref <branch>
+# using tools/ipa-diff. Manual only: gh workflow run oracle-reference-builds.yml --ref <branch> [-f job=plugins_demo]
 
 # Public repositories: anyone who can read one can download its artifacts, and these workflows produce output of Apple tools (Xcode, actool,
 # gen_snapshot) that must not be public. So every upload step runs only while the repository is private
@@ -15,6 +17,12 @@ name: oracle-reference-builds
 # nothing: run it from a private repository to keep the files. workflow_dispatch only, so no pull request or push can start it.
 on:
   workflow_dispatch:
+    inputs:
+      job:
+        description: "What to build: all, reference (the spike apps, the icon sample and the asset captures) or plugins_demo (samples/plugins_demo, the pure lane's standing reference)"
+        type: choice
+        options: [all, reference, plugins_demo]
+        default: all
 
 permissions:
   contents: read
@@ -22,7 +30,7 @@ permissions:
 jobs:
   reference:
     # macOS minutes are the scarce resource: this job never runs for a pull request, whoever opens it.
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.job != 'plugins_demo'
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -307,4 +315,68 @@ jobs:
           name: icon-sample
           include-hidden-files: true
           path: ${{ runner.temp }}/icon-sample/
+          retention-days: 1
+
+  plugins_demo:
+    # samples/plugins_demo built by Xcode on the Flutter release of its pure-lane build (3.47.5), as `wincode build --lane mac`
+    # builds an app (the reference workflow, templates/wincode-ios.yml): the unsigned IPA, a listing of its files and its
+    # plists, and Xcode's actool lines for the sample's two catalogs. ADR-0017, section 5: stop S2, the maintainer's RUN.
+    if: github.event_name == 'workflow_dispatch' && inputs.job != 'reference'
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      FLUTTER_TAG: "3.47.5"
+      XCODE_APP: /Applications/Xcode_26.6.app
+      CI: "true"
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode, print versions
+        run: |
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version | grep -qx "Xcode 26.6" || { echo "expected Xcode 26.6, got: $(xcodebuild -version | head -1)"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/plugins-demo"
+          { sw_vers; uname -m; xcodebuild -version; echo "iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"; xcrun actool --version; } \
+            | tee "$RUNNER_TEMP/plugins-demo/versions.txt"
+
+      - name: Flutter
+        run: |
+          git clone -q --depth 1 --branch "$FLUTTER_TAG" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version | tee -a "$RUNNER_TEMP/plugins-demo/versions.txt"
+
+      - name: Build the archive, unsigned
+        working-directory: samples/plugins_demo
+        run: |
+          flutter build ipa --release --no-codesign -v >"$RUNNER_TEMP/plugins-demo/build.log" 2>&1 \
+            || { tail -60 "$RUNNER_TEMP/plugins-demo/build.log"; exit 1; }
+          grep -n -B2 '/actool ' "$RUNNER_TEMP/plugins-demo/build.log" >"$RUNNER_TEMP/plugins-demo/actool-lines.txt" || true
+
+      - name: Package the app as an unsigned IPA, with its listing and plists
+        working-directory: samples/plugins_demo
+        run: |
+          apps=(build/ios/archive/*.xcarchive/Products/Applications/*.app)
+          if [ "${#apps[@]}" -ne 1 ] || [ ! -d "${apps[0]}" ]; then
+            echo "expected one .app in the archive, found: ${apps[*]}"
+            exit 1
+          fi
+          O="$RUNNER_TEMP/plugins-demo"; mkdir -p "$O/ipa/Payload"
+          cp -R "${apps[0]}" "$O/ipa/Payload/"
+          (cd "$O/ipa" && zip -qry ../unsigned.ipa Payload && rm -rf Payload)
+          (cd "$O" && shasum -a 256 unsigned.ipa | tee unsigned.ipa.sha256)
+          A="${apps[0]}"
+          (cd "$A" && find . \( -type f -o -type l \) -exec stat -f '%z %Sp %N' {} + | sort -k3) >"$O/files.txt"
+          find "$A" -name Info.plist | sort | while read -r p; do echo "== ${p#"$A"/}"; plutil -convert xml1 -o - "$p"; done >"$O/info-plists.txt"
+          echo "unsigned.ipa: $(wc -l <"$O/files.txt") files, SHA-256 $(cut -d ' ' -f 1 "$O/unsigned.ipa.sha256")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the sample's IPA and its dumps
+        if: always() && github.event.repository.private == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xcode-plugins-demo
+          path: ${{ runner.temp }}/plugins-demo/
+          include-hidden-files: true
           retention-days: 1

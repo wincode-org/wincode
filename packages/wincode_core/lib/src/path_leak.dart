@@ -118,7 +118,8 @@ PathLeakReport checkPathLeaks(
 
 /// The words that are computed on the PC at build time (ADR-0017, section 4), from what the caller knows of it: the user
 /// names of Windows and of WSL2, the PC's name, the real path of the app's project and the name of its git remote. A
-/// value that is missing or shorter than 3 characters gives no word. The path gives its folder's name too, and both
+/// value that is missing or shorter than 3 characters gives no word, and neither does a project folder or a remote named
+/// like [appName], the app's Dart package name, which is the app's own. The path gives its folder's name too, and both
 /// kinds of slash. The home folders need no word: the shapes find them.
 List<LeakWord> pcLeakWords({
   String? windowsUser,
@@ -126,12 +127,19 @@ List<LeakWord> pcLeakWords({
   String? machineName,
   String? projectPath,
   String? remoteName,
+  String? appName,
 }) {
   final words = <LeakWord>[];
   final seen = <String>{};
   void add(LeakKind kind, String? text) {
     final value = text?.trim();
     if (value == null || value.length < 3) return;
+    // The app's own name is the app's, in Xcode's build too (ADR-0017, section 4): a project folder or a repository
+    // named like the app's Dart package is not a leak.
+    if ((kind == LeakKind.projectName || kind == LeakKind.remoteName) &&
+        value.toLowerCase() == appName?.trim().toLowerCase()) {
+      return;
+    }
     if (seen.add('${kind.name}\u0000${value.toLowerCase()}')) {
       words.add(LeakWord(kind, value));
     }

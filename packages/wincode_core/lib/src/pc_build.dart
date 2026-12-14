@@ -453,13 +453,18 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
             .trim(),
       );
     }
-    final resolved = File('${f.onHost(layoutRunner).path}/Package.resolved')
-        .readAsStringSync();
+    // SwiftPM writes no Package.resolved when no package comes from a repository (only local plugins): nothing is pinned.
+    final resolvedFile = File(
+      '${f.onHost(layoutRunner).path}/Package.resolved',
+    );
+    final resolved = resolvedFile.existsSync()
+        ? resolvedFile.readAsStringSync()
+        : '{"pins": [], "version": 3}';
     final decision = settlePins(
       existing: pins.existsSync() ? pins.readAsStringSync() : null,
       resolved: resolved,
     );
-    if (decision.action == PinsAction.write) {
+    if (decision.action == PinsAction.write && resolvedFile.existsSync()) {
       final own = File('${ios.path}/$packageResolvedPath')
         ..parent.createSync(recursive: true);
       own.writeAsStringSync(decision.text);

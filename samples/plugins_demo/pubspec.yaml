@@ -1,0 +1,23 @@
+name: plugins_demo
+description: "A sample app with plugins for the pure lane (ADR-0017, section 5). Its identity is a placeholder."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  demo_assets:
+    path: packages/demo_assets
+  path_provider: ^2.1.6
+  shared_preferences: ^2.5.6
+  url_launcher: ^6.3.3
+  package_info_plus: ^10.2.2
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

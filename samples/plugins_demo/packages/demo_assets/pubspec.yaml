@@ -1,0 +1,17 @@
+name: demo_assets
+description: "A local plugin of the sample: a Swift package with a small generated asset catalog, whose image the app shows."
+version: 0.0.1
+publish_to: 'none'
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: DemoAssetsPlugin

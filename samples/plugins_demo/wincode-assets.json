@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "xcode": { "version": "26.6", "build": "17F113" },
+  "platform": "iphoneos",
+  "minimum_deployment_target": "15.0",
+  "target_devices": ["iphone", "ipad"],
+  "development_region": "en",
+  "catalogs": [
+    {
+      "name": "app",
+      "kind": "app",
+      "app_icon": "AppIcon",
+      "source": { "repo": "samples/plugins_demo/ios/Runner/Assets.xcassets" },
+      "install": "Assets.car"
+    },
+    {
+      "name": "demo-assets",
+      "kind": "bundle",
+      "source": { "repo": "samples/plugins_demo/packages/demo_assets/ios/demo_assets/Sources/demo_assets/Assets.xcassets" },
+      "install": "demo_assets_demo_assets.bundle/Assets.car"
+    }
+  ]
+}

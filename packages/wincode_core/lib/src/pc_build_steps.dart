@@ -104,7 +104,8 @@ const _linuxRootScript =
     r'find "$d" -mindepth 1 -maxdepth 1 ! -name .wincode-build-root -exec rm -rf {} + || exit 4; '
     r'else mkdir -p "$d" && printf "%s\n" "winCode made this folder (ADR-0017). It is emptied before every build." > "$m" || exit 4; fi';
 
-/// Copies the tracked files of the commit checked out in [project] into [into], and returns the commit. A tracked file
+/// Copies the tracked files of the commit checked out in [project] into [into], and returns the commit. [project] may be a
+/// folder of a larger repository: only its own files are copied and checked. A tracked file of it
 /// that differs from the commit stops the build: what is built is a commit (ADR-0017, section 4). [git] runs `git` on
 /// this machine. Files are copied as the working tree has them, which is what the commit gives with the repository's own
 /// line-end settings.
@@ -129,6 +130,8 @@ Future<String> copyCommit({
     'status',
     '--porcelain',
     '--untracked-files=no',
+    '--',
+    '.',
   ])).trim();
   if (changed.isNotEmpty) {
     throw PcBuildException(

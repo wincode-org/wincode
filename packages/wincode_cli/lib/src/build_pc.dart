@@ -191,6 +191,9 @@ Future<List<Finding>> pcBuildFindings(
         machineName: Platform.localHostname,
         projectPath: project.absolute.path,
         remoteName: remoteName,
+        appName: RegExp(r'^name:\s*(\S+)', multiLine: true).firstMatch(
+          pubspec.existsSync() ? pubspec.readAsStringSync() : '',
+        )?[1],
       ),
       if (wordList.existsSync()) ...readLeakWordList(wordList),
     ],
