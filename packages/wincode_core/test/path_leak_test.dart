@@ -464,4 +464,31 @@ void main() {
       );
     });
   });
+
+  test("a project folder or a remote named like the app's Dart package is the app's own name, not a leak", () {
+    final own = pcLeakWords(
+      projectPath: '/work/my_app',
+      remoteName: 'My_App',
+      appName: 'my_app',
+    );
+    expect(
+      own.where(
+        (w) => w.kind == LeakKind.projectName || w.kind == LeakKind.remoteName,
+      ),
+      isEmpty,
+    );
+    expect(own.where((w) => w.kind == LeakKind.projectPath), hasLength(2));
+    final other = pcLeakWords(
+      projectPath: '/work/client_folder',
+      remoteName: 'client-repo',
+      appName: 'my_app',
+    );
+    expect(
+      [
+        for (final w in other)
+          if (w.kind != LeakKind.projectPath) w.text,
+      ],
+      ['client_folder', 'client-repo'],
+    );
+  });
 }

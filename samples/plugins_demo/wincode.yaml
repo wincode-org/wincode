@@ -1,0 +1,7 @@
+# The sample's settings for wincode (ADR-0017, section 5). The identity is a placeholder: a build for a real app
+# record sets bundle_id, team_id and display_name in a private copy, never here.
+bundle_id: com.example.pluginsdemo
+team_id: "0000000000"
+display_name: Plugins Demo
+flutter_version: 3.47.5
+lane: pc
