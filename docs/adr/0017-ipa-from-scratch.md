@@ -426,6 +426,42 @@ No macOS minute, no build number, nothing sent to Apple.
   - An app whose plugins pull no package from git gets no `Package.resolved` from SwiftPM, and has no pins to settle.
   - Found by the first build with the job's result (stop S1): a local plugin's catalog is reached through the link that Flutter makes in the runner package, which points to an absolute path inside WSL2 that Windows cannot follow. Each catalog that `swift build` asks for is read at its real path, resolved inside WSL2 (`bundlesNeedingCatalogs`).
 
+**Run, 2026-12-14: stops S1 and S2.** Both in the private test repository, on its branch `plugins-demo-1`, a copy of the sample at the same path `samples/plugins_demo`. The maintainer started each run from their own browser after typing `RUN`. Nothing was signed or uploaded.
+
+- **S1, the asset job** (`wincode-assets.yml`, `WINCODE_COMMIT` of #67):
+  - **Run:** plan 26 seconds, compile 19 seconds on macOS, deliver 12 seconds; 1 billed macOS minute and 2 Linux minutes.
+  - **Hash:** the plan step's `inputs_sha256` was `9b03a029…`, the hash that `wincode build --lane pc` had computed on the PC from the same commit.
+  - **Result:** the artifact's manifest anchor matched; it was for that hash and the recipe `698cd797…`, with no warning. Its five files matched their SHA-256: the app's `Assets.car` and two icon PNGs, the partial `Info.plist`, and the local plugin's `Assets.car`. `actool` exited 0 for both catalogs. It went into the PC's store under its hash.
+- **The pure lane, with the job's result:** `wincode build --lane pc` on the sample, with winCode's LF checkout of Flutter 3.47.5, made **52 files** (6,683,744 bytes), each with its producer (9 producers). `doctor --store` **passed**, with one warning, the iOS 26.5 SDK notice that builds 17 and 18 had too. A second build from an empty folder gave the same IPA bytes.
+- **S2, Xcode's build** (`oracle-reference-builds.yml`, `job=plugins_demo`): **2 minutes 17 seconds** on macOS (3 billed minutes). Its IPA matched the SHA-256 that the job recorded.
+
+**Xcode's IPA against the pure lane's,** by content: 52 files in both, **41 equal**, 11 different, 5 only in Xcode's. The 41 equal files:
+- the engine's other 24 files, `App.framework/Info.plist` and 6 of the 7 files of `flutter_assets`;
+- `objective_c.framework/Info.plist` and the bundles' other 3 files;
+- the job's root `Assets.car` and both icon PNGs;
+- `PkgInfo`, `AppFrameworkInfo.plist` and the privacy manifest, which winCode writes from the project.
+
+| File | Why it differs |
+| --- | --- |
+| `Info.plist` | Xcode's four keys (row 14 of the matrix). The two storyboard keys (`UIMainStoryboardFile`, and `UISceneStoryboardFile` in the scene configuration) are dropped by the pure lane (ADR-0011 rule 3). The bundle ID was `com.example.pluginsDemo` in the project and `com.example.pluginsdemo` in `wincode.yaml`: both placeholders, made one by #69 |
+| `Runner` | The linker: `lld` against `ld`, so no `LC_SOURCE_VERSION`. And Xcode's archive strips the local symbols, 352 against 4,118. The pure lane keeps them ("Stripping the symbol table", Alternatives) |
+| `App.framework/App` | The one file URI in the snapshot, the build folder's `C:/build/app` against the runner's `/Users/runner/...`, shifts the code by 48 bytes and the constants by 112. Xcode re-signed the binary ad hoc, with three special slots and a requirements blob, where `gen_snapshot` wrote a linker signature: that accounts for the other 18,144 bytes. `sign` replaces both |
+| `flutter_assets/NOTICES.Z` | One byte, offset 9: the gzip header's operating-system byte, `0x0a` on Windows and `0x13` on a Mac. The licence text is equal: the LF checkout |
+| `Flutter.framework/Flutter` | Google's signature against Xcode's ad-hoc one. Before the signature, only the 3 bytes of the two length fields differ (section 1). `sign` replaces it |
+| `objective_c.framework/objective_c` | `ld` against `lld`: the older dyld info and `LC_SOURCE_VERSION` against chained fixups and an exports trie (ADR-0010). Xcode also signed it ad hoc |
+| `demo_assets_demo_assets.bundle/Assets.car` | 16 bytes, the same bytes in another order: `actool` orders the two appearances of a catalog with a dark variant differently from one compile to the next (ADR-0016, build 18's three catalogs) |
+| The four bundles' `Info.plist` | Xcode's four keys, nothing else |
+| Only in Xcode's: `Base.lproj/Main.storyboardc` (3 files) | The compiled storyboard: the pure lane ships none and makes the window in code (row 10) |
+| Only in Xcode's: `App.framework/` and `objective_c.framework/_CodeSignature/CodeResources` | Ad-hoc signatures of an unsigned build. `sign` writes them |
+
+**What the sample found in the build,** each fixed with a test before its result was trusted:
+1. **The app's own name as a leak word.** A project folder or a git remote named like the app's Dart package was taken as a leak word, and the package's name is in every `App` (#67).
+2. **A project inside a larger repository.** It is copied and checked by its own files only (#67).
+3. **An app with no `Package.resolved`.** One whose plugins pull nothing from git gets none from SwiftPM, and has no pins to settle (#67).
+4. **A catalog behind a link.** Found by the first build with the job's result: a local plugin's catalog is reached through the link that Flutter makes, which Windows cannot follow. It is read at its real path in WSL2 (#68).
+
+The status of this record stays Proposed until builds 19 and 20 have run (section 5).
+
 | # | What | Stop | Cost |
 | --- | --- | --- | --- |
 | 1 | The pull requests of section 7, merged | | None |
