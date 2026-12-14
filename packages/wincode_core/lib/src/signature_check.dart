@@ -17,12 +17,21 @@ const _oidSha256 = '2.16.840.1.101.3.4.2.1';
 const _oidRsa = '1.2.840.113549.1.1.1';
 const _oidSha256Rsa = '1.2.840.113549.1.1.11';
 
-/// What [checkSignedIpa] found. The IPA is signed as it should be when [failures] is empty.
+/// What [checkSignedIpa] found. The IPA is signed as it should be when [failures] is empty and [engineFailure] null.
 class SignatureCheck {
   SignatureCheck._();
 
   final failures = <String>[];
   final warnings = <String>[];
+
+  /// The engine, `Frameworks/Flutter.framework/Flutter`, as it is signed (ADR-0017, decision 5): the team of its code
+  /// directory and its CMS signer's certificate, each null when it has none. Null when the check did not reach it.
+  ({String? team, Certificate? signer})? engine;
+
+  /// Why the engine is not signed for the team by the chosen certificate, or that the app holds none; null when it is,
+  /// or when the check stopped before the app's files. The engine is the one binary that arrives signed by someone
+  /// else (Google's team), so it has this result of its own besides [failures].
+  String? engineFailure;
 
   /// The Mach-O files whose every slice was checked, and the bundles whose `CodeResources` were.
   int machOs = 0;
@@ -129,10 +138,14 @@ SignatureCheck checkSignedIpa(
     final folder = executables[file];
     final name = file.substring('Payload/'.length);
     final isMain = file == '$app${main.executable}';
+    final bytes = zip.read(file);
+    if (file == '${app}Frameworks/Flutter.framework/Flutter') {
+      check.engine = _signedBy(bytes);
+    }
     _checkMachO(
       check,
       name,
-      zip.read(file),
+      bytes,
       expect: (
         identifier: folder != null
             ? bundles[folder]!.id
@@ -152,7 +165,76 @@ SignatureCheck checkSignedIpa(
     _checkResources(check, zip, folder, b.executable, files);
     check.bundles++;
   }
+  check.engineFailure = _engineFailure(check.engine, teamId, certificate);
   return check;
+}
+
+/// Why [engine] is not signed for [teamId] by [certificate]; null when it is.
+String? _engineFailure(
+  ({String? team, Certificate? signer})? engine,
+  String teamId,
+  Certificate certificate,
+) {
+  if (engine == null) {
+    return 'the app holds no engine: Frameworks/Flutter.framework/Flutter is missing or not a Mach-O file';
+  }
+  final signer = engine.signer;
+  final chosen = signer != null && _sameBytes(signer.der, certificate.der);
+  if (engine.team == teamId && chosen) {
+    return null;
+  }
+  final by = signer == null
+      ? 'no certificate'
+      : chosen
+      ? 'the chosen certificate'
+      : 'a certificate of team ${signer.organizationalUnit ?? 'none'}';
+  return 'the engine Flutter.framework is signed for team ${engine.team ?? 'none'} by $by, not for team $teamId '
+      'by the chosen certificate';
+}
+
+/// The team and the CMS signer's certificate of the signature of [file]'s first slice, each null when it has none.
+({String? team, Certificate? signer}) _signedBy(Uint8List file) {
+  final blobs = _orNull(() => _signatureOf(_firstSlice(file)).blobs);
+  final cd = blobs?[0];
+  return (
+    team: cd == null ? null : _orNull<String?>(() => _teamOf(cd)),
+    signer: blobs == null ? null : _orNull(() => _signerOf(blobs)),
+  );
+}
+
+T? _orNull<T>(T Function() read) {
+  try {
+    return read();
+  } on _Unsigned {
+    return null;
+  } on FormatException {
+    return null;
+  } on RangeError {
+    return null;
+  }
+}
+
+/// The first slice of the Mach-O [file]: the file itself when it is thin.
+Uint8List _firstSlice(Uint8List file) {
+  final head = ByteData.sublistView(file);
+  if (head.getUint32(0) != 0xCAFEBABE) {
+    return file;
+  }
+  final offset = head.getUint32(16);
+  return Uint8List.sublistView(file, offset, offset + head.getUint32(20));
+}
+
+/// The team that the code directory [cd] names; null when it names none.
+String? _teamOf(Uint8List cd) {
+  final d = ByteData.sublistView(cd);
+  final offset = d.getUint32(8) < 0x20200 ? 0 : d.getUint32(48);
+  if (offset == 0) {
+    return null;
+  }
+  final end = cd.indexOf(0, offset);
+  return utf8.decode(
+    Uint8List.sublistView(cd, offset, end < 0 ? cd.length : end),
+  );
 }
 
 /// The extensions (`.appex`) and nested apps (a watch app) under the app at [app] among [files], by their paths in the
@@ -353,48 +435,7 @@ Certificate signerCertificateOf(ZipArchive zip) {
     throw const FormatException("the app's executable is missing");
   }
   try {
-    var slice = zip.read(executable);
-    final head = ByteData.sublistView(slice);
-    if (head.getUint32(0) == 0xCAFEBABE) {
-      final offset = head.getUint32(16);
-      slice = Uint8List.sublistView(slice, offset, offset + head.getUint32(20));
-    }
-    final cms = _signatureOf(slice).blobs[0x10000];
-    if (cms == null ||
-        cms.length <= 8 ||
-        ByteData.sublistView(cms).getUint32(0) != 0xFADE0B01) {
-      throw const FormatException("the app's executable has no CMS signature");
-    }
-    final info = Der.whole(Uint8List.sublistView(cms, 8)).items();
-    if (info[0].oid != _oidSignedData || info[1].tag != 0xA0) {
-      throw const FormatException('the CMS signature is not signed data');
-    }
-    final signed = info[1].children.single.items();
-    final signers = signed.last.items(set: true);
-    if (signers.length != 1) {
-      throw FormatException('the CMS signature has ${signers.length} signers');
-    }
-    final sid = signers.single.items()[1];
-    if (sid.tag != 0x30) {
-      throw const FormatException(
-        'the CMS signer is not named by issuer and serial number',
-      );
-    }
-    final certificates = signed.where((e) => e.tag == 0xA0).firstOrNull;
-    for (final c in certificates?.children ?? const <Der>[]) {
-      try {
-        final certificate = readCertificate(c.encoded);
-        if (_sameBytes(sid.items()[0].encoded, certificate.issuer) &&
-            sid.items()[1].integer == certificate.serial) {
-          return certificate;
-        }
-      } on FormatException {
-        // Another certificate of the chain, which need not be one winCode reads.
-      }
-    }
-    throw const FormatException(
-      "the CMS signature does not carry its signer's certificate",
-    );
+    return _signerOf(_signatureOf(_firstSlice(zip.read(executable))).blobs);
   } on _Unsigned catch (e) {
     throw FormatException("the app's executable: ${e.what}");
   } on RangeError {
@@ -402,6 +443,43 @@ Certificate signerCertificateOf(ZipArchive zip) {
       "the app's executable's signature is cut short",
     );
   }
+}
+
+/// The certificate of the single CMS signer of the signature [blobs]: the one of its `certificates` whose issuer and
+/// serial number the signer names. Throws [_Unsigned] that says why when there is none.
+Certificate _signerOf(Map<int, Uint8List> blobs) {
+  final cms = blobs[0x10000];
+  if (cms == null ||
+      cms.length <= 8 ||
+      ByteData.sublistView(cms).getUint32(0) != 0xFADE0B01) {
+    throw _Unsigned('no CMS signature');
+  }
+  final info = Der.whole(Uint8List.sublistView(cms, 8)).items();
+  if (info[0].oid != _oidSignedData || info[1].tag != 0xA0) {
+    throw _Unsigned('the CMS signature is not signed data');
+  }
+  final signed = info[1].children.single.items();
+  final signers = signed.last.items(set: true);
+  if (signers.length != 1) {
+    throw _Unsigned('the CMS signature has ${signers.length} signers');
+  }
+  final sid = signers.single.items()[1];
+  if (sid.tag != 0x30) {
+    throw _Unsigned('the CMS signer is not named by issuer and serial number');
+  }
+  final certificates = signed.where((e) => e.tag == 0xA0).firstOrNull;
+  for (final c in certificates?.children ?? const <Der>[]) {
+    try {
+      final certificate = readCertificate(c.encoded);
+      if (_sameBytes(sid.items()[0].encoded, certificate.issuer) &&
+          sid.items()[1].integer == certificate.serial) {
+        return certificate;
+      }
+    } on FormatException {
+      // Another certificate of the chain, which need not be one winCode reads.
+    }
+  }
+  throw _Unsigned("the CMS signature does not carry its signer's certificate");
 }
 
 List<int> _hash(int type, List<int> bytes) =>
@@ -446,8 +524,7 @@ void _checkDirectory(
   if (identifier != expect.identifier) {
     fail('signed as $identifier, not ${expect.identifier}');
   }
-  final teamOffset = d.getUint32(48);
-  final team = teamOffset == 0 ? null : cString(teamOffset);
+  final team = _teamOf(cd);
   if (team != expect.teamId) {
     fail('signed for team ${team ?? 'none'}, not ${expect.teamId}');
   }

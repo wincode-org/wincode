@@ -75,6 +75,14 @@ Map<String, List<int>> _unsigned({String build = '15'}) => {
     'CFBundleExecutable': 'App',
   }),
   'Payload/Runner.app/Frameworks/App.framework/App': executable(signed: false),
+  'Payload/Runner.app/Frameworks/Flutter.framework/Info.plist':
+      writePlistBinary({
+        'CFBundleIdentifier': 'io.flutter.flutter',
+        'CFBundleExecutable': 'Flutter',
+      }),
+  'Payload/Runner.app/Frameworks/Flutter.framework/Flutter': executable(
+    signed: false,
+  ),
 };
 
 /// [files] signed as zsign signs them, with the entitlements that `wincode sign` builds.
