@@ -184,7 +184,7 @@ String? _engineFailure(
     return null;
   }
   final by = signer == null
-      ? 'no certificate'
+      ? 'no certificate that can be read'
       : chosen
       ? 'the chosen certificate'
       : 'a certificate of team ${signer.organizationalUnit ?? 'none'}';

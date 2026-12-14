@@ -384,8 +384,8 @@ void main() {
     test('fails when it is not signed, or the app holds none', () {
       expect(
         check(withEngine()..[engine] = executable(signed: false)).engineFailure,
-        'the engine Flutter.framework is signed for team none by no certificate, not for team $_team by the '
-        'chosen certificate',
+        'the engine Flutter.framework is signed for team none by no certificate that can be read, not for team '
+        '$_team by the chosen certificate',
       );
       final none = check(signed());
       expect(none.failures, isEmpty);
