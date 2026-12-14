@@ -493,13 +493,11 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       run: run,
     );
     final standInLog = File('${f.onHost(f.stubs).path}/actool.log');
-    final asked = [
-      for (final c in catalogCompilesOf(
-        standInLog.existsSync() ? standInLog.readAsStringSync() : '',
-      ))
-        if (!c.catalogs.every((path) => isEmptyCatalog(f.onHost(path))))
-          c.bundle,
-    ];
+    final asked = await bundlesNeedingCatalogs(
+      standInLog.existsSync() ? standInLog.readAsStringSync() : '',
+      run: run,
+      onHost: f.onHost,
+    );
     requireCatalogsDelivered(asked, jobManifest, appCatalog: appCatalog);
 
     // 8. The resource bundles, with their Info.plist from the packages.
