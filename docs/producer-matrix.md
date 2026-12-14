@@ -95,13 +95,17 @@ The Swift build of the measured app logs 23 distinct warnings. All of them are i
 - Every row: App Review has not judged a build made this way.
 - Other devices and iOS versions: builds 17 and 18 each ran on one iPhone, and the iOS version was not recorded for either. The minimum supported version (iOS 15) is not covered. Apple Pay is not configured in the reference.
 - Row 1: what build 17 shows is for this app's two sign-in flows and its payment sheet. A plugin that needs another launch event or another URL callback is not covered.
-- Row 2: that the build-machine path is the whole of the difference to Xcode's `App`.
-- Row 4: the comparison above is for the template's engine (`deb287481e`). The measured app's own engine (`af7e796e16`, Flutter 3.47.5) has not been compared with Google's artifact, which is not on the PC; its copy in the Xcode-built app has an ad-hoc signature of the same form. ADR-0017's proof starts with that comparison.
-- Row 12: only copies have been used. Whether an IPA with winCode's own versions passes the same checks is open.
+- Row 2, byte for byte: on the pure lane's sample (ADR-0017, section 5), Xcode's `App` differs in the one file URI (the code 48 bytes, the constants 112) and in Xcode's ad-hoc signature (18,144 bytes), with the same sections and load commands. That the URI causes the whole 160 bytes is not shown byte for byte.
 - Rows 7 to 9: they are made by `actool` in the cloud job, not by winCode's own writer. Whether an IPA with files from that writer passes the same checks is open.
 - Rows 7 to 9, the three catalogs with dark variants: they differ from Xcode's in 16 bytes (the same bytes in another order, among them the names of the two appearances), and `actool` was not byte-stable for two of the three over two compiles. The payment sheet looked right on one iPhone in light and in dark mode; the images that only other screens show were not looked at, and a new compile of the same inputs may give another order.
-- Rows 7 to 9, other inputs: one Xcode build (26.6, 17F113) and one runner image were used. An accent colour, a package that declares another deployment target, and another app's catalogs are not covered. A new Xcode build needs a new capture of the recipe (ADR-0016).
-- Build folders: nothing enforces the fixed neutral folders yet; the check is a search of the finished files, run by hand.
+- Rows 7 to 9, other inputs: one Xcode build (26.6, 17F113) and one runner image were used. A second app's catalogs are covered (the pure lane's sample: its icon, launch colour and a local plugin's catalog, ADR-0017 section 5); an accent colour and a package that declares another deployment target are not. A new Xcode build needs a new capture of the recipe (ADR-0016).
+
+Closed on 2026-12-14 by ADR-0017's builds from scratch (its section 5), and taken off this list:
+- **Row 4:** Flutter 3.47.5's engine (`af7e796e16`). Google's artifact was compared with the copy in build 18 and with Xcode's build of the pure lane's sample: equal before the signature but for the 3 bytes of its two length fields.
+- **Row 12:** winCode writes the three files from the project, and they equal Xcode's, in the measured app and in the sample.
+- **The neutral build folders:** `wincode build --lane pc` owns them (marker, lock, emptying) and runs the path-leak check on every file before it writes the IPA.
+
+The rows themselves change when step 1's build has passed on a device.
 
 ## How to repeat the check
 
