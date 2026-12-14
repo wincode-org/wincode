@@ -279,6 +279,57 @@ void main() {
     });
   });
 
+  group("the PC's WSL2 distribution", () {
+    test('is the override, else the recorded one, else the default (null)', () {
+      final env = {'LOCALAPPDATA': temp.path};
+      expect(wslDistribution(env), isNull);
+      expect(
+        Wsl(
+          env,
+          (e, a, {workingDirectory}) async => ProcessResult(0, 0, '', ''),
+        ).name,
+        'the default WSL2 distribution',
+      );
+      expect(recordWslDistributionOnce(env, 'Ubuntu-24.04'), isTrue);
+      expect(
+        machineFile(env).path,
+        '${temp.path}${sep}wincode${sep}machine.json',
+      );
+      expect(wslDistribution(env), 'Ubuntu-24.04');
+      final recorded = Wsl(
+        env,
+        (e, a, {workingDirectory}) async => ProcessResult(0, 0, '', ''),
+      );
+      expect((recorded.distro, recorded.recorded), ('Ubuntu-24.04', true));
+      final overridden = {...env, distroVariable: ' Other '};
+      expect(wslDistribution(overridden), 'Other');
+      expect(
+        Wsl(
+          overridden,
+          (e, a, {workingDirectory}) async => ProcessResult(0, 0, '', ''),
+        ).recorded,
+        isFalse,
+      );
+    });
+
+    test('is recorded once: winCode never changes it, and keeps the other facts of the file', () {
+      final env = {'LOCALAPPDATA': temp.path};
+      machineFile(env)
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('{"other": 1}');
+      expect(recordWslDistributionOnce(env, 'First'), isTrue);
+      expect(recordWslDistributionOnce(env, 'Second'), isFalse);
+      expect(
+        recordWslDistributionOnce({...env, distroVariable: 'Third'}, 'Third'),
+        isFalse,
+      );
+      expect(jsonDecode(machineFile(env).readAsStringSync()), {
+        'other': 1,
+        'wsl_distribution': 'First',
+      });
+    });
+  });
+
   group('wincode doctor --sign on Linux', () {
     const keyId = 'ABCDE12345';
     late File config;

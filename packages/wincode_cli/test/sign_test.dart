@@ -1214,7 +1214,16 @@ void main() {
             'PASS  the distribution key of WINCODE_DIST_KEY is where zsign in WSL2 can read it',
           ),
         );
+        // The distribution where zsign checked out is now this PC's, once.
+        expect(
+          out,
+          contains(
+            "INFO  $_distro is now recorded as this PC's WSL2 distribution in",
+          ),
+        );
+        expect(recordedWslDistribution(environment), _distro);
         (_, out) = await doctor();
+        expect(out, isNot(contains('is now recorded as this PC')));
         expect(out, contains('PASS  zsign 1.9.0 has the SHA-256 recorded in'));
         wsl.zsignHash = 'b' * 64;
         (_, out) = await doctor();

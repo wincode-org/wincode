@@ -8,6 +8,7 @@ import 'asset_inputs.dart';
 import 'asset_resources.dart';
 import 'build_hooks.dart';
 import 'build_settings.dart';
+import 'doctor.dart';
 import 'flutter_assets.dart';
 import 'info_plist.dart';
 import 'ios_flavor.dart';
@@ -129,7 +130,8 @@ class PcBuildResult {
 /// Builds the app's unsigned IPA on the PC, from its commit, with no file of an Xcode-built IPA (ADR-0017): the
 /// pure lane. Every file comes from a named producer, recorded in `build-manifest.json` beside `unsigned.ipa`.
 ///
-/// It stops, before anything long runs where it can, on what the design refuses: a Resources entry or a source that
+/// It stops, before anything long runs where it can, on what the design refuses: a Flutter SDK checked out with CRLF
+/// line ends (its licence list and the app's snapshot would differ from Flutter's own build), a Resources entry or a source that
 /// has no rule, no `gen_snapshot` for the app's engine, catalogs whose asset job has no result in the store, a tracked
 /// file that differs from the commit, a build folder winCode does not own, a published artifact whose hash changed, a
 /// recorded patch whose diff differs, a catalog that `swift build` asked for and the job does not deliver, and private
@@ -145,6 +147,18 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
   final notes = <String>[];
 
   // 1. What the design refuses, read from the project before anything is emptied or built.
+  // A CRLF checkout of Flutter changes the licence list and the app's snapshot: not the app that Flutter builds.
+  if (checkFlutterSdkLineEndings(r.flutterRoot) case final lineEnds?) {
+    final version = _flutterVersion(r.flutterRoot);
+    throw PcBuildException(
+      lineEnds.message,
+      next:
+          'check out Flutter $version for winCode with LF line ends, apart from the checkout other builds use '
+          '(git -c core.autocrlf=false clone --branch $version https://github.com/flutter/flutter.git <folder>), and '
+          'set FLUTTER_ROOT to it. Start wincode as a compiled program or with dart.exe: Flutter\'s dart.bat sets '
+          'FLUTTER_ROOT to its own SDK.',
+    );
+  }
   step('reading the project');
   final ios = Directory('${r.project.path}/ios');
   final projectText = File('${ios.path}/Runner.xcodeproj/project.pbxproj')

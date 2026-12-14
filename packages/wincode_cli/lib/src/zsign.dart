@@ -48,13 +48,16 @@ final zsignBuildCommands = zsignBuildCommandsIn('~/.wincode/zsign');
 /// Runs commands inside WSL2 with `wsl.exe [-d <distribution>] --exec`, so that no shell reads the arguments.
 class Wsl {
   Wsl(Map<String, String> environment, this.run, {this.log})
-    : distro = switch (environment[distroVariable]) {
-        final String d when d.trim().isNotEmpty => d.trim(),
-        _ => null,
-      };
+    : distro = wslDistribution(environment),
+      recorded =
+          _override(environment) == null &&
+          recordedWslDistribution(environment) != null;
 
-  /// The distribution that [distroVariable] names, or null for the default one.
+  /// The distribution winCode runs in ([wslDistribution]), or null for the default one.
   final String? distro;
+
+  /// Whether [distro] is the one recorded for this PC, and not [distroVariable]'s.
+  final bool recorded;
 
   final RunProcess run;
 
@@ -127,6 +130,61 @@ List<({String name, int version, bool isDefault})> parseWslList(String text) {
   }
   return found;
 }
+
+// The PC's WSL2 distribution (ADR-0017): recorded once, like zsign's SHA-256 and the engine's artifacts.
+
+String? _override(Map<String, String> environment) =>
+    switch (environment[distroVariable]) {
+      final String d when d.trim().isNotEmpty => d.trim(),
+      _ => null,
+    };
+
+/// The file of the facts that winCode records about this PC, beside the record of zsign: the WSL2 distribution that has
+/// its toolchain. Outside every repository.
+File machineFile(Map<String, String> environment) => File(
+  '${zsignStateFile(environment).parent.path}${Platform.pathSeparator}machine.json',
+);
+
+/// The WSL2 distribution recorded for this PC, or null.
+String? recordedWslDistribution(Map<String, String> environment) {
+  try {
+    if (jsonDecode(machineFile(environment).readAsStringSync())
+        case {'wsl_distribution': final String d} when d.trim().isNotEmpty) {
+      return d.trim();
+    }
+  } on Object {
+    // Nothing recorded, or a file that cannot be read.
+  }
+  return null;
+}
+
+/// Records [name] as this PC's WSL2 distribution when none is recorded yet; returns whether it did. A recorded
+/// distribution is never changed by winCode: [distroVariable] overrides it for one run, and the file can be edited.
+bool recordWslDistributionOnce(Map<String, String> environment, String name) {
+  if (recordedWslDistribution(environment) != null || name.trim().isEmpty) {
+    return false;
+  }
+  final file = machineFile(environment);
+  Map<String, Object?> facts = {};
+  try {
+    if (jsonDecode(file.readAsStringSync()) case final Map<String, Object?> m) {
+      facts = {...m};
+    }
+  } on Object {
+    // A new file.
+  }
+  facts['wsl_distribution'] = name.trim();
+  file.parent.createSync(recursive: true);
+  file.writeAsStringSync(
+    '${const JsonEncoder.withIndent('  ').convert(facts)}\n',
+  );
+  return true;
+}
+
+/// The WSL2 distribution that winCode runs in: [distroVariable] when it is set (an override, for that run), else the
+/// one recorded for this PC, else null for WSL2's default distribution.
+String? wslDistribution(Map<String, String> environment) =>
+    _override(environment) ?? recordedWslDistribution(environment);
 
 // The record of zsign's SHA-256 (ADR-0013, section 4, as built).
 
@@ -398,7 +456,7 @@ Future<List<Finding>> _zsignFindings(
               ? 'WSL2 has no default distribution'
               : 'WSL2 has no distribution named ${wsl.distro}',
           why:
-              'wincode sign runs zsign in the distribution that $distroVariable names, else in the default one.',
+              'wincode sign runs zsign in the distribution that $distroVariable names, else in the one recorded for this PC, else in the default one.',
           next:
               'set $distroVariable to one of ${distros.map((d) => d.name).join(', ')}, the one where zsign is built.',
         ),
@@ -423,7 +481,11 @@ Future<List<Finding>> _zsignFindings(
   final findings = [
     Finding.pass(
       'wsl',
-      '${chosen.name} is a WSL 2 distribution${wsl.distro == null ? ' (the default one; $distroVariable is not set)' : ''}',
+      '${chosen.name} is a WSL 2 distribution${wsl.distro == null
+          ? ' (the default one; $distroVariable is not set and none is recorded)'
+          : wsl.recorded
+          ? ' (recorded for this PC)'
+          : ''}',
     ),
   ];
   final home = await wsl.home();
@@ -444,7 +506,7 @@ Future<List<Finding>> _zsignFindings(
   }
   final path = zsignPath(home);
   final version = await wsl.output([path, '-v']);
-  return findings..addAll(
+  findings.addAll(
     zsignFindings(
       environment,
       redactor,
@@ -461,6 +523,18 @@ Future<List<Finding>> _zsignFindings(
       ),
     ),
   );
+  // zsign is there and checked: this distribution has winCode's toolchain. The first time, it is recorded for this PC.
+  if (!findings.any((f) => f.status == 'FAIL') &&
+      recordWslDistributionOnce(environment, chosen.name)) {
+    findings.add(
+      Finding.info(
+        'wsl-recorded',
+        '${chosen.name} is now recorded as this PC\'s WSL2 distribution in ${machineFile(environment).path}; '
+            '$distroVariable overrides it',
+      ),
+    );
+  }
+  return findings;
 }
 
 /// The `zsign` findings of `wincode doctor --sign` for the binary at [path], wherever it runs: built and printing the
