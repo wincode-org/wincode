@@ -195,6 +195,7 @@ jobs:
           dart run bin/wincode.dart sign --offline --config "$cfg" "$w/fixture/unsigned.ipa" | tee "$w/sign.txt"
           grep -F "on this machine, with the SHA-256 that doctor recorded" "$w/sign.txt"
           grep -F "every signature checks out" "$w/sign.txt"
+          grep -F "the engine Flutter.framework is signed for team <team ID> by the certificate checked above" "$w/sign.txt"
           # Only signed.ipa is left in the output folder: the temporary folder is gone.
           test "$(ls -A "$w/fixture/build")" = signed.ipa
           # --verify-only reads no private key, and --offline keeps it from asking App Store Connect.

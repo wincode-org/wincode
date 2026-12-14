@@ -14,7 +14,8 @@ PASS  the IPA is signed with the profile in wincode.yaml (same UUID)
 PASS  the IPA's signing certificate in the profile is an Apple Distribution certificate of team <team ID>, valid until 2027-09-09
 PASS  the app's executable gets 4 entitlements, each allowed by the profile: application-identifier, com.apple.developer.team-identifier, get-task-allow, keychain-access-groups
 PASS  App Store Connect lists the certificate as DISTRIBUTION, valid until 2027-09-09
-PASS  every signature checks out: 2 Mach-O files and 2 bundles, signed for team <team ID> with the certificate checked above and the profile in wincode.yaml
+PASS  every signature checks out: 3 Mach-O files and 3 bundles, signed for team <team ID> with the certificate checked above and the profile in wincode.yaml
+PASS  the engine Flutter.framework is signed for team <team ID> by the certificate checked above, not Google's
 
 Upload plan:
   app:      <bundle ID>
@@ -53,7 +54,8 @@ PASS  the IPA is signed with the profile in wincode.yaml (same UUID)
 PASS  the IPA's signing certificate in the profile is an Apple Distribution certificate of team <team ID>, valid until 2027-09-09
 PASS  the app's executable gets 4 entitlements, each allowed by the profile: application-identifier, com.apple.developer.team-identifier, get-task-allow, keychain-access-groups
 PASS  App Store Connect lists the certificate as DISTRIBUTION, valid until 2027-09-09
-PASS  every signature checks out: 2 Mach-O files and 2 bundles, signed for team <team ID> with the certificate checked above and the profile in wincode.yaml
+PASS  every signature checks out: 3 Mach-O files and 3 bundles, signed for team <team ID> with the certificate checked above and the profile in wincode.yaml
+PASS  the engine Flutter.framework is signed for team <team ID> by the certificate checked above, not Google's
 
 Upload plan:
   app:      <bundle ID>
@@ -86,7 +88,8 @@ PASS  the IPA is signed with the profile in wincode.yaml (same UUID)
 PASS  the IPA's signing certificate in the profile is an Apple Distribution certificate of team <team ID>, valid until 2027-09-09
 PASS  the app's executable gets 4 entitlements, each allowed by the profile: application-identifier, com.apple.developer.team-identifier, get-task-allow, keychain-access-groups
 INFO  App Store Connect was not asked about the certificate (--dry-run)
-PASS  every signature checks out: 2 Mach-O files and 2 bundles, signed for team <team ID> with the certificate checked above and the profile in wincode.yaml
+PASS  every signature checks out: 3 Mach-O files and 3 bundles, signed for team <team ID> with the certificate checked above and the profile in wincode.yaml
+PASS  the engine Flutter.framework is signed for team <team ID> by the certificate checked above, not Google's
 
 Upload plan (nothing is sent):
   app:      <bundle ID>

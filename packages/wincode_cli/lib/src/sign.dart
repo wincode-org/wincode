@@ -1123,6 +1123,25 @@ class Signer {
             'every signature checks out: ${result.machOs} Mach-O files and ${result.bundles} bundles, signed for team '
             '$_teamId with the certificate checked above and the profile in wincode.yaml',
           ),
+        // The engine on a line of its own: the one binary that arrives signed by someone else (ADR-0017, decision 5).
+        if (result.engineFailure case final what?)
+          Finding.fail(
+            'engine-signature',
+            WincodeException(
+              ExitCode.failed,
+              'engine-signature-invalid',
+              what,
+              why:
+                  "the engine is published signed by Google's team, and Apple refuses an app whose binaries are not "
+                  "all signed for the app's team.",
+              next: 'sign the IPA again with wincode sign, which signs the engine as every other binary.',
+            ),
+          )
+        else if (result.engine != null)
+          Finding.pass(
+            'engine-signature',
+            "the engine Flutter.framework is signed for team $_teamId by the certificate checked above, not Google's",
+          ),
       ];
     } on FormatException catch (e) {
       return [

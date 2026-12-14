@@ -292,6 +292,121 @@ void main() {
     );
   });
 
+  group('the engine, signed as the rest (ADR-0017, decision 5)', () {
+    const engine = 'Payload/Runner.app/Frameworks/Flutter.framework/Flutter';
+
+    /// The app with the engine, signed for [team] by [by] with [withCertificate].
+    Map<String, List<int>> withEngine({
+      String team = _team,
+      TestRsaKey? by,
+      Uint8List? withCertificate,
+    }) => signTestIpa(
+      {
+        ..._unsigned(),
+        'Payload/Runner.app/Frameworks/Flutter.framework/Info.plist':
+            writePlistBinary({
+              'CFBundleIdentifier': 'io.flutter.flutter',
+              'CFBundleExecutable': 'Flutter',
+            }),
+        engine: executable(signed: false),
+      },
+      teamId: team,
+      entitlements: _entitlements,
+      key: by ?? key,
+      certificate: withCertificate ?? certificate,
+      profile: profile,
+    );
+
+    test("passes when sign gave it the user's team and certificate", () {
+      final result = check(withEngine());
+      expect(result.failures, isEmpty);
+      expect(result.engineFailure, isNull);
+      expect(result.engine!.team, _team);
+      expect(result.engine!.signer!.der, certificate);
+      expect(result.machOs, 4);
+    });
+
+    test("fails when it keeps the signature of another team, as Google's engine is published", () {
+      final other = TestRsaKey();
+      final published = withEngine(
+        team: 'OTHER00000',
+        by: other,
+        withCertificate: testCertificate(
+          other,
+          commonName: 'Apple Development: Other (OTHER00000)',
+          organizationalUnit: 'OTHER00000',
+          notAfter: _expires,
+        ),
+      )[engine]!;
+      final result = check(withEngine()..[engine] = published);
+      expect(
+        result.engineFailure,
+        'the engine Flutter.framework is signed for team OTHER00000 by a certificate of team OTHER00000, not for '
+        'team $_team by the chosen certificate',
+      );
+      expect(result.engine!.team, 'OTHER00000');
+      expect(
+        result.failures,
+        contains(
+          'Runner.app/Frameworks/Flutter.framework/Flutter: signed for team OTHER00000, not $_team',
+        ),
+      );
+    });
+
+    test("fails when it is signed for the user's team by another certificate", () {
+      final other = TestRsaKey();
+      final files = withEngine()
+        ..[engine] = withEngine(
+          by: other,
+          withCertificate: testCertificate(
+            other,
+            notAfter: _expires,
+            serial: BigInt.from(9),
+          ),
+        )[engine]!;
+      expect(
+        check(files).engineFailure,
+        'the engine Flutter.framework is signed for team $_team by a certificate of team $_team, not for team '
+        '$_team by the chosen certificate',
+      );
+    });
+
+    test('fails when its code directory names another team, even with the chosen certificate', () {
+      final files = withEngine()
+        ..[engine] = withEngine(team: 'OTHER00000')[engine]!;
+      expect(
+        check(files).engineFailure,
+        'the engine Flutter.framework is signed for team OTHER00000 by the chosen certificate, not for team $_team '
+        'by the chosen certificate',
+      );
+    });
+
+    test('fails when it is not signed, or the app holds none', () {
+      expect(
+        check(withEngine()..[engine] = executable(signed: false)).engineFailure,
+        'the engine Flutter.framework is signed for team none by no certificate that can be read, not for team '
+        '$_team by the chosen certificate',
+      );
+      final none = check(signed());
+      expect(none.failures, isEmpty);
+      expect(none.engine, isNull);
+      expect(
+        none.engineFailure,
+        'the app holds no engine: Frameworks/Flutter.framework/Flutter is missing or not a Mach-O file',
+      );
+    });
+
+    test('is not judged when the check stopped before the files', () {
+      final result = check({
+        ...withEngine(),
+        'Payload/Other.app/Info.plist': writePlistBinary({}),
+      });
+      expect(result.failures, ['the IPA holds 2 apps in Payload/']);
+      expect(result.engine, isNull);
+      expect(result.engineFailure, isNull);
+    });
+  });
+
   group('keys and certificates', () {
     test('a certificate is read: names, serial, expiry and RSA key', () {
       final c = readCertificate(

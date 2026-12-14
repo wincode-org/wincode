@@ -76,6 +76,14 @@ Map<String, List<int>> _unsigned({
     'CFBundleExecutable': 'App',
   }),
   'Payload/Runner.app/Frameworks/App.framework/App': executable(signed: false),
+  'Payload/Runner.app/Frameworks/Flutter.framework/Info.plist':
+      writePlistBinary({
+        'CFBundleIdentifier': 'io.flutter.flutter',
+        'CFBundleExecutable': 'Flutter',
+      }),
+  'Payload/Runner.app/Frameworks/Flutter.framework/Flutter': executable(
+    signed: false,
+  ),
   if (extension)
     'Payload/Runner.app/PlugIns/Share.appex/Share': executable(signed: false),
 };
@@ -556,7 +564,7 @@ void main() {
       expect(
         out,
         contains(
-          'PASS  every signature checks out: 2 Mach-O files and 2 bundles',
+          'PASS  every signature checks out: 3 Mach-O files and 3 bundles',
         ),
       );
       expect(
@@ -1085,6 +1093,47 @@ void main() {
       expect(errorId(out), 'signature-invalid');
     });
 
+    test('--verify-only fails when the engine keeps the signature it was published with (ADR-0017, decision 5)', () async {
+      const engine = 'Payload/Runner.app/Frameworks/Flutter.framework/Flutter';
+      final (signedCode, signedOut, _) = await wincode(['sign', '--offline']);
+      expect(signedCode, 0);
+      expect(
+        signedOut,
+        contains(
+          "PASS  the engine Flutter.framework is signed for team $_team by the certificate checked above, not Google's",
+        ),
+      );
+      final publisher = TestRsaKey();
+      final published = signTestIpa(
+        _unsigned(),
+        teamId: 'OTHER00000',
+        entitlements: {},
+        key: publisher,
+        certificate: testCertificate(
+          publisher,
+          commonName: 'Apple Development: Other (OTHER00000)',
+          organizationalUnit: 'OTHER00000',
+          notAfter: _expires,
+        ),
+        profile: const [],
+      )[engine]!;
+      signed().writeAsBytesSync(zipOf(_unzip(signed())..[engine] = published));
+      final (code, out, _) = await wincode([
+        'sign',
+        '--verify-only',
+        '--offline',
+      ]);
+      expect(code, 1);
+      expect(
+        out,
+        contains(
+          'FAIL  the engine Flutter.framework is signed for team OTHER00000 by a certificate of team OTHER00000, '
+          'not for team $_team by the chosen certificate',
+        ),
+      );
+      expect(out, isNot(contains('PASS  the engine')));
+    });
+
     test('--verify-only refuses an IPA signed with a certificate that the profile does not list', () async {
       expect((await wincode(['sign', '--offline'])).$1, 0);
       profile.writeAsBytesSync(
@@ -1372,7 +1421,7 @@ void main() {
       expect(
         out,
         contains(
-          'PASS  every signature checks out: 2 Mach-O files and 2 bundles',
+          'PASS  every signature checks out: 3 Mach-O files and 3 bundles',
         ),
       );
       // Started once, as the binary itself: an argument list for the operating system, not text for a shell.

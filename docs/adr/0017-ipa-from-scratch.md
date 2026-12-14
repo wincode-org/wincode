@@ -126,6 +126,10 @@ So `flutter build ipa --no-codesign` signs the engine again, ad hoc, and changes
   - the result names the engine on a line of its own: the framework, its team and its signer, redacted as `--redact` redacts the rest;
   - a test with an IPA whose engine binary keeps a signature of another team, which must fail, and one whose engine was signed by the test certificate, which must pass;
   - the same line is part of `doctor --store` on a signed IPA, and a condition of the stops S3 and S5 (section 5).
+- **As built.** `checkSignedIpa` reads the engine's team, from its code directory, and the certificate of its CMS signer (`SignatureCheck.engine`), and judges them on their own (`engineFailure`): the user's team and the chosen certificate, or a failure that says what the engine carries. An app with no engine fails too. `sign`, `sign --verify-only` and the strict checks of `upload` print the result as the check `engine-signature` (failure `engine-signature-invalid`), besides the per-file failures that the same signature already gave.
+  - The line names the framework and the team, which `--redact` hides. It names the signer by the certificate's team, not by its common name: that holds a person's or a company's name, which `--redact` does not know.
+  - The tests: the engine signed by the test certificate passes. It fails when it keeps another team's signature, as Google's engine is published; when it is signed for the user's team by another certificate; when its code directory names another team under the chosen certificate; when it is unsigned; and when the app holds none. Six mutations of the rule (judged never, the team only, the certificate only, never read, a missing engine passing, the CLI dropping the line) each make a test fail.
+  - `doctor --store` does not carry the line: the signatures of a signed IPA stay in `sign --verify-only` (section 2).
 
 ### The resource bundles' inputs, as built (pull request 6b)
 
@@ -235,7 +239,7 @@ The rules follow the zero-rejection table of `docs/PLAN.md`, row by row:
 | Privacy manifests, required-reason APIs | Every `PrivacyInfo.xcprivacy` in the bundle is a property list with Apple's four keys. The app's own equals the project's file. FAIL: a binary imports a symbol of one of Apple's required reason categories and no manifest in the app declares that category (App Store Connect refuses that since 2024-05-01) | Nothing |
 | Purpose strings | For each class in a fixed table (camera, microphone, photo library, location, contacts, calendars, Bluetooth, motion, speech, Face ID, tracking, NFC), a binary that refers to the class needs its key in `Info.plist`, with text. Every purpose string of the project's plist is in the built one, unchanged | Nothing; `readMachO` gives the imports |
 | Device-only arm64 | Every Mach-O has one arm64 slice for platform iOS: no simulator platform, no other architecture, no static library, no `.xcframework` | `readMachO` reads it; no rule |
-| Signatures and entitlements | `sign --verify-only` on the signed IPA, with the engine's own line: its team and signer are the user's, not Google's (section 1) | Exists, except the engine's own line |
+| Signatures and entitlements | `sign --verify-only` on the signed IPA, with the engine's own line: its team and signer are the user's, not Google's (section 1) | Exists, with the engine's own line (`engine-signature`) |
 | Launch screen, iPad orientations | `UILaunchScreen` is present, and no key names a storyboard; its colour and image names are in the app's catalog (from the job's dump); with iPad in `UIDeviceFamily`, all four orientations or `UIRequiresFullScreen` | Nothing |
 | Build number | `preflight` | Exists |
 | `ITSAppUsesNonExemptEncryption` | WARN when the key is absent | In pull request 36, as a `preflight` warning |

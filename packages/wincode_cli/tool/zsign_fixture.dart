@@ -1,7 +1,8 @@
 /// Writes the inputs of the zsign integration job (.github/workflows/dart.yml): a minimal unsigned app of made-up IDs,
 /// the property list of its App Store profile listing the certificate in the DER file given, the entitlements that
 /// `wincode sign` would sign it with, and a wincode.yaml. Nothing here is Apple's: the app is a few hand-made Mach-O
-/// files, and the job makes the certificate and signs the profile with a throwaway CA.
+/// files, and the job makes the certificate and signs the profile with a throwaway CA. Its framework is named as
+/// Flutter's engine is, `Flutter.framework`, which `sign` checks on a line of its own (ADR-0017, decision 5).
 ///
 /// Usage: `dart run tool/zsign_fixture.dart <folder> <certificate.der>`
 library;
@@ -48,7 +49,7 @@ void main(List<String> args) {
   File(inside('entitlements.plist')).writeAsStringSync(writePlist(want));
 
   const app = 'Payload/Example.app/';
-  const framework = '${app}Frameworks/Lib.framework/';
+  const framework = '${app}Frameworks/Flutter.framework/';
   File(inside('unsigned.ipa')).writeAsBytesSync(
     zipOf({
       'Payload/': [],
@@ -67,12 +68,12 @@ void main(List<String> args) {
       '${app}assets/hello.txt': utf8.encode('hello'),
       '${framework}Info.plist': utf8.encode(
         writePlist({
-          'CFBundleExecutable': 'Lib',
-          'CFBundleIdentifier': 'com.example.zsign.lib',
+          'CFBundleExecutable': 'Flutter',
+          'CFBundleIdentifier': 'io.flutter.flutter',
           'CFBundlePackageType': 'FMWK',
         }),
       ),
-      '${framework}Lib': _machO(filetype: 6),
+      '${framework}Flutter': _machO(filetype: 6),
     }),
   );
   File(inside('wincode.yaml')).writeAsStringSync(
