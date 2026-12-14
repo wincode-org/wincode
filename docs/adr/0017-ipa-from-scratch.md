@@ -411,6 +411,20 @@ No macOS minute, no build number, nothing sent to Apple.
 - A generated full-colour 1,024 pixel icon and a launch colour, a privacy manifest of its own, and a custom URL scheme that the app shows when it is opened through it. That exercises a URL callback through the code-made scene delegate without any account, which the matrix lists as not exercised.
 - Its identity in the public sources is a placeholder. The test record's bundle ID is set only in the private test repository's copy.
 
+**As built (pull request 7).** `samples/plugins_demo`: Flutter's `flutter create` app on 3.47.5 (Swift Package Manager only), with a placeholder identity in its `wincode.yaml` (`com.example.pluginsdemo`, team `0000000000`, display name "Plugins Demo") and no client, brand or account.
+
+- **Plugins:** `path_provider` (its hook is `objective_c` 9.6.4), `shared_preferences`, `url_launcher` and `package_info_plus`, locked in `pubspec.lock`.
+- **The local plugin:** `packages/demo_assets`, whose Swift package processes a catalog with one image, in light and dark.
+- **The app's catalog:** a generated 1,024 pixel RGB icon and a launch colour, named by `UILaunchScreen`. The launch storyboard is gone. `Main.storyboard` stays for Xcode's build; the pure lane drops it and makes the window in code.
+- **The rest:** its own privacy manifest, and the scheme `pluginsdemo://` (`FlutterDeepLinkingEnabled`), whose address the app shows. The three images are made by `tool/make_assets.dart`.
+- **Xcode's build:** the job `plugins_demo` of `oracle-reference-builds.yml` builds the sample as the reference workflow does: Flutter 3.47.5, Xcode 26.6, `flutter build ipa --no-codesign`, then `unsigned.ipa`, its listing, its plists and Xcode's `actool` lines. It uploads only from a private repository. A `job` input runs it alone. That is stop S2.
+- **On the PC:** `wincode build --lane pc`, with winCode's LF checkout of Flutter 3.47.5, stops where it must: the store has no result of the asset job for the catalogs' `inputs_sha256` (`9b03a029…`), stop S1. The paths in `wincode-assets.json` are from this repository's root and enter the hash, so the private test repository keeps the sample at `samples/plugins_demo`.
+- **Checked past that stop:** a scratch copy without the two catalogs, outside the repository, built all the way: 49 files, each with a producer. `doctor --store` passed every rule except the four icon rules, which need the catalog.
+- **What making the sample changed:**
+  - A project folder or a git remote named like the app's Dart package is the app's own name, not a leak word. A `flutter create` app's folder has that name, and it is in every `App`.
+  - A project that is a folder of a larger repository is copied and checked by its own files only.
+  - An app whose plugins pull no package from git gets no `Package.resolved` from SwiftPM, and has no pins to settle.
+
 | # | What | Stop | Cost |
 | --- | --- | --- | --- |
 | 1 | The pull requests of section 7, merged | | None |
