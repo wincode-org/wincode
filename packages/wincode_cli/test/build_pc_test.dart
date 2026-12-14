@@ -61,6 +61,7 @@ void main() {
       String? buildNumber,
       bool windows = true,
       int wslExit = 0,
+      String wslAnswer = '',
     }) {
       File('${dir.path}${sep}pubspec.yaml')
           .writeAsStringSync('name: demo\nversion: 1.2.3+7\n');
@@ -73,7 +74,7 @@ void main() {
         isWindows: windows,
         host: (e, a, {workingDirectory}) async => ProcessResult(0, 1, '', ''),
         wsl: (e, a, {workingDirectory}) async =>
-            ProcessResult(0, wslExit, '', 'not there'),
+            ProcessResult(0, wslExit, wslAnswer, 'not there'),
       );
     }
 
@@ -130,21 +131,21 @@ void main() {
       );
     });
 
-    test(
-      'says when the Flutter SDK has Windows line ends, and goes on',
-      () async {
-        final root = flutter('3.47.5');
-        File('${root.path}${sep}LICENSE')
-            .writeAsStringSync('Copyright\r\nAll rights reserved.\r\n');
-        final found = await findings(
-          '${flat}flutter_version: 3.47.5\n',
-          environment: {'FLUTTER_ROOT': root.path},
-          wslExit: 1,
-        );
-        expect(found.map((f) => f.status), ['INFO', 'WARN', 'FAIL']);
-        expect(found[1].problem!.next, contains('core.autocrlf=false'));
-      },
-    );
+    test('when the Flutter SDK has Windows line ends: a store build is not made from it', () async {
+      final root = flutter('3.47.5');
+      File('${root.path}${sep}LICENSE')
+          .writeAsStringSync('Copyright\r\nAll rights reserved.\r\n');
+      final found = await findings(
+        '${flat}flutter_version: 3.47.5\n',
+        environment: {'FLUTTER_ROOT': root.path},
+        wslAnswer: '/srv/u\nUbuntu-test\nu\n',
+      );
+      expectStop(found, 'line endings', ExitCode.failed);
+      expect(
+        found.last.problem!.next,
+        allOf(contains('core.autocrlf=false'), contains('FLUTTER_ROOT')),
+      );
+    });
 
     test('when WSL2 does not answer', () async {
       final root = flutter('3.47.5');

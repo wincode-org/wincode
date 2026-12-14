@@ -173,11 +173,16 @@ class _Wsl {
   }
 }
 
-PcBuildRequest _request(Directory project, _Wsl wsl, {Directory? store}) {
+PcBuildRequest _request(
+  Directory project,
+  _Wsl wsl, {
+  Directory? store,
+  Directory? flutter,
+}) {
   final base = _temp('pc_folders_');
   return PcBuildRequest(
     project: project,
-    flutterRoot: _flutter(),
+    flutterRoot: flutter ?? _flutter(),
     folders: PcBuildFolders(
       windows: Directory('${base.path}/win'),
       linux: '${base.path}/linux',
@@ -221,6 +226,22 @@ void main() {
   });
 
   group('buildPcLane stops, before anything is built or emptied,', () {
+    test('on a Flutter SDK checked out with Windows line ends', () async {
+      final wsl = _Wsl();
+      final flutter = _flutter();
+      File('${flutter.path}/LICENSE')
+          .writeAsStringSync('Copyright\r\nAll rights reserved.\r\n');
+      await expectLater(
+        buildPcLane(_request(await _project(), wsl, flutter: flutter)),
+        throwsA(
+          isA<PcBuildException>()
+              .having((e) => e.message, 'message', contains('line endings'))
+              .having((e) => e.next, 'next', contains('core.autocrlf=false')),
+        ),
+      );
+      expect(wsl.calls, isEmpty);
+    });
+
     test('on a Resources entry with no rule', () async {
       final wsl = _Wsl();
       await expectLater(

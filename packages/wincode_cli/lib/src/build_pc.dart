@@ -7,7 +7,12 @@ import 'config.dart';
 import 'failure.dart';
 import 'preflight.dart' show Finding;
 import 'store.dart';
-import 'zsign.dart' show distroVariable;
+import 'zsign.dart'
+    show
+        distroVariable,
+        machineFile,
+        recordWslDistributionOnce,
+        wslDistribution;
 
 /// The SHA-256 of the asset job's recipe, `tools/asset-recipe/recipe.json` as [assetRecipeSha256] reads it. The catalogs'
 /// hash names it, so a result of the job made with another recipe is never used. `test/build_pc_test.dart` checks it
@@ -24,7 +29,8 @@ const pcLaneLicence =
 /// `wincode build --lane pc` (ADR-0017): the unsigned IPA made on this PC from the app's commit, with no Mac, then
 /// `doctor --store` on it. The findings say what was made or why it stopped; progress lines go to [progress].
 ///
-/// It runs on Windows with WSL2 (the distribution of [distroVariable], or the default one). The app's Flutter SDK is
+/// It runs on Windows with WSL2: the distribution of [distroVariable] (an override), else the one recorded for this PC,
+/// else the default one; after a build that succeeds, its distribution is recorded when none is. The app's Flutter SDK is
 /// `FLUTTER_ROOT`, else the `flutter` on `PATH`, and must be `flutter_version`.
 Future<List<Finding>> pcBuildFindings(
   WincodeConfig config, {
@@ -87,23 +93,6 @@ Future<List<Finding>> pcBuildFindings(
     ];
   }
 
-  // A CRLF checkout of the SDK changes the licence list of flutter_assets (NOTICES.Z): said, not refused.
-  if (checkFlutterSdkLineEndings(flutterRoot) case final f?) {
-    findings.add(
-      Finding.warn(
-        'flutter-line-endings',
-        WincodeException(
-          ExitCode.failed,
-          f.id,
-          f.message,
-          next:
-              'check out the Flutter SDK with LF line ends (core.autocrlf=false) for a licence list equal to a Mac '
-              "build's; the build goes on.",
-        ),
-      ),
-    );
-  }
-
   final pubspec = File('${project.path}/pubspec.yaml');
   final version = RegExp(
     r'^version:\s*([0-9][^\s+]*)(?:\+(\d+))?',
@@ -134,10 +123,7 @@ Future<List<Finding>> pcBuildFindings(
     ];
   }
 
-  final distro = environment[distroVariable];
-  final run =
-      wsl ??
-      wslRunner(distro == null || distro.trim().isEmpty ? null : distro.trim());
+  final run = wsl ?? wslRunner(wslDistribution(environment));
   final about = await run('sh', [
     '-c',
     r'printf "%s\n%s\n%s\n" "$HOME" "$WSL_DISTRO_NAME" "$(id -un)"',
@@ -257,6 +243,12 @@ Future<List<Finding>> pcBuildFindings(
           '${result.ipa.lengthSync()} bytes, each with its producer in build-manifest.json',
     ),
     for (final note in result.notes) Finding.info('pc-build-note', note),
+    if (recordWslDistributionOnce(environment, distribution))
+      Finding.info(
+        'wsl-recorded',
+        '$distribution is now recorded as this PC\'s WSL2 distribution in ${machineFile(environment).path}; '
+            '$distroVariable overrides it',
+      ),
     ...storeFindings(config, environment: environment, ipa: result.ipa),
   ];
 }
