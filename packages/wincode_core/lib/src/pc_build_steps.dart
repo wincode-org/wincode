@@ -340,6 +340,34 @@ bool isEmptyCatalog(Directory catalog) => catalog
               e.parent.path == catalog.path,
     );
 
+/// The bundles whose catalogs the job must deliver, from the stand-in's [log] ([catalogCompilesOf]): those with a catalog
+/// that is not empty ([isEmptyCatalog]). Each catalog is read at its real path inside WSL2 (`realpath`, run by [run]): a
+/// local plugin's catalog is reached through the link that Flutter makes in the runner package, which points to an
+/// absolute path in WSL2 that Windows cannot follow. [onHost] gives a WSL2 path as this process reads it.
+Future<List<String>> bundlesNeedingCatalogs(
+  String log, {
+  required RunProcess run,
+  required Directory Function(String path) onHost,
+}) async {
+  final bundles = <String>[];
+  for (final c in catalogCompilesOf(log)) {
+    var empty = true;
+    for (final path in c.catalogs) {
+      final r = await run('realpath', ['-e', path]);
+      final real = '${r.stdout}'.trim();
+      if (r.exitCode != 0 || !real.startsWith('/')) {
+        throw PcBuildException(
+          'the catalog $path, which swift build asked for, cannot be found in WSL2: ${r.stderr}'
+              .trim(),
+        );
+      }
+      empty = empty && isEmptyCatalog(onHost(real));
+    }
+    if (!empty) bundles.add(c.bundle);
+  }
+  return bundles;
+}
+
 /// Stops the build unless the cloud job's [manifest] delivers `Assets.car` for each bundle in [bundles] that `swift
 /// build` asked a catalog of, and for the app's own catalog when [appCatalog]: the stand-in made none of them
 /// (ADR-0017, section 1).

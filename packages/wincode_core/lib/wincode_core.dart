@@ -152,6 +152,7 @@ export 'src/pc_build_steps.dart'
         RecordedPatch,
         actoolStandIn,
         applyRecordedPatches,
+        bundlesNeedingCatalogs,
         catalogCompilesOf,
         copyCommit,
         flutterArtifacts,

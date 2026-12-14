@@ -424,6 +424,7 @@ No macOS minute, no build number, nothing sent to Apple.
   - A project folder or a git remote named like the app's Dart package is the app's own name, not a leak word. A `flutter create` app's folder has that name, and it is in every `App`.
   - A project that is a folder of a larger repository is copied and checked by its own files only.
   - An app whose plugins pull no package from git gets no `Package.resolved` from SwiftPM, and has no pins to settle.
+  - Found by the first build with the job's result (stop S1): a local plugin's catalog is reached through the link that Flutter makes in the runner package, which points to an absolute path inside WSL2 that Windows cannot follow. Each catalog that `swift build` asks for is read at its real path, resolved inside WSL2 (`bundlesNeedingCatalogs`).
 
 | # | What | Stop | Cost |
 | --- | --- | --- | --- |

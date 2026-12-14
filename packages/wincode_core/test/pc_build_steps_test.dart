@@ -385,6 +385,51 @@ void main() {
       expect(isEmptyCatalog(full.parent), isFalse);
     });
 
+    test('a catalog is read at its real path in WSL2, and an empty one needs no file from the job', () async {
+      final dir = _temp('pc_real_');
+      final empty = Directory('${dir.path}/real/Empty.xcassets')
+        ..createSync(recursive: true);
+      File('${empty.path}/Contents.json').writeAsStringSync('{}');
+      final full = Directory('${dir.path}/real/Full.xcassets/Image.imageset')
+        ..createSync(recursive: true);
+      File('${full.path}/image.png').writeAsBytesSync([1]);
+      // The log names the catalogs through a link (/link/...), which only realpath resolves.
+      const log =
+          '/link/Empty.xcassets --compile /o/P_E-b.build/assetcatalog_output/thinned\n'
+          '/link/Full.xcassets --compile /o/P_F-b.build/assetcatalog_output/thinned\n';
+      final asked = <String>[];
+      final bundles = await bundlesNeedingCatalogs(
+        log,
+        run: (e, a, {workingDirectory}) async {
+          asked.add(a.last);
+          return ProcessResult(
+            0,
+            0,
+            '${a.last.replaceFirst('/link', '/real')}\n',
+            '',
+          );
+        },
+        onHost: (path) => Directory('${dir.path}$path'),
+      );
+      expect(bundles, ['P_F.bundle']);
+      expect(asked, ['/link/Empty.xcassets', '/link/Full.xcassets']);
+      await expectLater(
+        bundlesNeedingCatalogs(
+          log,
+          run: (e, a, {workingDirectory}) async =>
+              ProcessResult(0, 1, '', 'No such file or directory'),
+          onHost: (path) => Directory(path),
+        ),
+        throwsA(
+          isA<PcBuildException>().having(
+            (e) => e.message,
+            'message',
+            contains('/link/Empty.xcassets'),
+          ),
+        ),
+      );
+    });
+
     test('every catalog asked for must be delivered by the job', () {
       final manifest = AssetManifest(
         inputsSha256: 'a' * 64,
