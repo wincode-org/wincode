@@ -21,15 +21,8 @@ PlistMap buildEntitlements({
     'AppIdentifierPrefix': '$teamId.',
     'CFBundleIdentifier': bundleId,
   };
-  Object? expand(Object? v) => switch (v) {
-    final String s => settings.expand(s, strict: true, extra: extra),
-    final List<Object?> l => [for (final x in l) expand(x)],
-    final Map<Object?, Object?> m => {
-      for (final e in m.entries) e.key! as String: expand(e.value),
-    },
-    _ => v,
-  };
-  final result = expand(own) as PlistMap;
+  final result =
+      settings.expandValue(own, strict: true, extra: extra) as PlistMap;
   final groups = <String>{
     ...((result['keychain-access-groups'] as List<Object?>?) ?? const [])
         .cast<String>(),

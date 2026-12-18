@@ -150,6 +150,9 @@ StoreProject? _project(WincodeConfig config, List<Finding> findings) {
     ).where((e) => e.kind == ResourceKind.privacyManifest).firstOrNull;
     return StoreProject(
       infoPlist: template,
+      declarations: template == null
+          ? null
+          : _declarations(ios, template, settings, config, findings),
       privacyManifest: privacy == null
           ? null
           : Uint8List.fromList(
@@ -160,6 +163,38 @@ StoreProject? _project(WincodeConfig config, List<Finding> findings) {
     findings.add(
       skipped(
         'the ios folder could not be read (${e is FormatException ? e.message : e.runtimeType})',
+      ),
+    );
+    return null;
+  }
+}
+
+/// What the project declares to iOS, with the build settings put in: null, and an INFO line in [findings], when it
+/// cannot be known, such as when a value names a variable that no build setting defines.
+ProjectDeclarations? _declarations(
+  Directory ios,
+  PlistMap infoPlist,
+  BuildSettings settings,
+  WincodeConfig config,
+  List<Finding> findings,
+) {
+  try {
+    final file = settings['CODE_SIGN_ENTITLEMENTS'];
+    final entitlements = file == null || file.isEmpty
+        ? const <String, Object?>{}
+        : parsePlist(File('${ios.path}/$file').readAsStringSync()) as PlistMap;
+    return projectDeclarations(
+      infoPlist: infoPlist,
+      entitlements: entitlements,
+      settings: settings,
+      teamId: config.teamId,
+    );
+  } on Object catch (e) {
+    findings.add(
+      Finding.info(
+        'store-project',
+        "the project's declarations could not be read (${e is FormatException ? e.message : e.runtimeType}), so "
+            'they are not compared with the build',
       ),
     );
     return null;

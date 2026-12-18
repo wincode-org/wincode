@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
+import 'package:wincode_core/testing.dart' show executable;
 import 'package:wincode_core/wincode_core.dart';
 
 import 'macho_builder.dart';
@@ -270,6 +271,7 @@ void main() {
         'purpose-strings',
         'device-only',
         'signatures',
+        'declarations',
         'launch-screen',
         'build-number',
         'encryption',
@@ -828,6 +830,296 @@ void main() {
         );
       },
     );
+  });
+
+  group('declarations', () {
+    const urlTypes = [
+      {
+        'CFBundleURLSchemes': ['demo-scheme'],
+      },
+    ];
+    const entitlements = {
+      'com.apple.developer.applesignin': ['Default'],
+      'com.apple.developer.associated-domains': ['applinks:example.test'],
+    };
+    const profileKeys = {
+      'application-identifier': 'TEAM000000.org.example.demo',
+      'com.apple.developer.team-identifier': 'TEAM000000',
+      'get-task-allow': false,
+      'keychain-access-groups': ['TEAM000000.org.example.demo'],
+    };
+    StoreProject project({
+      List<Object?> types = urlTypes,
+      List<Object?> queried = const ['other-app'],
+      PlistMap wanted = entitlements,
+    }) => StoreProject(
+      declarations: ProjectDeclarations(
+        urlTypes: types,
+        queriedSchemes: queried,
+        entitlements: wanted,
+      ),
+    );
+    setUp(() {
+      fx.info['CFBundleURLTypes'] = urlTypes;
+      fx.info['LSApplicationQueriesSchemes'] = ['other-app'];
+    });
+
+    /// Signs the fixture's executable with [claimed] and puts a profile in the app, as `wincode sign` does.
+    void signWith(PlistMap claimed) {
+      fx.replaced['Runner'] = executable(entitlements: claimed);
+      fx.extra.add(
+        AppPart.bytes(
+          'embedded.mobileprovision',
+          bytes('p'),
+          producer: Producer.rootFile,
+          from: 'test',
+        ),
+      );
+    }
+
+    List<StoreFinding> of(List<StoreFinding> all) => [
+      for (final f in all)
+        if (f.rule == 'declarations') f,
+    ];
+
+    test('without the project it is a skip that says why', () {
+      final f = of(fx.check()).single;
+      expect(f.status, StoreStatus.skip);
+      expect(f.message, contains("compared with the project's"));
+    });
+
+    test('an unsigned IPA has its URL types and queried schemes compared, and its entitlements after signing', () {
+      final found = of(fx.check(project: project()));
+      expect(found.map((f) => f.status), [
+        StoreStatus.pass,
+        StoreStatus.pass,
+        StoreStatus.skip,
+      ]);
+      expect(found.map((f) => f.message), [
+        "CFBundleURLTypes is the project's (1 declared)",
+        "LSApplicationQueriesSchemes is the project's (1 declared)",
+        contains('not signed: its entitlements and universal-link hosts'),
+      ]);
+    });
+
+    test('another URL type fails, and no scheme is printed', () {
+      fx.info['CFBundleURLTypes'] = [
+        {
+          'CFBundleURLSchemes': ['changed-scheme'],
+        },
+      ];
+      final found = fx.check(project: project());
+      expect(verdict(found, 'declarations'), StoreStatus.fail);
+      expect(messages(found, 'declarations', StoreStatus.fail), [
+        "CFBundleURLTypes is not the project's: 1 in the build, 1 in the project",
+      ]);
+      expect(found.join('\n'), isNot(contains('scheme')));
+    });
+
+    test('a URL type that the project has and the build lacks fails', () {
+      fx.info.remove('CFBundleURLTypes');
+      expect(
+        messages(
+          fx.check(project: project()),
+          'declarations',
+          StoreStatus.fail,
+        ),
+        [
+          "CFBundleURLTypes is not the project's: 0 in the build, 1 in the project",
+        ],
+      );
+    });
+
+    test('another queried scheme fails', () {
+      fx.info['LSApplicationQueriesSchemes'] = ['other-app', 'more'];
+      expect(
+        messages(
+          fx.check(project: project()),
+          'declarations',
+          StoreStatus.fail,
+        ),
+        [
+          "LSApplicationQueriesSchemes is not the project's: 2 in the build, 1 in the project",
+        ],
+      );
+    });
+
+    test("a signed IPA that carries the project's entitlements and the profile's passes", () {
+      signWith({...entitlements, ...profileKeys});
+      final found = of(fx.check(project: project()));
+      expect(found.map((f) => f.status), everyElement(StoreStatus.pass));
+      expect(found.map((f) => f.message), [
+        contains('CFBundleURLTypes'),
+        contains('LSApplicationQueriesSchemes'),
+        "the executable carries the project's 2 entitlements, unchanged, and adds only those that signing takes "
+            'from the profile',
+        "the universal-link hosts are the project's (1 declared)",
+      ]);
+    });
+
+    test('an entitlement of the project that the executable lacks fails', () {
+      signWith({
+        'com.apple.developer.associated-domains': ['applinks:example.test'],
+        ...profileKeys,
+      });
+      expect(
+        messages(
+          fx.check(project: project()),
+          'declarations',
+          StoreStatus.fail,
+        ),
+        [
+          'the executable lacks the entitlements com.apple.developer.applesignin of the project',
+        ],
+      );
+    });
+
+    test(
+      'an entitlement with another value fails, and the value is not printed',
+      () {
+        signWith({
+          ...entitlements,
+          'com.apple.developer.applesignin': ['Other'],
+          ...profileKeys,
+        });
+        final found = fx.check(project: project());
+        expect(messages(found, 'declarations', StoreStatus.fail), [
+          'it carries com.apple.developer.applesignin with another value than the project',
+        ]);
+        expect(found.join('\n'), isNot(contains('Other')));
+      },
+    );
+
+    test(
+      'an entitlement that neither the project nor the profile gives fails',
+      () {
+        signWith({
+          ...entitlements,
+          'com.apple.developer.in-app-payments': ['merchant.example'],
+          ...profileKeys,
+        });
+        expect(
+          messages(
+            fx.check(project: project()),
+            'declarations',
+            StoreStatus.fail,
+          ),
+          [
+            'it adds com.apple.developer.in-app-payments, which neither the project nor the profile gives',
+          ],
+        );
+      },
+    );
+
+    test('another universal-link host fails, and no host is printed', () {
+      signWith({
+        'com.apple.developer.applesignin': ['Default'],
+        'com.apple.developer.associated-domains': [
+          'applinks:other.test',
+          'webcredentials:example.test',
+        ],
+        ...profileKeys,
+      });
+      final found = fx.check(project: project());
+      expect(messages(found, 'declarations', StoreStatus.fail), [
+        'it carries com.apple.developer.associated-domains with another value than the project',
+        "the universal-link hosts are not the project's: 1 in the build, 1 in the project",
+      ]);
+      expect(found.join('\n'), isNot(contains('.test')));
+    });
+
+    test('a profile with an executable that is not signed fails', () {
+      signWith(const {});
+      fx.replaced['Runner'] = executable(signed: false);
+      expect(
+        messages(
+          fx.check(project: project()),
+          'declarations',
+          StoreStatus.fail,
+        ),
+        [contains('its executable has no code signature')],
+      );
+    });
+
+    group('projectDeclarations', () {
+      final settings = BuildSettings({
+        'PRODUCT_BUNDLE_IDENTIFIER': 'org.example.demo',
+        'URL_SCHEME': 'demo-alpha',
+      });
+
+      test(
+        "puts the build settings in, and \$(AppIdentifierPrefix) is the team's",
+        () {
+          final d = projectDeclarations(
+            infoPlist: {
+              'CFBundleURLTypes': [
+                {
+                  'CFBundleURLSchemes': [r'$(URL_SCHEME)'],
+                },
+              ],
+              'LSApplicationQueriesSchemes': ['plain'],
+            },
+            entitlements: {
+              'keychain-access-groups': [
+                r'$(AppIdentifierPrefix)$(CFBundleIdentifier).shared',
+              ],
+            },
+            settings: settings,
+            teamId: 'TEAM000000',
+          );
+          expect(d.urlTypes, [
+            {
+              'CFBundleURLSchemes': ['demo-alpha'],
+            },
+          ]);
+          expect(d.queriedSchemes, ['plain']);
+          expect(d.entitlements, {
+            'keychain-access-groups': ['TEAM000000.org.example.demo.shared'],
+          });
+        },
+      );
+
+      test('a plist without the keys declares nothing', () {
+        final d = projectDeclarations(
+          infoPlist: const {},
+          settings: settings,
+          teamId: 'TEAM000000',
+        );
+        expect(d.urlTypes, isEmpty);
+        expect(d.queriedSchemes, isEmpty);
+        expect(d.entitlements, isEmpty);
+      });
+
+      test('a variable that no build setting defines is refused', () {
+        expect(
+          () => projectDeclarations(
+            infoPlist: {
+              'LSApplicationQueriesSchemes': [r'$(UNKNOWN)'],
+            },
+            settings: settings,
+            teamId: 'TEAM000000',
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(r'$(UNKNOWN)'),
+            ),
+          ),
+        );
+      });
+
+      test('a key that is not an array is refused', () {
+        expect(
+          () => projectDeclarations(
+            infoPlist: {'CFBundleURLTypes': 'x'},
+            settings: settings,
+            teamId: 'TEAM000000',
+          ),
+          throwsFormatException,
+        );
+      });
+    });
   });
 
   group('launch-screen', () {

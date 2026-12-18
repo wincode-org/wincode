@@ -76,7 +76,7 @@ PlistMap buildInfoPlist({
   required BuildSettings settings,
   required SdkKeys sdk,
 }) {
-  final own = _expand(template, settings) as PlistMap
+  final own = settings.expandValue(template, strict: true) as PlistMap
     ..remove('UIMainStoryboardFile')
     ..remove('UILaunchStoryboardName');
   final scenes =
@@ -104,15 +104,6 @@ PlistMap buildInfoPlist({
   };
   return {...derived, ...own, ...sdk.toPlist()};
 }
-
-Object? _expand(Object? value, BuildSettings settings) => switch (value) {
-  final String s => settings.expand(s, strict: true),
-  final List<Object?> l => [for (final v in l) _expand(v, settings)],
-  final Map<Object?, Object?> m => {
-    for (final e in m.entries) e.key! as String: _expand(e.value, settings),
-  },
-  _ => value,
-};
 
 /// [info] with the identity that `wincode.yaml` gives the app: [bundleId] as `CFBundleIdentifier`, and [displayName] as
 /// `CFBundleDisplayName`. A value that is null leaves the key as it is. The flavor's own build settings give the identity

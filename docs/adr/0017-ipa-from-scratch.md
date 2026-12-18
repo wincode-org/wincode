@@ -289,6 +289,18 @@ The four rules of `tools/ipa-declarations` (URL types, queried schemes, entitlem
 
 Its limit, said plainly: a value such as `$(SOME_CLIENT_ID)` is filled from winCode's own reading of the xcconfig files, on both sides. A wrong reading there is not caught by this check. A device test of the flow that returns through that URL catches it.
 
+**As built (before build 20).** The rule `declarations` of `checkStore`, which `doctor --store` reports as `store-declarations`:
+
+- **The project's side.** `projectDeclarations` reads `CFBundleURLTypes` and `LSApplicationQueriesSchemes` from the project's `Info.plist`, and the file that `CODE_SIGN_ENTITLEMENTS` names for the app's configuration. It puts the build settings in, as the pure lane does (`buildInfoPlist`, `buildEntitlements`); `$(AppIdentifierPrefix)` is the team of `wincode.yaml`. A variable that no build setting defines leaves the rule out, with one line that says so: the build's value cannot be known.
+- **The four checks** follow the rules of `tools/ipa-declarations`:
+  - the URL types are equal, and so are the queried schemes;
+  - every entitlement of the project's file is in the executable's signature, with the same value, and the signature adds none but the five that signing takes from the profile;
+  - the `applinks:` hosts are equal.
+  An unsigned IPA has the last two skipped until `wincode sign`.
+- **The output names keys and counts, never a value:** the values are the app's identifiers.
+- **Tests:** each of the tool's self-test cases has a test of its own, in `wincode_core` and through the command. Thirteen mutations of the rule each make a test fail: leaving out a comparison or one of the three entitlement checks, skipping nothing on an unsigned IPA, keeping or misreading the variables, taking an unknown variable as empty, and leaving the rule out of `checkStore`, the project out of `doctor --store`, or the entitlements file out of the project.
+- **Not run yet against the two-bundle tool.** Step 2 runs both on the reference app (section 5): they must agree.
+
 ### What stays a reference-only check
 
 | Check | Needs | Where it stays |
