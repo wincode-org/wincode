@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:test/test.dart';
 import 'package:wincode_asc/testing.dart';
 import 'package:wincode_cli/wincode_cli.dart';
+import 'package:wincode_core/testing.dart' show executable;
 import 'package:wincode_core/wincode_core.dart';
 
 import '../../wincode_core/test/macho_builder.dart';
@@ -49,6 +50,7 @@ void main() {
     String name, {
     void Function(PlistMap info)? info,
     List<AppPart> more = const [],
+    Uint8List? runner,
   }) {
     final plist = <String, Object?>{
       'CFBundleExecutable': 'Runner',
@@ -78,12 +80,13 @@ void main() {
       parts: [
         one(
           'Runner',
-          withLibraries(
-            [('/usr/lib/libSystem.B.dylib', 0xC)],
-            minOS: '15.0',
-            sdk: '27.0',
-            rpaths: ['/usr/lib/swift', '@executable_path/Frameworks'],
-          ),
+          runner ??
+              withLibraries(
+                [('/usr/lib/libSystem.B.dylib', 0xC)],
+                minOS: '15.0',
+                sdk: '27.0',
+                rpaths: ['/usr/lib/swift', '@executable_path/Frameworks'],
+              ),
           Producer.runner,
         ),
         one('Info.plist', text(writePlist(plist)), Producer.infoPlist),
@@ -271,5 +274,173 @@ void main() {
     final (code, out, _) = await doctor(['--store']);
     expect(code, 1);
     expect(out, contains('the IPA cannot be read'));
+  });
+
+  group('the declarations, against the project', () {
+    /// The flavored sample of wincode_core's tests as the ios folder beside wincode.yaml, and its flavor [flavor] as
+    /// the app's: with alpha, the URL scheme demo-alpha and the entitlements file with Sign in with Apple and a keychain
+    /// group made of variables.
+    void project({String? flavor = 'alpha'}) {
+      final from = Directory(
+        '../wincode_core/test/fixtures/flavored_sample/ios',
+      );
+      for (final f in from.listSync(recursive: true).whereType<File>()) {
+        final to = File(
+          '${temp.path}${sep}ios$sep${f.path.substring(from.path.length + 1)}',
+        )..parent.createSync(recursive: true);
+        f.copySync(to.path);
+      }
+      File('${temp.path}${sep}wincode.yaml').writeAsStringSync(
+        'apps:\n  demo:\n    bundle_id: com.example.demo\n    team_id: TEAM000001\n    credentials: team-one\n'
+        '${flavor == null ? '' : '    flavor: $flavor\n'}',
+      );
+    }
+
+    void alphaSchemes(PlistMap info) => info['CFBundleURLTypes'] = [
+      {
+        'CFBundleURLSchemes': ['demo-alpha'],
+      },
+    ];
+
+    AppPart profile() => AppPart.bytes(
+      'embedded.mobileprovision',
+      text('p'),
+      producer: Producer.rootFile,
+      from: 'test',
+    );
+
+    test("an unsigned IPA has the project's URL types and queried schemes, and the entitlements wait for sign", () async {
+      project();
+      ipa('unsigned.ipa', info: alphaSchemes);
+      final (code, out, err) = await doctor(['--store']);
+      expect(code, 0, reason: out + err);
+      expect(
+        out,
+        contains("PASS  CFBundleURLTypes is the project's (1 declared)"),
+      );
+      expect(
+        out,
+        contains(
+          "PASS  LSApplicationQueriesSchemes is the project's (0 declared)",
+        ),
+      );
+      expect(
+        out,
+        contains(
+          'INFO  this IPA is not signed: its entitlements and universal-link hosts',
+        ),
+      );
+    });
+
+    test(
+      'a URL scheme that is not the project\'s fails, and is not printed',
+      () async {
+        project();
+        ipa(
+          'unsigned.ipa',
+          info: (info) => info['CFBundleURLTypes'] = [
+            {
+              'CFBundleURLSchemes': ['demo-other'],
+            },
+          ],
+        );
+        final (code, out, _) = await doctor(['--store']);
+        expect(code, 1);
+        expect(
+          out,
+          contains(
+            "FAIL  CFBundleURLTypes is not the project's: 1 in the build, 1 in the project",
+          ),
+        );
+        expect(out, isNot(contains('demo-other')));
+        expect(out, isNot(contains('demo-alpha')));
+      },
+    );
+
+    test("a signed executable with the project's entitlements, its variables put in, passes", () async {
+      project();
+      ipa(
+        'signed.ipa',
+        info: alphaSchemes,
+        more: [profile()],
+        runner: executable(
+          entitlements: {
+            'com.apple.developer.applesignin': ['Default'],
+            'keychain-access-groups': [
+              'TEAM000001.org.example.demo.alpha.shared',
+            ],
+            'application-identifier': 'TEAM000001.com.example.demo',
+            'com.apple.developer.team-identifier': 'TEAM000001',
+            'get-task-allow': false,
+          },
+        ),
+      );
+      final (_, out, _) = await doctor(['--store']);
+      expect(
+        out,
+        contains(
+          "PASS  the executable carries the project's 2 entitlements, unchanged, and adds only those that signing "
+          'takes from the profile',
+        ),
+      );
+      expect(
+        out,
+        contains(
+          "PASS  the universal-link hosts are the project's (0 declared)",
+        ),
+      );
+    });
+
+    test(
+      'a signed executable without an entitlement of the project fails',
+      () async {
+        project();
+        ipa(
+          'signed.ipa',
+          info: alphaSchemes,
+          more: [profile()],
+          runner: executable(
+            entitlements: {
+              'keychain-access-groups': [
+                'TEAM000001.org.example.demo.alpha.shared',
+              ],
+              'application-identifier': 'TEAM000001.com.example.demo',
+            },
+          ),
+        );
+        final (code, out, _) = await doctor(['--store', '--json']);
+        expect(code, 1);
+        final checks =
+            ((jsonDecode(out) as Map<String, Object?>)['checks']!
+                    as List<Object?>)
+                .cast<Map<String, Object?>>();
+        expect(
+          checks
+              .where(
+                (c) =>
+                    c['check'] == 'store-declarations' && c['status'] == 'FAIL',
+              )
+              .single['what'],
+          contains(
+            'lacks the entitlements com.apple.developer.applesignin of the project',
+          ),
+        );
+      },
+    );
+
+    test('a value with a variable that no build setting defines is one INFO line, and nothing is compared', () async {
+      project(flavor: null);
+      ipa('unsigned.ipa', info: alphaSchemes);
+      final (code, out, _) = await doctor(['--store']);
+      expect(code, 0, reason: out);
+      expect(
+        out,
+        contains(
+          r"INFO  the project's declarations could not be read (unknown variable $(URL_SCHEME)), so they are not "
+          'compared with the build',
+        ),
+      );
+      expect(out, isNot(contains('CFBundleURLTypes is')));
+    });
   });
 }

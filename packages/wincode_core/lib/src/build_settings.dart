@@ -83,6 +83,23 @@ class BuildSettings {
       );
     });
   }
+
+  /// [value], a property-list value, with [expand] applied to each string in it, in its arrays and dictionaries too.
+  Object? expandValue(
+    Object? value, {
+    bool strict = false,
+    Map<String, String> extra = const {},
+  }) => switch (value) {
+    final String s => expand(s, strict: strict, extra: extra),
+    final List<Object?> l => [
+      for (final v in l) expandValue(v, strict: strict, extra: extra),
+    ],
+    final Map<Object?, Object?> m => <String, Object?>{
+      for (final e in m.entries)
+        e.key! as String: expandValue(e.value, strict: strict, extra: extra),
+    },
+    _ => value,
+  };
 }
 
 String _modify(String value, String? modifier) {
