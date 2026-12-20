@@ -523,9 +523,48 @@ Private. The public record gets neutral results only, as the matrix does. The co
 
 **The old reference is used only here, as a cross-check.** The generic checks of section 2 decide; the reference must agree with them.
 
-- **Against build 18, file by file.** Expected equal: everything except `Info.plist` (the build number), `Flutter.framework/Flutter` (Google's signature in place of the ad-hoc one; equal before the signature), and `Runner` where a change in `wincode_core` since build 17 explains it. `App`, built from the same commit in the same folder, is expected byte-equal. The zip containers differ; the comparison is by content. Any other difference is a fault in the from-scratch assembly, and the work stops.
+- **Against build 18, file by file.** Expected equal: everything except `Info.plist` (the build number), `Flutter.framework/Flutter` (Google's signature in place of the ad-hoc one; equal before the signature), and `Runner` where a change in `wincode_core` since build 17 explains it. `App`, built from the same commit in the same folder, was expected byte-equal. It is not: it differs in 500 bytes, because build 18's `App` came from a CRLF checkout of the Flutter release and this build uses an LF one, which is what a Mac has (pull request 6d, above; the run below). The zip containers differ; the comparison is by content. Any other difference is a fault in the from-scratch assembly, and the work stops.
 - **Against the Xcode-built copy.** `tools/ipa-diff` shows only the differences that the producer matrix names. `tools/ipa-declarations` with two bundles gives 4 of 4.
 - **The two kinds of check against each other.** `doctor --store` with the project gives the same verdict on the declarations as the two-bundle tool. This is the test of the reference-free rules: on the one app that has a reference, both are run, and they must agree.
+
+**Run, 2026-12-20: step 2 and stop S5, build 20.** The reference app at build 17's commit (`7cc6a69`), in a private clone, built by `wincode build --lane pc` with the test app record's identity, which is set only in a configuration outside the repository. winCode was `main` with #73, and Flutter was winCode's own LF checkout of 3.47.5. Nothing ran on macOS.
+
+- **The build:**
+  - 906 files, 29,091,456 bytes, each with its producer (9 producers), in 499 seconds.
+  - The catalogs' `inputs_sha256` was `39dd07e0…`, the hash of build 18's job. The build found that result in the PC's store, so stop S4 was not needed and no `RUN` was asked.
+  - `doctor --store` passed with build 18's three warnings: the iOS 26.5 SDK notice, and `CLLocationManager` and `LAContext` without their keys. The path-leak check found 2,697 paths under the neutral folder (2,696 in `Runner`, 1 in `App`), as for builds 17 and 18.
+- **T1, against build 18, by content:** 906 files in the IPA and 907 in build 18's, and **902 equal by SHA-256**, `Runner`, the 25 bundles and the job's seven files among them. The differences:
+
+| File | Why |
+| --- | --- |
+| `Info.plist` | `CFBundleVersion` only: 20 against 18 |
+| `Flutter.framework/Flutter` | Google's signature in place of Xcode's ad-hoc one, 176 bytes longer. Before the signature only the 3 bytes of the two length fields differ. `sign` replaces it |
+| `objective_c.framework/objective_c` | The 103 load-command bytes of 6c, accepted by the maintainer |
+| `App.framework/App` | 500 bytes: build 18's `App` came from a CRLF checkout of the Flutter release, and this build's from an LF one. This corrects the expectation above |
+| `App.framework/_CodeSignature/CodeResources`, only in build 18 | Xcode's ad-hoc signature. `sign` writes one |
+
+- **T2, against the run of 6d** (the LF run of 2026-12-14, build number 19): 905 of 906 files equal, and the one difference is `CFBundleVersion` in the app's `Info.plist`, 20 against 19. The two manifests differ in the build number and in that file's hash, and the zips by 4 bytes, because the new `Info.plist` compresses to 4 bytes less. The changes to winCode between the two runs changed no byte of this app's IPA.
+- **T3, against the Xcode-built IPA of the app:**
+  - **`tools/ipa-diff`:** the IPA has 906 files, the reference's 911. The 5 only in the reference are the 3 files of `Base.lproj/Main.storyboardc` and the two `CodeResources` of `App.framework` and `objective_c.framework`. **872 files are equal.** The other 34 are `Runner`, `App`, `Flutter`, `objective_c`, the app's `Info.plist`, the 25 bundles' `Info.plist` files, `NOTICES.Z` and 3 `Assets.car`.
+  - **Every difference is one that the matrix names:**
+    - the display name, bundle ID, version and build number are the test record's, not the store release's;
+    - Xcode's four keys (row 14), missing from 26 `Info.plist` files;
+    - the storyboard and its two keys (row 10);
+    - `Runner` and `objective_c` (rows 1 and 5), the linker is `lld`, and the executable's encryption-info size follows its own size;
+    - `NOTICES.Z` (row 3), one byte: the gzip header's operating-system byte;
+    - the three `Assets.car` of the payments SDK (row 7), 16 bytes each, equal to build 18's.
+  - **`tools/ipa-declarations`:** on the unsigned IPA, 2 PASS (1 URL type, 0 queried schemes) and 2 SKIP (the entitlements and the universal-link hosts need a signature). On the signed IPA, **4 of 4**: the reference's one entitlement is present and equal, only the profile's keys are added, and there are 0 hosts.
+- **T4, `doctor --store` with the project** (the declarations group, #73): before signing, PASS for the URL types (1) and the queried schemes (0), and an INFO that the entitlements and hosts wait for `sign`. On the signed IPA, 4 PASS with the same counts as the two-bundle tool, and the same on build 18's signed IPA. On the one app that has a reference, the two kinds of check agree.
+- **The signed checks, before the word:**
+  - `sign` (zsign 1.9.0): the executable gets 5 entitlements, the four that every store build gets and the app's one (Apple sign-in), each allowed by the profile. It then checked every signature: 4 Mach-O files and 4 bundles.
+  - `sign --verify-only`, with App Store Connect asked: the certificate is listed as a distribution certificate, and the engine's line passed: `Flutter.framework` is signed for the user's team by the chosen certificate, not Google's.
+  - `preflight`: 19 builds, the highest 19, so 20 was free; the profile is active, with the same UUID.
+  - `upload --dry-run`: the plan, and nothing sent. The signed IPA has 28,961,849 bytes.
+  - Signing changed 5 files (`Runner`, `App`, `Flutter`, `objective_c` and the `CodeResources` of `Flutter.framework`) and added 3 `CodeResources`. `App` went from a one-architecture wrapper to a thin binary, as in builds 18 and 19.
+- **The upload (stop S5),** on 2026-12-20, after the maintainer had read those results and typed `UPLOAD`. A first `UPLOAD` came before the results were read, and was not used. `upload --yes` ran, since the run had no terminal for the app's name. Its checks passed again, the file went in 6 parts, and App Store Connect accepted the commit 15 seconds after the build upload was created.
+- **Apple's processing:** valid, 3 minutes 37 seconds after the commit. The only notice was warning 90725, the iOS 26.5 SDK notice of builds 17 to 19 (section 6).
+- **The device test,** reported by the maintainer: installed from TestFlight on iOS 27.2.1. The icon, two cold launches, the payment sheet in light and in dark mode, Google sign-in and Apple sign-in all worked. Nobody paid: the build carries the production key.
+- **Cost of the whole proof** (S1 to S5): **4 billed macOS minutes** (S1 1, S2 3; S3 and S5 used none, and S4 did not run), against the 4 to 6 planned. S1 also used 2 Linux minutes. Two build numbers, 19 and 20, two `RUN` words and two `UPLOAD` words.
 
 ### The stops
 
