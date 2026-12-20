@@ -29,7 +29,7 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 - **The loose icon PNGs are plain PNG files in milestone 1,** not the CgBI form `actool` writes. Apple's CgBI patent family must not block milestone 1, and Apple calls the chunk deprecated. Build 21 proves plain PNGs. If App Store Connect refuses them, every app catalog goes back to the cloud job, and CgBI stays a later option after the legal review.
 - **Opt-in per app** until the compiler is Proven, then the default for in-scope catalogs. The build manifest names the producer of every `Assets.car`, and ADR-0017's rule ("a `.car` only from the cloud job") gains this second producer.
 - **The gate is Proven.** Build 21 (the public sample) and build 22 (the measured app) carry an app catalog from the compiler.
-  - The everyday check in public CI is Linux only: the spec's rules, plus winCode's own reader on winCode's own file.
+  - The everyday check in public CI runs on Linux and Windows, no macOS: the spec's rules, plus winCode's own reader on winCode's own file. The lzfse check against the C reference runs on Linux only.
   - Apple's readers (`assetutil`, the Simulator, `assetutil`'s thinning) are used only in compare mode and in format-watch runs, behind `RUN`.
   - Bytes are reported, never required.
 - **A fixed format version.** The compiler writes the version it was proven with. A weekly Linux job notices a new Xcode build on the runner image, and a format-watch run checks it, behind `RUN`.
@@ -130,10 +130,10 @@ For each build, in order:
 3. `UPLOAD`, then valid in App Store Connect.
 4. The maintainer's device test: the home-screen icon, the launch colour, and the icon in TestFlight, on one iPhone. iPad is not covered.
 
-**Every day, in public CI (Linux only):**
+**Every day, in public CI (Linux and Windows, no macOS):**
 - the spec's rules (the closed list, the faithfulness errors, the layout rules);
 - winCode's reader on winCode's own file: every rendition is read back and equals what the inputs say;
-- lzfse against the C reference.
+- lzfse against the C reference, on Linux only.
 
 `assetutil` and the Simulator are used only in compare mode and format-watch runs.
 
