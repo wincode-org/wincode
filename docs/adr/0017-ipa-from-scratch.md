@@ -487,7 +487,7 @@ No macOS minute, no build number, nothing sent to Apple.
 - **Apple's processing:** valid. The only notice was warning 90725, the iOS 26.5 SDK notice of builds 17 and 18 (section 6).
 - **Cost:** no macOS minute, and build number 19. The test app record now has 19 builds, so 20 is the next free number.
 - **The device test,** reported by the maintainer: installed from TestFlight on iOS 27.2.1. The icon, the cold launch, the catalog image in light and in dark mode, the four plugin screens and the `pluginsdemo://test` link all passed.
-- **The account holder's OK:** their written OK that the spike C agreement covers a from-scratch build is in hand as of 2026-12-20 (section 6).
+- **The account holder's OK:** their written OK that the spike C agreement covers a from-scratch build was given in early November 2026, before stop S3 (the build 19 upload, 2026-12-14) and before S5. It was confirmed again on 2026-12-20 (section 6).
 
 The status of this record stays Proposed until builds 19 and 20 have run (section 5).
 
@@ -571,7 +571,7 @@ The rehearsal should pass by the end of February 2027, which leaves March for wh
 
 G2 is a real app approved on the App Store (PLAN, the roadmap). The pure lane runs the SDK on a PC, which the Xcode and Apple SDKs Agreement allows only on Apple-branded computers (PLAN, "Licence and account risk").
 
-- **Where this proof stays:** where builds 1 to 18 were. The test app record that the account holder agreed to in writing for spike C; internal TestFlight, which needs no Beta App Review; nothing submitted. Whether that agreement covers a from-scratch build as it covered the grafts is for the maintainer to confirm with the account holder before stop S3. The account holder's written OK that it does is in hand as of 2026-12-20. It answers that question only: the gates below are unchanged.
+- **Where this proof stays:** where builds 1 to 18 were. The test app record that the account holder agreed to in writing for spike C; internal TestFlight, which needs no Beta App Review; nothing submitted. Whether that agreement covers a from-scratch build as it covered the grafts is for the maintainer to confirm with the account holder before stop S3. The account holder's written OK that it does was given in early November 2026, before stops S3 and S5, and was confirmed again on 2026-12-20. It answers that question only: the gates below are unchanged.
 - **Not before the review,** or at the least the account holder's informed written OK: external TestFlight, App Review, any store record, and `pc` as a default lane.
 - **For the reviewer, new with this design:** a bundle built on a PC now holds files that Apple's `actool` made on a Mac in the user's own repository. They are never published and never shared between users; the cache in winCode's own CI that ADR-0012 mentions is still not built, for this reason.
 - **The order of the gates:** the legal review; then one from-scratch build through Beta App Review or App Review, which is also ADR-0012's gate for `lld`; only then is the pure lane a candidate for the default.
