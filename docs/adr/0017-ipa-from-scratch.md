@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-13
 
-Design only. Nothing was built, uploaded or run on macOS for it. The measurements in section 1 were read, without changing anything, from Xcode-built copies and logs that earlier runs left on the maintainer's PC. Every macOS run of this design needs the maintainer's word `RUN`, and every upload the word `UPLOAD` (section 5).
+Written as a design. Section 5 records the runs of the proof since then. The measurements in section 1 were read, without changing anything, from Xcode-built copies and logs that earlier runs left on the maintainer's PC. Every macOS run of this design needs the maintainer's word `RUN`, and every upload the word `UPLOAD` (section 5).
 
 R7 is the name of this step in the maintainer's track for real apps: an IPA built from scratch, for an app that has no Xcode-built copy.
 
@@ -476,6 +476,19 @@ No macOS minute, no build number, nothing sent to Apple.
 3. **An app with no `Package.resolved`.** One whose plugins pull nothing from git gets none from SwiftPM, and has no pins to settle (#67).
 4. **A catalog behind a link.** Found by the first build with the job's result: a local plugin's catalog is reached through the link that Flutter makes, which Windows cannot follow. It is read at its real path in WSL2 (#68).
 
+**Run, 2026-12-14: stop S3, build 19.** The sample of the private test repository's branch, with #69's change, built by `wincode build --lane pc` with the test app record's identity, which is set only in a configuration outside the repository. Nothing ran on macOS.
+
+- **Before the word, on the PC:**
+  - The unsigned IPA: 52 files, 6,683,766 bytes, each with its producer. `doctor --store` passed, with the iOS 26.5 SDK warning.
+  - `sign` (zsign 1.9.0), then `sign --verify-only` with App Store Connect asked: the certificate is listed as a distribution certificate, every signature checks out (4 Mach-O files and 4 bundles), and the engine's own line (#71) passed: `Flutter.framework` is signed for the user's team by the chosen certificate, not Google's. A scratch copy with Google's published engine put back failed that line.
+  - `preflight`: App Store Connect accepted the API key and has the app record and its profile; 18 builds, the highest 18, so 19 was free.
+  - `upload --dry-run`: the plan, and nothing sent. The signed IPA has 6,526,265 bytes.
+- **The upload,** after the maintainer had read those results and typed `UPLOAD`. `upload` asks for the app's name at a terminal, and the coding agent's run had none, so it stopped with nothing sent. It ran again with `--yes`, which stop S3 allows when the maintainer says so. Its checks passed again, the file went in two parts, and App Store Connect accepted the commit seven seconds after the build upload was created. The PC's wait for the processing result was ended on the PC before Apple finished, by neither winCode nor Apple; the maintainer read the result in App Store Connect.
+- **Apple's processing:** valid. The only notice was warning 90725, the iOS 26.5 SDK notice of builds 17 and 18 (section 6).
+- **Cost:** no macOS minute, and build number 19. The test app record now has 19 builds, so 20 is the next free number.
+- **The device test,** reported by the maintainer: installed from TestFlight on iOS 27.2.1. The icon, the cold launch, the catalog image in light and in dark mode, the four plugin screens and the `pluginsdemo://test` link all passed.
+- **The account holder's OK:** their written OK that the spike C agreement covers a from-scratch build is in hand as of 2026-12-20 (section 6).
+
 The status of this record stays Proposed until builds 19 and 20 have run (section 5).
 
 | # | What | Stop | Cost |
@@ -558,7 +571,7 @@ The rehearsal should pass by the end of February 2027, which leaves March for wh
 
 G2 is a real app approved on the App Store (PLAN, the roadmap). The pure lane runs the SDK on a PC, which the Xcode and Apple SDKs Agreement allows only on Apple-branded computers (PLAN, "Licence and account risk").
 
-- **Where this proof stays:** where builds 1 to 18 were. The test app record that the account holder agreed to in writing for spike C; internal TestFlight, which needs no Beta App Review; nothing submitted. Whether that agreement covers a from-scratch build as it covered the grafts is for the maintainer to confirm with the account holder before stop S3.
+- **Where this proof stays:** where builds 1 to 18 were. The test app record that the account holder agreed to in writing for spike C; internal TestFlight, which needs no Beta App Review; nothing submitted. Whether that agreement covers a from-scratch build as it covered the grafts is for the maintainer to confirm with the account holder before stop S3. The account holder's written OK that it does is in hand as of 2026-12-20. It answers that question only: the gates below are unchanged.
 - **Not before the review,** or at the least the account holder's informed written OK: external TestFlight, App Review, any store record, and `pc` as a default lane.
 - **For the reviewer, new with this design:** a bundle built on a PC now holds files that Apple's `actool` made on a Mac in the user's own repository. They are never published and never shared between users; the cache in winCode's own CI that ADR-0012 mentions is still not built, for this reason.
 - **The order of the gates:** the legal review; then one from-scratch build through Beta App Review or App Review, which is also ADR-0012's gate for `lld`; only then is the pure lane a candidate for the default.
