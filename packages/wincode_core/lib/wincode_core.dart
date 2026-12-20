@@ -213,7 +213,14 @@ export 'src/signature_check.dart'
         plistEquals,
         signerCertificateOf;
 export 'src/store_rules.dart'
-    show StoreFinding, StoreProject, StoreStatus, checkStore, verdictOf;
+    show
+        ProjectDeclarations,
+        StoreFinding,
+        StoreProject,
+        StoreStatus,
+        checkStore,
+        projectDeclarations,
+        verdictOf;
 export 'src/swift_build.dart'
     show SwiftBuild, buildSwiftPackage, swiftBuildCommand;
 export 'src/wsl.dart' show toWslPath, wslRunner;

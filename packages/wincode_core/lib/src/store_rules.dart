@@ -3,9 +3,12 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'assemble_app.dart';
+import 'build_settings.dart';
+import 'code_signature.dart';
 import 'macho_inspect.dart';
 import 'path_leak.dart';
 import 'plist.dart';
+import 'signature_check.dart' show plistEquals;
 import 'store_lists.dart';
 import 'zip.dart';
 
@@ -31,13 +34,68 @@ class StoreFinding {
 /// What the app's project says, for the rules that compare the build with it. Each part is null when it is not known,
 /// and the rule that needs it then skips.
 class StoreProject {
-  const StoreProject({this.infoPlist, this.privacyManifest});
+  const StoreProject({this.infoPlist, this.privacyManifest, this.declarations});
 
   /// The project's own `Info.plist`, before the build settings are put in.
   final PlistMap? infoPlist;
 
   /// The bytes of the `PrivacyInfo.xcprivacy` that the project's Resources phase lists, or null when it lists none.
   final Uint8List? privacyManifest;
+
+  /// What the project declares to iOS, for the declarations rule.
+  final ProjectDeclarations? declarations;
+}
+
+/// What an app declares to iOS, as its project says it (ADR-0017, section 2, "The declarations"): the four checks of
+/// `tools/ipa-declarations`, with the project in place of an Xcode-built copy.
+class ProjectDeclarations {
+  const ProjectDeclarations({
+    this.urlTypes = const [],
+    this.queriedSchemes = const [],
+    this.entitlements = const {},
+  });
+
+  /// `CFBundleURLTypes` of the project's `Info.plist`, with the build settings put in; empty when it has none.
+  final List<Object?> urlTypes;
+
+  /// `LSApplicationQueriesSchemes`, the same way.
+  final List<Object?> queriedSchemes;
+
+  /// The file that `CODE_SIGN_ENTITLEMENTS` names, the same way; empty when the configuration names none.
+  final PlistMap entitlements;
+}
+
+/// The project's declarations: from [infoPlist], the project's `Info.plist` as it is, and [entitlements], the file that
+/// `CODE_SIGN_ENTITLEMENTS` names as it is, with the build settings in [settings] put in as the pure lane puts them in
+/// (`buildInfoPlist`, `buildEntitlements`). `$(AppIdentifierPrefix)` is [teamId] and a dot. A variable that no build
+/// setting defines is a [FormatException], since its value in the build cannot be known.
+ProjectDeclarations projectDeclarations({
+  required PlistMap infoPlist,
+  PlistMap entitlements = const {},
+  required BuildSettings settings,
+  required String teamId,
+}) {
+  List<Object?> list(String key) {
+    final value = settings.expandValue(infoPlist[key], strict: true);
+    return switch (value) {
+      null => const [],
+      final List<Object?> l => l,
+      _ => throw FormatException("the project's $key is not an array"),
+    };
+  }
+
+  return ProjectDeclarations(
+    urlTypes: list('CFBundleURLTypes'),
+    queriedSchemes: list('LSApplicationQueriesSchemes'),
+    entitlements: settings.expandValue(
+      entitlements,
+      strict: true,
+      extra: {
+        'AppIdentifierPrefix': '$teamId.',
+        'CFBundleIdentifier': ?settings['PRODUCT_BUNDLE_IDENTIFIER'],
+      },
+    ) as PlistMap,
+  );
 }
 
 /// The rules of the zero-rejection table of `docs/PLAN.md` that can be checked from the IPA alone, and from the build
@@ -97,6 +155,7 @@ List<StoreFinding> checkStore(
     ..._purposeStrings(bundle, project),
     ..._deviceOnly(bundle),
     ..._signatures(bundle),
+    ..._declarations(bundle, project),
     ..._launchScreen(bundle),
     const StoreFinding(
       'build-number',
@@ -758,6 +817,134 @@ List<StoreFinding> _signatures(_Bundle b) => [
         : 'this IPA is not signed: wincode sign --verify-only checks the signatures after wincode sign',
   ),
 ];
+
+/// Entitlements that signing adds from the provisioning profile, so that the project's file need not hold them: the list
+/// of `tools/ipa-declarations`.
+const _profileEntitlements = {
+  'application-identifier',
+  'com.apple.developer.team-identifier',
+  'keychain-access-groups',
+  'get-task-allow',
+  'beta-reports-active',
+};
+
+const _associatedDomains = 'com.apple.developer.associated-domains';
+
+/// The four checks of `tools/ipa-declarations` against the project. The messages name keys and counts, never a value:
+/// the values are the app's identifiers.
+List<StoreFinding> _declarations(_Bundle b, StoreProject? project) {
+  const rule = 'declarations';
+  final want = project?.declarations;
+  if (want == null) {
+    return [
+      _skip(
+        rule,
+        "the URL types, the queried schemes and the entitlements are compared with the project's when the project is "
+        'known',
+      ),
+    ];
+  }
+  final out = <StoreFinding>[];
+  for (final (key, wanted) in [
+    ('CFBundleURLTypes', want.urlTypes),
+    ('LSApplicationQueriesSchemes', want.queriedSchemes),
+  ]) {
+    final ours = b.info[key] ?? const <Object?>[];
+    out.add(
+      plistEquals(ours, wanted)
+          ? _pass(rule, "$key is the project's (${wanted.length} declared)")
+          : _fail(
+              rule,
+              "$key is not the project's: ${ours is List ? ours.length : 'not an array'} in the build, "
+              '${wanted.length} in the project',
+            ),
+    );
+  }
+  if (!b.isSigned) {
+    out.add(
+      _skip(
+        rule,
+        "this IPA is not signed: its entitlements and universal-link hosts are compared with the project's after "
+        'wincode sign',
+      ),
+    );
+    return out;
+  }
+  final PlistMap? signed;
+  try {
+    final name = b.executableName;
+    signed = name == null || !b.files.contains(name)
+        ? null
+        : readSignedEntitlements(b.read(name));
+  } on FormatException catch (e) {
+    return [
+      ...out,
+      _fail(rule, "the executable's entitlements cannot be read: ${e.message}"),
+    ];
+  }
+  if (signed == null) {
+    return [
+      ...out,
+      _fail(
+        rule,
+        'the IPA holds a profile, but its executable has no code signature to compare the entitlements with',
+      ),
+    ];
+  }
+  final expected = want.entitlements;
+  final missing = [
+    for (final k in expected.keys)
+      if (!signed.containsKey(k)) k,
+  ]..sort();
+  final changed = [
+    for (final k in expected.keys)
+      if (signed.containsKey(k) && !plistEquals(signed[k], expected[k])) k,
+  ]..sort();
+  final added = [
+    for (final k in signed.keys)
+      if (!expected.containsKey(k) && !_profileEntitlements.contains(k)) k,
+  ]..sort();
+  out.add(
+    missing.isEmpty && changed.isEmpty && added.isEmpty
+        ? _pass(
+            rule,
+            "the executable carries the project's ${expected.length} entitlements, unchanged, and adds only those that "
+            'signing takes from the profile',
+          )
+        : _fail(
+            rule,
+            [
+              if (missing.isNotEmpty)
+                'the executable lacks the entitlements ${missing.join(', ')} of the project',
+              if (changed.isNotEmpty)
+                'it carries ${changed.join(', ')} with another value than the project',
+              if (added.isNotEmpty)
+                'it adds ${added.join(', ')}, which neither the project nor the profile gives',
+            ].join('; '),
+          ),
+  );
+  List<String> hosts(PlistMap entitlements) => [
+    if (entitlements[_associatedDomains] case final List<Object?> domains)
+      for (final v in domains)
+        if (v is String && v.startsWith('applinks:'))
+          v.substring('applinks:'.length),
+  ]..sort();
+  final ours = hosts(signed);
+  final theirs = hosts(expected);
+  out.add(
+    plistEquals(ours, theirs)
+        ? _pass(
+            rule,
+            "the universal-link hosts are the project's (${theirs.length} declared)",
+          )
+        : _fail(
+            rule,
+            "the universal-link hosts are not the project's: ${ours.length} in the build, ${theirs.length} in the "
+            'project',
+          ),
+  );
+  return out;
+}
 
 List<StoreFinding> _launchScreen(_Bundle b) {
   const rule = 'launch-screen';
