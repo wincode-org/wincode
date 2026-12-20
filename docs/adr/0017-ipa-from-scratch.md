@@ -1,6 +1,6 @@
 # 0017. An IPA from scratch: the pure lane builds an app that has no Xcode-built copy (R7)
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-13
 
 Written as a design. Section 5 records the runs of the proof since then. The measurements in section 1 were read, without changing anything, from Xcode-built copies and logs that earlier runs left on the maintainer's PC. Every macOS run of this design needs the maintainer's word `RUN`, and every upload the word `UPLOAD` (section 5).
@@ -489,7 +489,7 @@ No macOS minute, no build number, nothing sent to Apple.
 - **The device test,** reported by the maintainer: installed from TestFlight on iOS 27.2.1. The icon, the cold launch, the catalog image in light and in dark mode, the four plugin screens and the `pluginsdemo://test` link all passed.
 - **The account holder's OK:** their written OK that the spike C agreement covers a from-scratch build was given in early November 2026, before stop S3 (the build 19 upload, 2026-12-14) and before S5. It was confirmed again on 2026-12-20 (section 6).
 
-The status of this record stays Proposed until builds 19 and 20 have run (section 5).
+The status of this record was to stay Proposed until builds 19 and 20 had run (section 5). Both have run, and it was accepted on 2026-12-20, for the opt-in lane only ("Acceptance", below).
 
 | # | What | Stop | Cost |
 | --- | --- | --- | --- |
@@ -519,7 +519,7 @@ Private. The public record gets neutral results only, as the matrix does. The co
 | 3 | The cross-checks, below | | None |
 | 4 | `sign`, `sign --verify-only` (the engine signed for the user's team, not Google's), `preflight`, `upload --dry-run` | | None |
 | 5 | The upload, to the test app record, internal group only | **`UPLOAD`** (stop S5) | The next free build number: 20 if step 1 used only 19 |
-| 6 | Valid, then the device test of build 18: the icon, two cold launches, the payment sheet in light and dark mode, Google sign-in, Apple sign-in. Nobody pays: the build carries the production key. The iOS version is recorded | | |
+| 6 | Valid, then the device test of build 20, with build 18's list: the icon, two cold launches, the payment sheet in light and dark mode, Google sign-in, Apple sign-in. Nobody pays: the build carries the production key. The iOS version is recorded | | |
 
 **The old reference is used only here, as a cross-check.** The generic checks of section 2 decide; the reference must agree with them.
 
@@ -675,6 +675,18 @@ Made on 2026-12-13, on the first draft of this record, each as recommended in it
 - An app that the rules do not cover is refused, with the hybrid lane named. That is more refusals at first, and no silent gap.
 - ADR-0012 is amended in two places: an app whose packages ship catalogs can use the pure lane through the job, and a recording stand-in for `actool` is allowed. ADR-0016's rung 1 gains a form without a reference.
 - To revisit: the default lane after the gates of section 6; the folder names after step 2 (decision 4); the macro server for `#Preview` (decision 7); the rules that stop a build, as each kind is measured.
+
+## Acceptance
+
+Accepted on 2026-12-20 by the maintainer, on the result of the proof (section 5). Build 19, the sample, and build 20, the reference app, were each made from scratch by `wincode build --lane pc` on the PC, signed, uploaded to the test app record, processed as valid by App Store Connect with only warning 90725, and passed the maintainer's device test on an iPhone, from internal TestFlight.
+
+What acceptance covers is the pure lane as an opt-in lane, and nothing more: `--lane pc`, or `lane: pc` in `wincode.yaml`. The default stays `mac` (the Decision above, and the maintainer's decision 1), and until the legal review the pure lane's builds go to a test app record only. Section 5 lists what the proof does not show.
+
+Still open, and each one blocks `pc` as a default lane (section 6):
+
+- **The legal review,** which also comes before G2, a real app approved on the App Store. The account holder's written OK covers the proof's builds on the test app record; it is not the review. After the review, section 6 asks for one from-scratch build through Beta App Review or App Review before the pure lane is a candidate for the default.
+- **The iOS 27 SDK, for April 2027.** Builds 17 to 20 were made with the iOS 26.5 SDK and carry warning 90725 (ITMS-90725): from April 2027, App Store Connect takes only apps built with the iOS 27 SDK or later. Section 6 lists what must move first, from the PC's SDK to a rehearsal upload by the end of February 2027.
+- **A Linux `gen_snapshot` for each new Flutter release.** Today it is built on the PC, one release at a time, and CI does not publish it yet: ADR-0004's publishing job and second check are not built. An app on another Flutter release cannot use the pure lane until its `gen_snapshot` exists.
 
 ## Alternatives considered
 
