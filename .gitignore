@@ -54,6 +54,9 @@ Payload/
 .env.*
 secrets/
 
+# Local issue tracker of the agent skills (docs/agents/issue-tracker.md)
+.scratch/
+
 # IDE / OS
 .idea/
 .vscode/

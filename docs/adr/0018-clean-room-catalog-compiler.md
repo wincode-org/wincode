@@ -1,0 +1,278 @@
+# 0018. A clean-room catalog compiler makes the app catalog on the PC
+
+- Status: Proposed
+- Date: 2026-12-20
+
+Design only. Nothing is built and nothing has run for it. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
+
+## Context
+
+- **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
+- **A Flutter app's own catalog is small.** `flutter create` writes an app icon set and a launch image set. The pure lane adds a launch colour set, since it has no storyboard. Packages such as `flutter_launcher_icons` and `flutter_native_splash` write the same kinds of sets, sometimes with dark variants.
+- **The clean-room rule** (CONTRIBUTING.md, the plan) splits the work. The A side observes the outputs of Apple's tools and writes the spec in `docs/formats/`. The B side writes the implementation from that spec only.
+- **`actool` is not byte-stable itself.** With build 18, two of the three package catalogs with dark variants gave other bytes on a second compile (ADR-0016, section 14).
+- **Others write `Assets.car` now.** A survey made on 2026-12-20 found two MIT-licensed writers that run without Xcode, both from 2026 (section 9). So these sentences are out of date:
+  - `docs/PLAN.md`: "The two pieces no open-source project provides yet: … an `Assets.car` compiler".
+  - ADR-0016, Context: "no open format description covers vector and packed renditions".
+  - `docs/producer-matrix.md`, "What remains Apple-made": the same words as ADR-0016.
+
+  Fixing them is a separate docs pull request, so this one keeps to one concern. The plan's quote of xtool's author ("asset catalogs require reverse engineering") is history, but xtool now has a draft that uses a catalog writer (section 9).
+
+## Decision
+
+- **winCode writes its own catalog compiler** (in Dart, in `packages/wincode_core`), clean-room, from `docs/formats/assets-car.md` only. It turns an in-scope app catalog into the files `actool` makes from it: `Assets.car`, the two loose icon PNGs and the partial `Info.plist`.
+- **Scope by milestone, with a closed list.**
+  - Milestone 1: the app icon, PNG image sets and sRGB colour sets, in the default appearance only.
+  - Milestone 2: dark appearances.
+  - Package catalogs stay with the cloud job. A catalog with anything outside the list is never compiled in part.
+- **Lzfse is the one storage form for bitmap renditions,** in two steps. Step A, a writer that emits uncompressed lzfse blocks, goes into build 21. Step B, a port of Apple's open-source encoder, goes into build 22. There is no image packing.
+- **The loose icon PNGs are plain PNG files in milestone 1,** not the CgBI form `actool` writes. Apple's CgBI patent family must not block milestone 1, and Apple calls the chunk deprecated. Build 21 proves plain PNGs. If App Store Connect refuses them, every app catalog goes back to the cloud job, and CgBI stays a later option after the legal review.
+- **Opt-in per app** until the compiler is Proven, then the default for in-scope catalogs. The build manifest names the producer of every `Assets.car`, and ADR-0017's rule ("a `.car` only from the cloud job") gains this second producer.
+- **The gate is Proven.** Build 21 (the public sample) and build 22 (the measured app) carry an app catalog from the compiler.
+  - The everyday check in public CI runs on Linux and Windows, no macOS: the spec's rules, plus winCode's own reader on winCode's own file. The lzfse check against the C reference runs on Linux only.
+  - Apple's readers (`assetutil`, the Simulator, `assetutil`'s thinning) are used only in compare mode and in format-watch runs, behind `RUN`.
+  - Bytes are reported, never required.
+- **A fixed format version.** The compiler writes the version it was proven with. A weekly Linux job notices a new Xcode build on the runner image, and a format-watch run checks it, behind `RUN`.
+- **Sources:** only `actool` output of public samples, Apple's public documents, and Apple's open-source lzfse. dine-accord's `docs/` is the one hint source. Nothing derived from disassembling Apple software is read. No `actool` output goes into the public repo.
+
+## 1. Scope
+
+| Milestone | In scope | Out of scope (the whole catalog goes to the cloud job) |
+| --- | --- | --- |
+| 1 | **App icon set**, both forms: the single 1,024-pixel image (idiom `universal`, platform `ios`) and the older per-size list that `flutter create` and `flutter_launcher_icons` write. **Image sets**: PNG at 1x, 2x and 3x, idiom `universal`. **Colour sets**: `srgb`, idiom `universal`. Default appearance only. With them, the two loose icon PNGs (plain PNG) and the partial `Info.plist` | Every other set type, key or value: appearances, `template-rendering-intent`, `localizable`, `compression-type`, `on-demand-resource-tags`, `preserves-vector-representation`, any idiom other than those listed, PDF, SVG, HEIF and JPEG files |
+| 2 | Milestone 1, plus the dark appearance of image and colour sets, and the dark and tinted app icons | The same list without appearances |
+| Not planned | Package catalogs (the cloud job makes them), vector images, packed images, data sets, localised assets, on-demand resources | |
+
+- **The closed list is in the spec.** It holds every set type, every `Contents.json` key and every value the milestone supports. A key or value not on it is never given a guessed meaning: it makes the catalog out of scope.
+- **PNG inputs in milestone 1:**
+  - In scope: 8 bits per channel, any colour type (grey, grey with alpha, RGB, RGBA, palette with or without transparency), interlaced or not, with no colour chunk or only an `sRGB` chunk.
+  - Out of scope: 16 bits per channel, an embedded ICC profile (Display P3, for example), `gAMA` or `cHRM` without `sRGB`, and APNG. These stay out until the observation run shows that `actool` ignores that chunk.
+  - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
+- **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
+
+**Scenario:** an app made with `flutter_native_splash` has a launch image with a dark variant. In milestone 1 its whole app catalog goes to the cloud job, not half of it.
+
+## 2. What it makes
+
+**The files** are those the cloud job delivers for an app catalog, in a folder and a manifest of the job's shape, so that the assembler handles both producers the same way (ADR-0016, section 7):
+- `Assets.car`;
+- `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`;
+- `partial-Info.plist`, with the `CFBundleIcons` and `CFBundleIcons~ipad` keys that `mergeAssetPartialPlist` puts into the app's `Info.plist` (ADR-0017).
+
+**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
+
+**How renditions are stored:**
+- **One storage form for every bitmap rendition: lzfse.** `actool` writes lzfse for the app icon, so Apple's reader is known to read it there, and Apple publishes its reference code (`lzfse/lzfse`, BSD-3-Clause, which is MIT-compatible). deepmap2, which `actool` uses for image sets, is described only in the hint source and is far more complex, so it is not used. Whether Apple's reader accepts lzfse where `actool` itself writes deepmap2 is what compare mode checks.
+- **Step A, carried by build 21:**
+  - a Dart port of the lzfse decoder, for winCode's reader;
+  - a writer that emits lzfse streams made only of the format's uncompressed blocks. Every lzfse decoder reads those, and no compression code is needed.
+  - The cost is size: a 1,024-pixel icon takes about 4 MB per idiom instead of about 75 KB, so build 21's app catalog holds about 8 MB of icon.
+  - A compare-mode run checks step A before build 21. This separates errors of the container from errors of the codec.
+- **Step B, carried by build 22:** a Dart port of the lzfse encoder.
+  - A second compare-mode run checks it before build 22.
+  - Both ports keep Apple's BSD-3-Clause notice.
+  - Linux CI builds the C reference from source and checks both directions against it: winCode's encoder output decoded by the reference, and the reference's output decoded by winCode's decoder.
+- **After build 22, step B's form is the one that ships.**
+- **No image packing.** One rendition per image, as `actool` does for the launch image and the image-set images.
+
+**The loose icon PNGs are plain PNG files** (decision of 2026-12-20), not CgBI:
+- **The form:** a standard PNG (the W3C PNG specification): 8 bits per channel, RGBA (colour type 6, as `actool`'s files have), not interlaced, an `sRGB` chunk, and zlib-compressed `IDAT`. There is no `CgBI`, no `iDOT` and no other chunk.
+- **Why not CgBI, which `actool` writes for a full-colour icon** (the spec, section 11):
+  - the CgBI patent family must not block milestone 1 (section 6);
+  - Apple's engineer calls the chunk deprecated.
+- **What proves it:** no uploaded build has yet carried plain loose icon PNGs, and build 21 is the first.
+  - If App Store Connect refuses it for them, every app catalog goes back to the cloud job.
+  - CgBI stays a later option, after the legal review, under an amendment of this record.
+  - The spec keeps its CgBI observations as facts about `actool`.
+- **The pixels:**
+  - For a single-size icon set, they are downscaled from the 1,024-pixel image with a plain area-average filter. `actool`'s filter is unknown, so the pixels are not `actool`'s.
+  - For a per-size icon set, the observation run shows whether `actool` uses the given 120 and 152 pixel files as they are. If it does, winCode writes those files' pixels without resampling.
+
+**Header numbers and tool names:**
+- `CoreUIVersion`, `StorageVersion` and `SchemaVersion` carry the values of the Xcode build the compiler was proven against (Xcode 26.6 today: 975, 17 and 2), because readers use them to choose how to parse.
+- The tool strings (`MainVersion`, `AssetStorageVersion`, `Authoring Tool`) name winCode and its version, never Xcode, CoreUI or CoreThemeDefinition: a false value is never written (ADR-0011, rule 2).
+- If compare mode or a Proven build shows that a reader needs Apple's string, this record is amended with that evidence.
+
+**What the compiler refuses, and what `doctor --store` checks:**
+- The compiler stops the build, with the reason, on input it cannot compile faithfully: a missing file, a PNG it cannot decode, an icon whose pixel size does not match its declared size and scale.
+- App Store rules about the art stay in `doctor --store`, which reads the compiler's file with winCode's reader. One example: a 1,024-pixel icon with an alpha channel.
+- Catalogs made by the cloud job keep being checked through the job's `assetutil` dump.
+
+## 3. Beside the cloud job
+
+- **A second producer.** The build manifest gives every `Assets.car` and every loose icon PNG its producer: the cloud job (ADR-0016) or the catalog compiler, with the compiler's version and the SHA-256 of its manifest.
+  - `assembleApp`'s rule becomes: a `.car` comes from the cloud job or the catalog compiler, as the build manifest says, never from the `actool` stand-in.
+  - `doctor --store` compares each catalog with the manifest of its producer.
+  - This amends ADR-0017, section 1.
+- **Opt-in per app** in `wincode.yaml` until the compiler is Proven, as the pure lane was opt-in in ADR-0017. With opt-in on, out-of-scope catalogs and every package catalog still go to the job.
+- **Compare mode** is an option of the cloud job. On the same inputs it runs `actool` and takes winCode's file, then:
+  - rung 1: `assetutil --info` of both. Every entry must match on what the app sees: name, kind, idiom, scale, appearance, pixel size, colour values, opaque and template mode. Compression, encoding, size on disk, digests, `NameIdentifier` and the tool strings may differ;
+  - rung 2: a generic test app in the Simulator loads every image and colour through Apple's public API, from winCode's file and from `actool`'s. The decoded pixels and colour values must be equal for every rendition inside `Assets.car`. The loose icon PNGs are checked for size, for being valid standard PNG files, and for closeness to `actool`'s decoded pixels (the mean difference is reported, not gated);
+  - **thinning:** `assetutil` thins winCode's file for each target device class, as App Store Connect does on its side, and reads the result back. A failure there predicts an upload that stays in processing. That this is App Store Connect's step is an inference from another project's report (section 9), not a measurement.
+
+  winCode's own oracle runs it on public samples, and a user may run it in their private repository. No build needs it, and every run of it needs `RUN`.
+- **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all.
+
+## 4. Acceptance
+
+**The gate is Proven** (the producer matrix's word), in two builds on the test app record, as ADR-0017 did:
+
+| Build | App | The compiler makes | Its form | The cloud job makes |
+| --- | --- | --- | --- | --- |
+| 21 | the public sample `samples/plugins_demo` | its app catalog (single-size icon, launch colour) and the two loose icon PNGs | lzfse step A (uncompressed blocks), plain loose PNGs | its plugin catalog, which has a dark variant |
+| 22 | the measured app | its app catalog (full-colour single-size icon, launch colour, no dark variant) and the two loose icon PNGs | lzfse step B (the encoder), plain loose PNGs | its four package catalogs |
+
+Build 21 is the first upload with plain loose icon PNGs. If App Store Connect refuses it for them, every app catalog goes back to the cloud job until this record is amended (section 2).
+
+For each build, in order:
+1. A compare-mode run (`RUN`) on that build's form.
+2. The usual checks: `sign`, `sign --verify-only`, `preflight`, `upload --dry-run`, `doctor --store`.
+3. `UPLOAD`, then valid in App Store Connect.
+4. The maintainer's device test: the home-screen icon, the launch colour, and the icon in TestFlight, on one iPhone. iPad is not covered.
+
+**Every day, in public CI (Linux and Windows, no macOS):**
+- the spec's rules (the closed list, the faithfulness errors, the layout rules);
+- winCode's reader on winCode's own file: every rendition is read back and equals what the inputs say;
+- lzfse against the C reference, on Linux only.
+
+`assetutil` and the Simulator are used only in compare mode and format-watch runs.
+
+**Bytes are reported, never required.** `actool` is not byte-stable itself, and byte equality would mean reproducing choices that no source of fact describes (deepmap2, packing, `NameIdentifier` values) and the CgBI form that milestone 1 does not write.
+
+**The limit, said plainly:** a reader written from the same spec as the writer checks that the two agree, not that the format is right. Compare mode and the Proven builds check that.
+
+## 5. Future Xcode changes
+
+- **A fixed format.** The compiler writes one format version, the one it was proven with. The spec records its header values. It does not follow the newest `actool`.
+- **A watcher that costs no macOS minute.** A weekly Linux job reads the Xcode builds listed for GitHub's macOS runner image. When a new one appears, it fails a check that names it.
+- **The format-watch run**, one `RUN` per new Xcode build, about 3 to 4 macOS minutes:
+  - the new `actool` compiles the public sample catalogs, and its header fields and entry kinds are compared with the spec;
+  - the new Xcode's `assetutil` (rung 1 and thinning) and the newest iOS Simulator (rung 2) read winCode's files for the same inputs.
+- **What a finding does:**
+  - A changed header field or a new entry kind updates the spec before any code changes.
+  - A reader that refuses winCode's file turns the compiler off, so catalogs go back to the job until it is fixed.
+- **A change already in sight:** Icon Composer `.icon` bundles, a newer source form of app icons that one surveyed project already compiles (section 9). It is out of scope. A Flutter template that starts using it would show up in the format-watch run's inputs.
+
+## 6. Clean room and sources
+
+**The A side reads only:**
+- **`actool` output of public catalogs:** the cloud job's result for `samples/plugins_demo` (run 49247679675, kept on the PC under its hash, `9b03a029…`), the four earlier oracle and proof runs recorded in `docs/formats/`, and the observation runs of section 7;
+- **Apple's public documents:**
+  - the `actool(1)` and `assetutil(1)` manual pages;
+  - the Asset Catalog Format Reference (for `Contents.json`);
+  - WWDC 2018 session 227;
+  - for CgBI, Apple's patent family US 7,716,166 B2 and US 8,195,622 B2, and the comments of Apple's engineer in the W3C PNG specification's issue 45;
+- **Apple's open-source lzfse**, `lzfse/lzfse`, BSD-3-Clause;
+- **the PNG and deflate standards;**
+- **one hint source:** dine-accord's `docs/` (MIT), below.
+
+**The hint source, for the legal review:**
+
+| Field | Value |
+| --- | --- |
+| What | The documentation folder of dine-accord, a Rust `Assets.car` compiler and reader |
+| Where | https://github.com/MiloLug/dine-accord/tree/main/docs |
+| Licence | MIT (the repository's `LICENSE`, checked through GitHub's API on 2026-12-20) |
+| Its own provenance statement | "Every fact here is read from actool output: the corpus listed in `tests/corpus/corpus.toml` (CoreUI 308 to 1010; macOS, iOS, tvOS and Mac Catalyst) and other `Assets.car` files committed to public GitHub repositories, named where cited." (`docs/format.md`). That cannot be checked from outside |
+| How winCode uses it | Only to decide what an observation run looks at. A fact enters winCode's spec only when a winCode observation run shows it, and the spec cites that run, naming the document as the hint. No text or code is copied from it |
+| Seen so far | Two lines about tree nodes, read while checking the provenance statement on 2026-12-20. The spec marks the one fact they hinted at, which the public sample confirmed |
+
+**Not read at all,** whatever their licence, because they come from disassembling or class-dumping Apple software, or build on sources that did:
+- dbg.re's "A Deep Dive into Apple's .car File Format" (2026);
+- Timac's "Reverse engineering the .car file format" (2018) and CARParser;
+- ThemeEngine;
+- xcbuild's `libcar` (its `car_format.h` carries ThemeEngine's copyright);
+- AssetKit (its first pull request says it was written "against the public reverse-engineering writeups by Timac (2018) and dbg.re (2026)");
+- osxbom (it ships a disassembly of Apple's `lsbom`);
+- the CoreUI-API tools: cartool, acextract, Asset Catalog Tinkerer, Samra, cartools, QLCARFiles;
+- for CgBI:
+  - the bit meanings that other commenters give in the W3C issue (they rest on a decompile of Apple's `pngcrush`);
+  - upstream pngcrush's notes (partly from the `strings` of Apple's binary);
+  - the Apple Wiki page (CC BY-SA; "reverse-engineered", method not given).
+
+Third-party CgBI readers and writers that do not say how their authors learned the format are not used either: stb_image, pngdefry, pincrush, swift-png, PNGDecrush, go-png-cgbi, iospng, ipin.py and iPyPNG. None states an outputs-only origin, so none qualifies as a hint source.
+
+**For the legal review, on CgBI:**
+- **The patent family.** US 7,716,166 B2 and US 8,195,622 B2 describe the CgBI form.
+  - Google Patents lists both as lapsed for unpaid fees, in 2018 and 2016, and calls its status data an assumption.
+  - A PCT filing (PCT/US2007/026075) exists, and no foreign counterpart was checked.
+  - **Milestone 1 writes no CgBI** (decision of 2026-12-20), so this review does not block it. A CgBI writer would come only after the review, under an amendment of this record.
+- **Apple's position.** In the W3C issue, Apple's engineer calls the chunk "deprecated" and says "ideally no new files should be created". Xcode 26.6's `actool` still writes it for a full-colour icon (the spec, section 11). The spec keeps those observations as facts about `actool`, and the format-watch run notices if a new Xcode stops writing it.
+
+**Background knowledge.** The A side's general knowledge of the format comes from sources it cannot name. It is used only as a guess of what to check. Every fact in the spec states the check that confirmed it on an observed file, and nothing is written from memory.
+
+**The B side** reads only `docs/formats/assets-car.md`, lzfse's source (for the port) and the PNG and deflate standards. It does not read the hint source, the observed files or any other project's code.
+
+**Code copied into winCode:** only Apple's lzfse (BSD-3-Clause, MIT-compatible), as a Dart port that keeps its notice. Nothing from any other project.
+
+**Never in the public repo:** `actool`'s output. The spec records observations as text, as the earlier notes do. The files stay in the private test repository and on the PC. The measured app's stored result (`39dd07e0…`) is not a source: its app catalog is the owner's art, and its package catalogs came from a run in the owner's repository.
+
+## 7. Observe, then the spec, then code
+
+Before any compiler code there is one observation run: `RUN`, the private test repository, about 3 to 4 macOS minutes, run by the maintainer from the Actions page.
+- `actool` compiles generated catalogs, each differing from another in one thing. The list is in the spec, "The observation run".
+- The artifact stays private. The spec records what it shows.
+- The B side starts only when the spec's milestone 1 sections have no blocking open question.
+
+Compare mode, the format-watch runs and the two Proven builds come after, each with its own `RUN` or `UPLOAD`.
+
+## 8. The work, in order
+
+The implementation plan (a local spec under `.scratch/`, made with the issue-tracker skill) breaks this down. In outline:
+
+1. The observation run; the spec completed for milestone 1.
+2. lzfse step A: the decoder port and the uncompressed-block writer, checked against the C reference on Linux.
+3. The PNG decoder, and the plain PNG writer for the loose icons.
+4. The container and the catalog blocks: writer and reader.
+5. Reading the catalog: the closed list, the settings, the partial `Info.plist`, the loose icon PNGs.
+6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
+7. Compare mode in the cloud job, and its run on step A's output (`RUN`).
+8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
+9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
+10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
+11. The Linux watcher and the format-watch run, at any point after step 4.
+
+## 9. What the survey found
+
+Checked on 2026-12-20. "Checked" means the licence or the quoted sentence was read through GitHub's API. The rest is the survey's reading of the projects' own pages.
+
+| Project | Licence | What it is | Used by winCode |
+| --- | --- | --- | --- |
+| [MiloLug/dine-accord](https://github.com/MiloLug/dine-accord) | MIT (checked) | Rust compiler and reader. The broadest coverage: image sets, colours, data, vectors, app icons, atlases, deepmap2, lzfse. No App Store or device acceptance claimed | Its `docs/` as the one hint source; no code |
+| [xtool-org/AssetKit](https://github.com/xtool-org/AssetKit) | MIT (checked), vendors lzfse (BSD-3-Clause) | Swift compiler, CoreUI 970. A fix for uploads stuck in processing merged on 2026-12-18 and not independently verified. xtool's pull request 325 to use it is an open draft (checked) | Not read (its lineage cites dbg.re). If xtool merges it, a later update of `third_party/xtool` would carry it. winCode would not call it unless this record changes |
+| [facebookarchive/xcbuild](https://github.com/facebookarchive/xcbuild) | BSD-3-Clause (the PATENTS file was removed in 2019) | C++, old format (CoreUI 305), zlib only, archived in 2021 | Not read |
+| albertogferrario/ios-car-writer | BSD-3-Clause | A fork of xcbuild's `libcar` | Not read |
+| [blacktop/ipsw](https://github.com/blacktop/ipsw), skytoup/car-parser, devcxm/carfile-go, Timac/CARParser | MIT (checked, CARParser per the survey) | Readers | Not read |
+| iineva/bom | No licence | Reader | Not read |
+| bomutils, stuckliste | GPL-2.0-or-later, GPL-3.0 | BOM only | Not read |
+| `apple-bom` (indygreg/apple-platform-rs) | MIT or Apache-2.0 | BOM reader; writer work in progress | Not read |
+| [lzfse/lzfse](https://github.com/lzfse/lzfse) | BSD-3-Clause (checked) | Apple's reference compressor | Ported (section 2) |
+
+## Consequences
+
+- An app whose only catalog is in scope builds with no Mac at all once the default flips. Changing its icon costs no macOS minute.
+- The cloud job stays: for package catalogs, for out-of-scope app catalogs, and as the oracle of compare mode and the format-watch runs.
+- New code to keep: the compiler, a reader, a PNG decoder and writer, and an lzfse port, all in `wincode_core`. The closed list grows only by milestone, each step backed by an observation.
+- The loose icon PNGs differ from Xcode's in form (plain against CgBI) as well as in pixels. Build 21 is the first test of that at App Store Connect. A refusal sends every app catalog back to the cloud job until CgBI has been through the legal review.
+- Build 21's app catalog is large (about 8 MB of icon in uncompressed lzfse blocks). Build 22 is the first with the encoder.
+- Each new Xcode build costs one format-watch run. A finding in it can turn the compiler off until the spec and the code catch up.
+- The everyday check proves agreement with the spec, not with Apple. Only compare mode and Proven builds do that, and they need `RUN` and `UPLOAD`.
+- ADR-0017 is amended in one place: the producer of a `.car` (section 3). ADR-0016 gains compare mode as an option of the job.
+
+## Alternatives considered
+
+- **Adopt dine-accord or AssetKit now.**
+  - Neither is Proven at App Store Connect.
+  - AssetKit's lineage runs through a writeup made by disassembling CoreUI.
+  - dine-accord's black-box claim cannot be checked; it is a month old, and its Windows build is untested.
+  - Either one adds a second language's toolchain to every build.
+  - Kept as candidate producers for package catalogs, each under its own record and the same compare mode and Proven gate.
+- **Byte equality with `actool`.** `actool` is not byte-stable itself, and it would mean reproducing deepmap2, packing and `NameIdentifier` values from no source of fact, again for each Xcode build.
+- **CgBI loose icon PNGs in milestone 1, as `actool` writes them.** They are the only form Proven so far. But the CgBI patent family must not block milestone 1, and Apple's engineer calls the chunk deprecated. Kept as a later option, after the legal review.
+- **The lzfse encoder before both Proven builds.** Both builds would then carry the form that ships. Rejected so that build 21 tests the container, the catalog blocks and the plain PNGs without the encoder, and build 22 adds only the encoder.
+- **Everything in one milestone** (vectors, packing, package catalogs). The longest path to the first Proven build, for files the cloud job already makes.
+- **deepmap2 for image sets, as `actool` does.** Only the hint source describes it, and one form keeps the reader and the writer small.
+- **zlib from Dart's own library.** No code to write, but modern `actool` was never seen to write it, and the principle is one observed form.
+- **A scheduled macOS run** to catch format changes. It would spend minutes without the maintainer's `RUN`. The Linux watcher costs nothing until something changes.
+- **Apple's tool strings in the header.** A false value, which ADR-0011 rule 2 forbids, unless a reader is shown to need it.
+- **Adding the `image` package for PNG.** A new dependency for a few hundred lines on top of Dart's zlib.
