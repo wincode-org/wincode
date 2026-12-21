@@ -414,5 +414,7 @@ One run of the oracle workflow in the private test repository (`RUN`, about 3 to
 | N: A + C + K in one catalog | A, C, K | attribute order, dimension2, block order |
 | O: C with an empty 2x and 3x slot in `Contents.json` | C | empty slots |
 | P: N compiled twice | N | determinism for catalogs without appearances |
+| Q: 600 colour sets named `c000` to `c599`, with generated values | — | trees bigger than one node (question 9), and enough `NameIdentifier` values to test how they are derived (question 4) |
+| S: C with an `sRGB` chunk (rendering intent 0) | C | whether an `sRGB` chunk changes `actool`'s output: the closed list lets one in (section 1), and it was never observed |
 
 Inputs that the closed list does not include (16-bit, ICC profiles, `gAMA` without `sRGB`) are in a second, optional part of the same run. They are kept out of scope until it shows that `actool` ignores the chunk.
