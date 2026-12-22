@@ -66,6 +66,17 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
   None of these was observed.
 
+**PNG chunks and sizes.** These are the maintainer's decisions of 2026-12-22, merged with the PNG code (#80). They are choices, not observations.
+- **Read:** `IHDR`, `PLTE` (in a palette image), `tRNS`, `sRGB`, `gAMA`, `IDAT` and `IEND`.
+- **Passed over, whatever they hold:** `pHYs`, `tEXt`, `zTXt`, `iTXt`, `tIME`, `bKGD`, `hIST` and `sPLT`.
+- **Any other chunk** puts the PNG out of scope, and the reason names it.
+- **Also out of scope:**
+  - a grey or palette image of 1, 2 or 4 bits (for a palette image, "8 bits per channel" above includes its indices);
+  - a `PLTE` in an RGB or RGBA image;
+  - a `tRNS` in either of the two extra cases, (a) and (b);
+  - bytes after `IEND`;
+  - more than 64,000,000 pixels (width × height).
+
 **What R5 showed about inputs at the edge of that list** (each against C, one opaque 48 × 48 RGB PNG at 1x):
 
 | Input | Result | Status |
