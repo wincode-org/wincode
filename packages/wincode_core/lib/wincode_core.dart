@@ -167,6 +167,14 @@ export 'src/pc_build_steps.dart'
         unzipOnce;
 export 'src/plist.dart'
     show PlistMap, parsePlist, parsePlistBytes, writePlist, writePlistBinary;
+export 'src/png.dart'
+    show
+        PngImage,
+        PngOutOfScopeException,
+        RgbaImage,
+        decodePng,
+        downscalePng,
+        encodePng;
 export 'src/resource_bundle.dart'
     show
         declaredIosTarget,

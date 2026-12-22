@@ -1,0 +1,542 @@
+// PNG for the catalog compiler (ADR-0018): reading the inputs, writing the loose icon PNGs, and shrinking them. The file
+// format is the PNG specification (https://www.w3.org/TR/png-3/); which files are accepted and what is written is
+// docs/formats/assets-car.md, sections 1 and 13.
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'zip.dart' show crc32;
+
+/// 8-bit RGBA pixels with straight (not premultiplied) alpha, rows top down.
+class RgbaImage {
+  /// Throws an [ArgumentError] unless [rgba] holds [width] x [height] pixels, of at least 1 x 1.
+  RgbaImage(this.width, this.height, this.rgba) {
+    if (width < 1 || height < 1 || rgba.length != width * height * 4) {
+      throw ArgumentError('${rgba.length} bytes of RGBA for $width x $height');
+    }
+  }
+
+  final int width;
+  final int height;
+  final Uint8List rgba;
+
+  /// Whether every pixel's alpha is 255.
+  bool get opaque {
+    for (var i = 3; i < rgba.length; i += 4) {
+      if (rgba[i] != 255) return false;
+    }
+    return true;
+  }
+}
+
+/// What a PNG file holds.
+class PngImage extends RgbaImage {
+  PngImage(
+    super.width,
+    super.height,
+    super.rgba, {
+    required this.grey,
+    required this.hasAlpha,
+  });
+
+  /// Whether the file is greyscale (colour type 0 or 4).
+  final bool grey;
+
+  /// Whether the file has an alpha channel (colour type 4 or 6) or a `tRNS` chunk. Its pixels can still all be opaque.
+  final bool hasAlpha;
+}
+
+/// A PNG that is sound but not on the closed list (docs/formats/assets-car.md, section 1), so the cloud job compiles
+/// its catalog. A damaged file is a [FormatException] instead.
+class PngOutOfScopeException implements Exception {
+  PngOutOfScopeException(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'PNG out of scope: $reason';
+}
+
+const _signature = [137, 80, 78, 71, 13, 10, 26, 10];
+
+/// The chunks that decodePng reads, and those that it passes over because they change no pixel. A file with any other
+/// chunk is out of scope.
+const _handledChunks = {
+  'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'sRGB', 'gAMA', //
+};
+const _ignoredChunks = {
+  'pHYs', 'tEXt', 'zTXt', 'iTXt', 'tIME', 'bKGD', 'hIST', 'sPLT', //
+};
+
+/// The most pixels that are read, to bound memory.
+const _maxPixels = 64000000;
+
+/// The only gamma that is accepted: 1/2.2.
+const _gamma = 45455;
+
+/// The samples a pixel has, by colour type: grey, RGB, palette index, grey and alpha, RGBA.
+const _channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4};
+
+/// The bit depths that the specification allows for each colour type.
+const _bitDepths = {
+  0: {1, 2, 4, 8, 16},
+  2: {8, 16},
+  3: {1, 2, 4, 8},
+  4: {8, 16},
+  6: {8, 16},
+};
+
+/// The seven passes of Adam7 as (x0, y0, dx, dy), and the one pass of an image that is not interlaced.
+const _adam7 = [
+  (0, 0, 8, 8),
+  (4, 0, 8, 8),
+  (0, 4, 4, 8),
+  (2, 0, 4, 4),
+  (0, 2, 2, 4),
+  (1, 0, 2, 2),
+  (0, 1, 1, 2),
+];
+const _wholeImage = [(0, 0, 1, 1)];
+
+typedef _Chunk = ({String type, Uint8List body});
+
+/// Reads a PNG file that is on the closed list. Throws a [FormatException] for a damaged file, and a
+/// [PngOutOfScopeException] for one that is not on the list. The image data of a file out of scope is not inflated, so
+/// damage inside it is not found.
+PngImage decodePng(Uint8List bytes) {
+  final chunks = _chunks(bytes);
+  _checkStructure(chunks);
+  for (final chunk in chunks) {
+    if (!_handledChunks.contains(chunk.type) &&
+        !_ignoredChunks.contains(chunk.type)) {
+      throw PngOutOfScopeException('the chunk ${chunk.type}');
+    }
+  }
+  Uint8List? body(String type) =>
+      chunks.where((c) => c.type == type).firstOrNull?.body;
+
+  final header = ByteData.sublistView(body('IHDR')!);
+  final width = header.getUint32(0);
+  final height = header.getUint32(4);
+  final bitDepth = header.getUint8(8);
+  final colourType = header.getUint8(9);
+  final interlace = header.getUint8(12);
+  final palette = body('PLTE');
+  final trns = body('tRNS');
+  final gamma = body('gAMA');
+  final srgb = body('sRGB') != null;
+
+  Never outOfScope(String reason) => throw PngOutOfScopeException(reason);
+  if (palette != null && colourType != 3) {
+    outOfScope('the chunk PLTE in an RGB image');
+  }
+  if (bitDepth < 8) outOfScope('$bitDepth bits');
+  if (bitDepth == 16) {
+    // The one 16-bit case: RGB samples that are 8-bit values written twice.
+    if (colourType != 2) outOfScope('16 bits with colour type $colourType');
+    if (srgb) outOfScope('16 bits with an sRGB chunk');
+    if (gamma != null) outOfScope('16 bits with a gAMA chunk');
+    if (trns != null) outOfScope('16 bits with a tRNS chunk');
+    if (interlace == 1) outOfScope('16 bits, interlaced');
+  }
+  if (gamma != null) {
+    // The one gAMA case: alone, on 8-bit RGB that is not interlaced.
+    final value = ByteData.sublistView(gamma).getUint32(0);
+    if (value != _gamma) outOfScope('gAMA with the value $value');
+    if (colourType != 2) outOfScope('gAMA with colour type $colourType');
+    if (interlace == 1) outOfScope('gAMA on an interlaced image');
+    if (srgb) outOfScope('gAMA beside sRGB');
+    if (trns != null) outOfScope('gAMA with a tRNS chunk');
+  }
+  if (width * height > _maxPixels) {
+    outOfScope('$width x $height is more than 64 megapixels');
+  }
+
+  // Each pass holds every dx-th pixel of every dy-th row from (x0, y0), filtered as an image of its own.
+  final pixelBytes = _channels[colourType]! * (bitDepth == 16 ? 2 : 1);
+  final passes = [
+    for (final (x0, y0, dx, dy) in interlace == 1 ? _adam7 : _wholeImage)
+      if (width > x0 && height > y0)
+        (
+          x0: x0,
+          y0: y0,
+          dx: dx,
+          dy: dy,
+          width: (width - x0 + dx - 1) ~/ dx,
+          height: (height - y0 + dy - 1) ~/ dy,
+        ),
+  ];
+  final data = BytesBuilder(copy: false);
+  for (final chunk in chunks.where((c) => c.type == 'IDAT')) {
+    data.add(chunk.body);
+  }
+  final raw = _inflate(
+    data.takeBytes(),
+    passes.fold(0, (sum, p) => sum + p.height * (1 + p.width * pixelBytes)),
+  );
+
+  var samples = Uint8List(width * height * pixelBytes);
+  var offset = 0;
+  for (final pass in passes) {
+    final rowBytes = pass.width * pixelBytes;
+    final rows = _unfilter(raw, offset, rowBytes, pass.height, pixelBytes);
+    offset += pass.height * (1 + rowBytes);
+    for (var y = 0; y < pass.height; y++) {
+      for (var x = 0; x < pass.width; x++) {
+        final to =
+            ((pass.y0 + y * pass.dy) * width + pass.x0 + x * pass.dx) *
+            pixelBytes;
+        samples.setRange(
+          to,
+          to + pixelBytes,
+          rows,
+          (y * pass.width + x) * pixelBytes,
+        );
+      }
+    }
+  }
+  if (bitDepth == 16) {
+    for (var i = 0; i < samples.length; i += 2) {
+      if (samples[i] != samples[i + 1]) {
+        outOfScope('16-bit samples whose two bytes differ');
+      }
+    }
+    samples = Uint8List.fromList([
+      for (var i = 0; i < samples.length; i += 2) samples[i],
+    ]);
+  }
+  return PngImage(
+    width,
+    height,
+    _toRgba(samples, colourType, palette, trns),
+    grey: colourType == 0 || colourType == 4,
+    hasAlpha: colourType == 4 || colourType == 6 || trns != null,
+  );
+}
+
+/// Writes [image] as the plain PNG of the loose icons (section 13): `IHDR` (8 bits, colour type 6, not interlaced),
+/// `sRGB` (rendering intent 0), one zlib `IDAT` with no filter on any row, and `IEND`.
+Uint8List encodePng(RgbaImage image) {
+  final stride = image.width * 4;
+  final rows = Uint8List(image.height * (1 + stride));
+  for (var y = 0; y < image.height; y++) {
+    final row = y * (1 + stride) + 1; // after the filter type, which stays 0
+    rows.setRange(row, row + stride, image.rgba, y * stride);
+  }
+  final header = ByteData(13)
+    ..setUint32(0, image.width)
+    ..setUint32(4, image.height)
+    ..setUint8(8, 8)
+    ..setUint8(9, 6);
+  final out = BytesBuilder()..add(_signature);
+  for (final (type, body) in [
+    ('IHDR', header.buffer.asUint8List()),
+    ('sRGB', Uint8List(1)),
+    ('IDAT', ZLibCodec(level: 6).encode(rows)),
+    ('IEND', const <int>[]),
+  ]) {
+    final typed = Uint8List.fromList([...type.codeUnits, ...body]);
+    final length = ByteData(4)..setUint32(0, body.length);
+    final crc = ByteData(4)..setUint32(0, crc32(typed));
+    out
+      ..add(length.buffer.asUint8List())
+      ..add(typed)
+      ..add(crc.buffer.asUint8List());
+  }
+  return out.takeBytes();
+}
+
+/// [image] shrunk to [width] x [height] by area: each new pixel is the average of the old ones it covers, each weighted
+/// by the part of it that is covered and by its alpha, on the sRGB values as they are stored. It uses integers only and
+/// rounds half up, so every platform gives the same bytes. A pixel whose alpha comes out as 0 is 0, 0, 0, 0. Throws an
+/// [ArgumentError] for a side of 0, or longer than the image's.
+RgbaImage downscalePng(RgbaImage image, int width, int height) {
+  if (width < 1 || height < 1 || width > image.width || height > image.height) {
+    throw ArgumentError(
+      '${image.width} x ${image.height} cannot be shrunk to $width x $height',
+    );
+  }
+  // Lengths are counted in units that make every edge a whole number: across, an old pixel is `width` long and a new
+  // one `image.width`; down, `height` and `image.height`. So the parts that a new pixel covers add up to [area].
+  final area = image.width * image.height;
+  final out = Uint8List(width * height * 4);
+  for (var y = 0; y < height; y++) {
+    final top = y * image.height;
+    final bottom = top + image.height;
+    for (var x = 0; x < width; x++) {
+      final left = x * image.width;
+      final right = left + image.width;
+      var alpha = 0;
+      var red = 0;
+      var green = 0;
+      var blue = 0;
+      for (var sy = top ~/ height; sy * height < bottom; sy++) {
+        final tall =
+            min(bottom, (sy + 1) * height) - max<int>(top, sy * height);
+        for (var sx = left ~/ width; sx * width < right; sx++) {
+          final wide =
+              min(right, (sx + 1) * width) - max<int>(left, sx * width);
+          final from = (sy * image.width + sx) * 4;
+          final weight = wide * tall * image.rgba[from + 3];
+          alpha += weight;
+          red += weight * image.rgba[from];
+          green += weight * image.rgba[from + 1];
+          blue += weight * image.rgba[from + 2];
+        }
+      }
+      // n / d rounded half up is (2n + d) ~/ 2d.
+      final a = (2 * alpha + area) ~/ (2 * area);
+      if (a == 0) continue;
+      final to = (y * width + x) * 4;
+      out[to] = (2 * red + alpha) ~/ (2 * alpha);
+      out[to + 1] = (2 * green + alpha) ~/ (2 * alpha);
+      out[to + 2] = (2 * blue + alpha) ~/ (2 * alpha);
+      out[to + 3] = a;
+    }
+  }
+  return RgbaImage(width, height, out);
+}
+
+/// The chunks of a file, in order, each with its CRC checked: from the signature to `IEND`, with nothing after it.
+List<_Chunk> _chunks(Uint8List bytes) {
+  if (bytes.length < 8 ||
+      !Iterable<int>.generate(8).every((i) => bytes[i] == _signature[i])) {
+    throw const FormatException('not a PNG file');
+  }
+  final view = ByteData.sublistView(bytes);
+  final chunks = <_Chunk>[];
+  var at = 8;
+  while (chunks.isEmpty || chunks.last.type != 'IEND') {
+    // A chunk is its length, its type, that many bytes and their CRC.
+    if (bytes.length - at < 12 || view.getUint32(at) > bytes.length - at - 12) {
+      throw const FormatException('the file is cut short');
+    }
+    final end = at + 8 + view.getUint32(at);
+    final type = String.fromCharCodes(bytes, at + 4, at + 8);
+    if (!RegExp(r'^[A-Za-z]{4}$').hasMatch(type)) {
+      throw const FormatException('a chunk type is not four letters');
+    }
+    if (crc32(Uint8List.sublistView(bytes, at + 4, end)) !=
+        view.getUint32(end)) {
+      throw FormatException('the CRC of the chunk $type is wrong');
+    }
+    chunks.add((type: type, body: Uint8List.sublistView(bytes, at + 8, end)));
+    at = end + 4;
+  }
+  if (at != bytes.length) {
+    throw const FormatException('there are bytes after IEND');
+  }
+  return chunks;
+}
+
+/// The specification's rules for the chunks that are read: which must be there, how often, in what order, and how long.
+void _checkStructure(List<_Chunk> chunks) {
+  Never damaged(String what) => throw FormatException(what);
+  // A chunk that is not known here is left to the scope check, wherever it is: a CgBI file has one before IHDR.
+  final known = [
+    for (final c in chunks)
+      if (_handledChunks.contains(c.type) || _ignoredChunks.contains(c.type))
+        c.type,
+  ];
+  if (known.first != 'IHDR') damaged('the first chunk is not IHDR');
+  for (final type in ['IHDR', 'PLTE', 'tRNS', 'sRGB', 'gAMA']) {
+    if (known.indexOf(type) != known.lastIndexOf(type)) {
+      damaged('there are two $type chunks');
+    }
+  }
+  final types = [for (final c in chunks) c.type];
+  final first = types.indexOf('IDAT');
+  if (first < 0) damaged('there is no IDAT');
+  final last = types.lastIndexOf('IDAT');
+  if (types.sublist(first, last).any((t) => t != 'IDAT')) {
+    damaged('the IDAT chunks are not together');
+  }
+  if (chunks.last.body.isNotEmpty) damaged('IEND is not empty');
+
+  Uint8List? body(String type) =>
+      chunks.where((c) => c.type == type).firstOrNull?.body;
+  final header = body('IHDR')!;
+  if (header.length != 13) damaged('IHDR is not 13 bytes');
+  final view = ByteData.sublistView(header);
+  for (final side in [view.getUint32(0), view.getUint32(4)]) {
+    if (side == 0 || side > 0x7FFFFFFF) damaged('a side of $side pixels');
+  }
+  final bitDepth = header[8];
+  final colourType = header[9];
+  if (!(_bitDepths[colourType]?.contains(bitDepth) ?? false)) {
+    damaged('$bitDepth bits with colour type $colourType');
+  }
+  if (header[10] != 0 || header[11] != 0 || header[12] > 1) {
+    damaged('an unknown compression, filter or interlace method');
+  }
+
+  /// Whether [type] is after the chunk [other], both being there.
+  bool after(String type, String other) {
+    final at = types.indexOf(type);
+    final before = types.indexOf(other);
+    return at >= 0 && before >= 0 && at > before;
+  }
+
+  final palette = body('PLTE');
+  if (palette == null) {
+    if (colourType == 3) damaged('a palette image has no PLTE');
+  } else {
+    if (colourType == 0 || colourType == 4) damaged('a grey image has a PLTE');
+    final most = colourType == 3 ? 1 << bitDepth : 256;
+    if (palette.isEmpty ||
+        palette.length % 3 != 0 ||
+        palette.length > most * 3) {
+      damaged('a PLTE of ${palette.length} bytes');
+    }
+    if (after('PLTE', 'IDAT')) damaged('PLTE is after IDAT');
+  }
+  final trns = body('tRNS');
+  if (trns != null) {
+    final length = switch (colourType) {
+      0 => trns.length == 2,
+      2 => trns.length == 6,
+      3 => trns.length * 3 <= palette!.length,
+      _ => false,
+    };
+    if (!length) damaged('a tRNS of ${trns.length} bytes');
+    if (after('tRNS', 'IDAT') || after('PLTE', 'tRNS') && colourType == 3) {
+      damaged('tRNS is out of place');
+    }
+  }
+  final srgb = body('sRGB');
+  if (srgb != null && (srgb.length != 1 || srgb[0] > 3)) {
+    damaged('a bad sRGB chunk');
+  }
+  final gamma = body('gAMA');
+  if (gamma != null && gamma.length != 4) damaged('a bad gAMA chunk');
+  for (final type in ['sRGB', 'gAMA']) {
+    if (after(type, 'IDAT') || after(type, 'PLTE')) {
+      damaged('$type is out of place');
+    }
+  }
+}
+
+/// Inflates the zlib stream [data] to the [size] bytes that the header says, and no more is kept.
+Uint8List _inflate(Uint8List data, int size) {
+  final out = BytesBuilder(copy: false);
+  final input = ZLibDecoder().startChunkedConversion(_Bounded(out, size));
+  input.add(data);
+  input.close();
+  if (out.length != size) {
+    throw const FormatException('less image data than the header says');
+  }
+  return out.takeBytes();
+}
+
+class _Bounded implements Sink<List<int>> {
+  _Bounded(this._out, this._size);
+
+  final BytesBuilder _out;
+  final int _size;
+
+  @override
+  void add(List<int> data) {
+    if (_out.length + data.length > _size) {
+      throw const FormatException('more image data than the header says');
+    }
+    _out.add(data);
+  }
+
+  @override
+  void close() {}
+}
+
+/// Undoes the filters of [height] rows of [rowBytes] bytes each, read from [raw] at [offset], where each row is its
+/// filter type and then its bytes. A pixel is [bpp] bytes.
+Uint8List _unfilter(
+  Uint8List raw,
+  int offset,
+  int rowBytes,
+  int height,
+  int bpp,
+) {
+  final out = Uint8List(rowBytes * height);
+  var at = offset;
+  for (var y = 0; y < height; y++) {
+    final filter = raw[at++];
+    if (filter > 4) throw FormatException('a row has the filter type $filter');
+    final row = y * rowBytes;
+    for (var i = row; i < row + rowBytes; i++) {
+      // The byte one pixel to the left, the one above, and the one above that left one; zero outside the image.
+      final a = i - row >= bpp ? out[i - bpp] : 0;
+      final b = y > 0 ? out[i - rowBytes] : 0;
+      final c = y > 0 && i - row >= bpp ? out[i - rowBytes - bpp] : 0;
+      // A Uint8List keeps the low byte of the sum, which is the addition modulo 256 that the filters are defined with.
+      out[i] =
+          raw[at++] +
+          switch (filter) {
+            0 => 0,
+            1 => a,
+            2 => b,
+            3 => (a + b) >> 1,
+            _ => _paeth(a, b, c),
+          };
+    }
+  }
+  return out;
+}
+
+/// The Paeth predictor: whichever of [a], [b] and [c] is closest to a + b - c, in that order on a tie.
+int _paeth(int a, int b, int c) {
+  final pa = (b - c).abs();
+  final pb = (a - c).abs();
+  final pc = (a + b - 2 * c).abs();
+  if (pa <= pb && pa <= pc) return a;
+  return pb <= pc ? b : c;
+}
+
+/// The RGBA pixels of [samples], which are one byte each.
+Uint8List _toRgba(
+  Uint8List samples,
+  int colourType,
+  Uint8List? palette,
+  Uint8List? trns,
+) {
+  final channels = _channels[colourType]!;
+  final count = samples.length ~/ channels;
+  final rgba = Uint8List(count * 4);
+  // A tRNS of a grey or RGB image names one colour, in 16-bit values of which 8-bit images use the low byte.
+  final key = trns != null && (colourType == 0 || colourType == 2)
+      ? [for (var i = 1; i < trns.length; i += 2) trns[i]]
+      : null;
+  for (var p = 0; p < count; p++) {
+    final s = p * channels;
+    var r = samples[s];
+    var g = r;
+    var b = r;
+    var a = 255;
+    switch (colourType) {
+      case 0:
+        if (key != null && r == key[0]) a = 0;
+      case 2:
+        g = samples[s + 1];
+        b = samples[s + 2];
+        if (key != null && r == key[0] && g == key[1] && b == key[2]) a = 0;
+      case 3:
+        final index = r;
+        if (index * 3 >= palette!.length) {
+          throw const FormatException('a pixel is past the end of the palette');
+        }
+        r = palette[index * 3];
+        g = palette[index * 3 + 1];
+        b = palette[index * 3 + 2];
+        if (trns != null && index < trns.length) a = trns[index];
+      case 4:
+        a = samples[s + 1];
+      case 6:
+        g = samples[s + 1];
+        b = samples[s + 2];
+        a = samples[s + 3];
+    }
+    rgba[p * 4] = r;
+    rgba[p * 4 + 1] = g;
+    rgba[p * 4 + 2] = b;
+    rgba[p * 4 + 3] = a;
+  }
+  return rgba;
+}

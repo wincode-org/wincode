@@ -23,6 +23,31 @@ Uint8List _generated(int count, int seed) {
   return out;
 }
 
+/// A 1024 x 1024 icon with a flat area, gradients and noise, opaque and not, so that both the averaging and the
+/// compression have something to differ on.
+RgbaImage _icon() {
+  const side = 1024;
+  final noise = _generated(side * side * 4, 11);
+  final rgba = Uint8List(side * side * 4);
+  for (var y = 0; y < side; y++) {
+    for (var x = 0; x < side; x++) {
+      final i = (y * side + x) * 4;
+      final pixel = switch ((x < side ~/ 2, y < side ~/ 2)) {
+        (true, true) => const [200, 40, 90, 255],
+        (false, true) => [x, y, x + y, 255],
+        (true, false) => Uint8List.sublistView(noise, i, i + 4),
+        (false, false) => [x, 99, y, x],
+      };
+      rgba.setRange(i, i + 4, pixel);
+    }
+  }
+  return RgbaImage(side, side, rgba);
+}
+
+bool _same(Uint8List a, Uint8List b) =>
+    a.length == b.length &&
+    Iterable<int>.generate(a.length).every((i) => a[i] == b[i]);
+
 void main() {
   var failed = false;
 
@@ -33,14 +58,25 @@ void main() {
     'lzfse-uncompressed-empty': Uint8List(0),
   }.entries) {
     final stream = lzfseEncodeUncompressed(entry.value);
-    final back = lzfseDecode(stream);
-    if (back.length != entry.value.length ||
-        !Iterable<int>.generate(back.length)
-            .every((i) => back[i] == entry.value[i])) {
+    if (!_same(lzfseDecode(stream), entry.value)) {
       stderr.writeln('${entry.key}: the stream does not decode to its input');
       failed = true;
     }
     print('${entry.key} ${sha256.convert(stream)}');
+  }
+
+  // PNG: the source and the two sizes of the loose icons shrunk from it, each as pixels and as the file written from
+  // them. The two are hashed apart: a difference in a file and not in its pixels comes from zlib.
+  final icon = _icon();
+  for (final side in [1024, 152, 120]) {
+    final image = downscalePng(icon, side, side);
+    final file = encodePng(image);
+    if (!_same(decodePng(file).rgba, image.rgba)) {
+      stderr.writeln('png-$side: the file does not decode to its pixels');
+      failed = true;
+    }
+    print('png-$side-pixels ${sha256.convert(image.rgba)}');
+    print('png-$side-file ${sha256.convert(file)}');
   }
   if (failed) exit(1);
 }
