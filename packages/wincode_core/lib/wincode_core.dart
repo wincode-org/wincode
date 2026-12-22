@@ -99,6 +99,7 @@ export 'src/ios_flavor.dart'
         flutterBuildChoice,
         flutterGeneratedSettings,
         readIosFlavor;
+export 'src/lzfse.dart' show lzfseDecode, lzfseEncodeUncompressed;
 export 'src/macho_check.dart' show Violation, checkAgainstSdk;
 export 'src/macho_diff.dart' show diffMachO;
 export 'src/macho_edit.dart' show removeRpaths, setInstallName;
