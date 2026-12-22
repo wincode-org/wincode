@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 0, 2026-12-20. Written by the A side for ADR-0018. **Not complete for milestone 1:** the observation run (ADR-0018, section 7) has not been made, and the B side does not start until "Blocking open questions" (section 14) is empty.
+Status: draft 1, 2026-12-22. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. This draft adds the observation run of ADR-0018, section 7 (R5), whose answers are in section 14. **Still not complete for milestone 1:** the B side does not start until "What still blocks the B side" (section 14) is settled.
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -15,6 +15,8 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 | R1 | Run 39513689791, a generated app icon | [assets-car-app-icon.md](assets-car-app-icon.md) |
 | R2 | Run 40176056812, the same plus a launch colour and a launch image | [assets-car-launch-assets.md](assets-car-launch-assets.md) |
 | R3, R4 | The capture run 44903169894 and the proof run 47323376814 | [assets-car-recipe.md](assets-car-recipe.md) |
+| R5 | The observation run: oracle workflow run 51082625614 (2026-12-22, commit `8f1243d` of the private test repository's observation branch, Xcode 26.6 (17F113), `actool` 24765). Its job compiled the 22 generated catalogs of section 15 (A to Q, S, X1 to X3) with the cloud job's recipe; `actool` exited 0 for all 22. Inputs regenerated from the same generator are byte-identical to the run's (685 files) | Private: the artifact (outputs and `assetutil` dumps). The generator is in the private test repository |
+| T | The A side's reader of these files: a private tool, written test first at two seams (reading a file; decoding an lzfse rendition with L's tool, built from source). Its tests check it against S1's values recorded here and against every `assetutil` dump of R5, and it stops on any byte it cannot account for | Private, outside every repository |
 | L | Apple's open-source lzfse, https://github.com/lzfse/lzfse, BSD-3-Clause | Public |
 | A1 | Apple's `actool(1)` and `assetutil(1)` manual pages | Public |
 | A2 | Apple's Asset Catalog Format Reference (2018), for `Contents.json` | Public |
@@ -26,7 +28,10 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 **Marks:**
 - **Observed:** read directly from the bytes.
 - **Inferred:** follows from observed numbers by arithmetic or comparison, with the check given.
-- **Open:** not known; section 14 says which observation answers it.
+- **Confirmed:** checked by T on every file where it applies: the 22 of R5 and the 2 of S1 ("24 catalogs"), against `assetutil`'s dump where it reports the field.
+- **Open:** not known; section 14 says what answers it.
+
+No observed file and no excerpt of one is in this repository. Only facts about them are, as text.
 
 Offsets count from 0. Each structure says its byte order. "LE" is little-endian, "BE" big-endian.
 
@@ -43,13 +48,27 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 | Set | Keys and values seen | Source |
 | --- | --- | --- |
 | App icon, single size | `images`: one entry with `filename`, `idiom` `universal`, `platform` `ios`, `size` `1024x1024`; `info` | S1 input, R1 |
-| App icon, per size | The entry list that `flutter create` writes. **Open:** not yet written down from the Flutter template's file and confirmed by an observation | — |
+| App icon, per size | `images`: the 19 entries of Flutter's template (Flutter 3.47.5), each with `filename`, `idiom` (`iphone` 9 times, `ipad` 9 times, `ios-marketing` once), `scale` (`1x`, `2x`, `3x`) and `size` (`20x20`, `29x29`, `40x40`, `60x60`, `76x76`, `83.5x83.5`, `1024x1024`), over 15 distinct files; `info`. `actool` compiled it with one notice: that the 76 × 76 1x icon applies only to iPad apps for iOS before 10.0 | R5 input M |
 | Image set | `images`: entries with `filename`, `idiom` `universal`, `scale` `1x`, `2x` or `3x`; `info` | S1 input (2x), R2 (1x, 2x, 3x) |
 | Colour set | `colors`: one entry with `idiom` `universal` and `color`, holding `color-space` `srgb` and `components` (`red`, `green`, `blue`, `alpha`) as decimal strings such as `"0.200"`; `info` | S1 input, R2 |
 
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
 **PNG files:** 8 bits per channel, any colour type, interlaced or not, with no colour chunk or only `sRGB` (ADR-0018, section 1).
+
+**What R5 showed about inputs at the edge of that list** (each against C, one opaque 48 × 48 RGB PNG at 1x):
+
+| Input | Result | Status |
+| --- | --- | --- |
+| S: C with an `sRGB` chunk | The whole `Assets.car` is byte-identical to C's | Confirmed: `actool` ignores it, so it stays in scope |
+| O: C with an empty 2x and 3x slot | Byte-identical to C's | Confirmed: empty slots add nothing |
+| X3: C with `gAMA` 45,455 (1/2.2) and no `sRGB` | Byte-identical to C's | Confirmed for that one gamma value only |
+| X1: C at 16 bits per channel, each sample the 8-bit value × 257 | Byte-identical to C's | Confirmed for samples that are exact 8-bit expansions only. How other 16-bit values become 8-bit is not shown |
+| X2: C with an ICC profile with Display P3 primaries | Two renditions: an 8-bit sRGB one, and a 16-bit one (`ARGB-16`, colour space extended sRGB) keyed `DisplayGamut` 1 (P3) | Confirmed: the profile is not ignored, so ICC profiles stay out of scope |
+| H: C as an 8-bit grey PNG | One rendition with the pixel format `GA8 ` (`assetutil`: Gray, colour space gray gamma 22) | Confirmed |
+| I: C as a palette PNG | One ARGB rendition, like C's | Confirmed |
+
+Whether X3 and X1 move the closed list is the maintainer's call (ADR-0018, section 1). This file records only what `actool` did.
 
 **Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3].
 
@@ -62,7 +81,16 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 | `AppIcon76x76@2x~ipad.png` | 57,321 bytes, 152 × 152 | The same |
 | `partial-Info.plist` | 713 bytes, an XML property list | `CFBundleIcons` → `CFBundlePrimaryIcon` → `CFBundleIconFiles` [`AppIcon60x60`], `CFBundleIconName` `AppIcon`; `CFBundleIcons~ipad` → `CFBundlePrimaryIcon` → `CFBundleIconFiles` [`AppIcon60x60`, `AppIcon76x76`], `CFBundleIconName` `AppIcon`. No other key. The same 713 bytes as R1's |
 
-The image set and the colour set produce no loose file and no key in the partial `Info.plist` [R2]. **Open:** what an app with only `--target-device iphone` gets.
+The image set and the colour set produce no loose file and no key in the partial `Info.plist` [R2].
+
+**With `--target-device iphone` alone** (R5, L against K; confirmed):
+- `Assets.car` holds only the phone renditions: one Icon Image and one MultiSized Image. L's Icon Image is byte-identical to K's phone one.
+- Both loose PNGs are still written, the `~ipad` one included, and both are byte-identical to K's.
+- In the partial `Info.plist`, `CFBundleIcons~ipad` keeps both `CFBundleIconFiles` and loses `CFBundleIconName`. `CFBundleIcons` is unchanged.
+
+**The loose PNGs' pixels** (R5; confirmed by decoding them against the generated sources):
+- **Single-size set (K, K2, N):** they match no source file, so `actool` downscales the 1,024 px image, as section 11 expected.
+- **Per-size set (M):** `AppIcon60x60@2x.png` is exactly the pixels of `Icon-App-60x60@2x.png`, not of the other 120 px file, `Icon-App-40x40@3x.png`. `AppIcon76x76@2x~ipad.png` is exactly `Icon-App-76x76@2x.png`. The given files are used as they are, re-encoded.
 
 ## 3. The container (BOM)
 
@@ -106,18 +134,25 @@ The app catalog has no dark variant and still has `APPEARANCEKEYS`, with one ent
 | Offset | Size | Value | Meaning, and the check |
 | --- | --- | --- | --- |
 | 0 | 4 | `tree` | Observed |
-| 4 | 4 | 1 | Open |
-| 8 | 4 | a block number | Observed: the tree's node |
+| 4 | 4 | 1 | Confirmed constant: 1 in every tree of the 24 catalogs. Meaning open |
+| 8 | 4 | a block number | Observed: the tree's root node |
 | 12 | 4 | 4,096, or 1,024 for `BITMAPKEYS` | Inferred: the node size (section 3, node) |
 | 16 | 4 | the number of entries | Checked against `assetutil`: `RENDITIONS` 5 and 2 (its entries after the header), `FACETKEYS` 2 and 1 (the asset names), `APPEARANCEKEYS` 1 and 2 (its `Appearances`) |
 | 20 | 1 | 1 for `BITMAPKEYS`, else 0 | Inferred: 1 when an entry's key is a number held in the node itself (section 8) |
 | 21 | 4 | the key length, or `FFFFFFFF` | Inferred: the length of every key when all keys have one length (`RENDITIONS` 18 and 16; `APPEARANCEKEYS` 15, the length of `UIAppearanceAny`; `FACETKEYS` of the plugin file 9, `DemoImage`). `FFFFFFFF` where lengths differ (`AppIcon` 7 and `LaunchBackground` 16; `UIAppearanceAny` 15 and `UIAppearanceDark` 16). 0 for `BITMAPKEYS` |
-| 25 | 4 | 0 | Open |
+| 25 | 4 | 0 | Confirmed constant: 0 in every tree of the 24 catalogs. Meaning open |
 
-**A node** is a block of its own:
-- **Layout:** a u16 1, a u16 entry count, a u32 0, a u32 0, then per entry a u32 value block and a u32 key block (all BE). In `BITMAPKEYS` the second u32 is the number itself, not a block (section 8). Every tree of S1 has a single node.
-- **Keys of one length:** the node holds them a second time, in entry order, starting 4 bytes after the last entry. The node block's length is then the node size plus the count times the key length: 4,186 = 4,096 + 5 × 18, 4,111 = 4,096 + 15, 4,105 = 4,096 + 9, 4,128 = 4,096 + 2 × 16. Otherwise it is exactly the node size. This rule was hinted by H1 (two lines seen while checking its provenance statement) and confirmed in S1 as shown.
-- **Entry order:** inferred to be ascending by key. `FACETKEYS` and `APPEARANCEKEYS` keys are in byte order, and `RENDITIONS` keys in the order of their attribute values (section 9). **Open:** whether readers need it.
+**A node** is a block of its own. All its integers are BE.
+- **The head:** a u16 kind (1 a leaf, 0 a branch), a u16 entry count, a u32 forward and a u32 backward link, then the entries.
+- **A leaf's entries:** per entry, a u32 value block and a u32 key block. In `BITMAPKEYS` the key u32 is the number itself, not a block (section 8). Then 4 zero bytes.
+- **A branch's entries:** per entry, a u32 child node and a u32 separator, then one more u32, the last child.
+  - A separator is the very key (the same block, or in `BITMAPKEYS` the same number) of the last entry of the subtree on its left.
+  - All subtrees under a branch have the same depth.
+  - Confirmed on Q's two-level `RENDITIONS`, `FACETKEYS` and `BITMAPKEYS`, whose 600 entries agree with `assetutil`.
+- **Links:** a leaf's forward and backward links are the next and the previous leaf, and 0 at the ends. A branch has 0 and 0. A single leaf therefore has 0 and 0, as in S1. Confirmed on every tree of the 24 catalogs.
+- **Keys of one length:** the node (leaf or branch) holds its keys a second time, in entry order, starting 4 bytes after its entries. The node block's length is then the node size plus the count times the key length (S1: 4,186 = 4,096 + 5 × 18, 4,111 = 4,096 + 15, 4,105 = 4,096 + 9, 4,128 = 4,096 + 2 × 16). Otherwise it is exactly the node size. This rule was hinted by H1 (two lines seen while checking its provenance statement), and it is confirmed on every node of the 24 catalogs. The rest of a node is zero.
+- **How full a leaf gets:** in Q, the two `RENDITIONS` leaves hold 298 and 302 entries (16-byte keys), and the two `FACETKEYS` leaves 256 and 344. Eight leaves, under one branch with 7 separators, hold Q's 600 `BITMAPKEYS` entries. When `actool` splits a node is open. A milestone 1 app catalog has at most 30 renditions (M), far below one leaf.
+- **Entry order (corrected):** every tree's entries ascend by the key **as stored**, bytes compared as bytes and inline numbers as numbers. Confirmed in all 24 catalogs. Draft 0 inferred that `RENDITIONS` keys follow their attribute values. Q disproves that: the keys are little-endian u16, and byte order differs from numeric order as soon as an identifier passes 255 (0x0140 before 0x00FF, for example).
 
 **Block numbering varies between compiles.** The plugin catalog of S1 (the job) and of S2 (Xcode) have the same size and differ in 16 bytes, and all 16 are about `APPEARANCEKEYS`:
 - The `UIAppearanceDark` name and its value got the lower block numbers in S2, the `UIAppearanceAny` ones in S1.
@@ -125,6 +160,8 @@ The app catalog has no dark variant and still has `APPEARANCEKEYS`, with one ent
 - The node's entries keep the same order (Any, then Dark) with the same keys and values.
 
 No `assetutil` dump of S2's file was made. Inferred: `actool` itself writes both numberings, so readers find blocks through the table, and the compiler may number blocks in any fixed order. Compare mode confirms it (section 14, question 13).
+
+**Every block is used exactly once:** by a variable, a tree node, or an entry's key or value. A separator refers back to its leaf's key block and is not a second use. Confirmed: no block of the 24 catalogs is unused, and none is used twice.
 
 ## 4. `CARHEADER` and `EXTENDED_METADATA`
 
@@ -135,13 +172,16 @@ No `assetutil` dump of S2's file was made. Inferred: `actool` itself writes both
 | 0 | 4 | `RATC` | Observed |
 | 4 | 4 | 975 | `assetutil`'s `CoreUIVersion` |
 | 8 | 4 | 17 | `assetutil`'s `StorageVersion` |
-| 12 | 4 | 0 | Open |
-| 16 | 4 | 5 / 2 | Inferred: the number of renditions (`RENDITIONS` entries) |
+| 12 | 4 | 0 | Confirmed constant in the 24 catalogs. Meaning open |
+| 16 | 4 | 5 / 2 | Confirmed: the number of `RENDITIONS` entries, in the 24 catalogs |
 | 20 | 128 | `@(#)PROGRAM:CoreUI  PROJECT:CoreUI-975`, NUL-padded | `assetutil`'s `MainVersion`. Zero from the string's end to 148 |
 | 148 | 256 | `Xcode 26.6 (17F113) via AssetCatalogSimulatorAgent`, NUL-padded | `assetutil`'s `AssetStorageVersion`. Zero from its end to 424 |
-| 424 | 4 | 2 | Open: `assetutil`'s `SchemaVersion` is 2 |
-| 428 | 4 | 1 | Open |
-| 432 | 4 | 2 | Open |
+| 404 | 20 | zero | Confirmed constant in the 24 catalogs |
+| 424 | 4 | 2 | Confirmed constant. Meaning open (`assetutil`'s `SchemaVersion` is 2) |
+| 428 | 4 | 1 | Confirmed constant. Meaning open |
+| 432 | 4 | 2 | Confirmed constant. Meaning open |
+
+The two strings at 20 and 148 are the same in all 24 catalogs (one Xcode build).
 
 `Timestamp`, which `assetutil` prints, is not in the bytes: files with the same SHA-256 showed different values [R3].
 
@@ -149,7 +189,7 @@ No `assetutil` dump of S2's file was made. Inferred: `actool` itself writes both
 
 | Offset | Value | Meaning |
 | --- | --- | --- |
-| 4 | empty | Open |
+| 4 | empty | Confirmed empty in the 24 catalogs. Meaning open |
 | 260 | `15.0` | `assetutil`'s `PlatformVersion` (the `--minimum-deployment-target`) |
 | 516 | `ios` | `assetutil`'s `Platform` |
 | 772 | `@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4  [IIO-2784.5.4]` | `assetutil`'s `Authoring Tool` |
@@ -171,15 +211,24 @@ No `assetutil` dump of S2's file was made. Inferred: `actool` itself writes both
 | ---: | --- | --- |
 | 7 | appearance | 0 any, 1 dark |
 | 13 | localization | 0 |
-| 12 | scale | 1 (1x), 2 (2x) |
-| 15 | idiom | 0 `universal`, 1 phone, 2 pad |
-| 16 | subtype | 0 |
-| 9 | dimension2 | 0, 1 (the icon's `Icon Index` 1) |
-| 17 | identifier | the `NameIdentifier` |
-| 1 | element | 85 |
-| 2 | part | 181, 217, 218, 220 (by kind, section 9) |
+| 12 | scale | 1 (1x), 2 (2x), 3 (3x) |
+| 15 | idiom | 0 `universal`, 1 phone, 2 pad, 6 marketing |
+| 16 | subtype | 0, and 1792 in the per-size icon set (section 9) |
+| 24 | displaygamut | 0, and 1 (P3) for the 16-bit variant of an image with a P3 profile (X2) |
+| 9 | dimension2 | 0, and the icon's `Icon Index`: 1 to 8 (section 9) |
+| 8 | dimension1 | 0, and 1 for the second page of an atlas of one scale and idiom |
+| 17 | identifier | the `NameIdentifier`; 0 for an atlas |
+| 1 | element | 85; 9 for an atlas |
+| 2 | part | 181 image, 217 colour, 218 size list, 220 icon (section 9) |
 
-**Open:** which contents make `actool` include dimension2. Here only the catalog with an app icon has it.
+**Which attributes a catalog has** (R5, confirmed; the number for each name is the same in all 24 catalogs). The order is always: appearance, localization, scale, idiom, subtype, then the optional ones, then identifier, element, part.
+- **The optional ones:**
+  - displaygamut, when a rendition has a P3 variant (X2);
+  - dimension2, when the catalog has an app icon (K, K2, L, M, N, P);
+  - dimension1 after it, when the catalog has packed atlases (M).
+
+  No catalog had displaygamut and dimension2 together, so their order relative to each other is not shown.
+- **None of them:** colour sets and image sets alone (A, B, C to J, O, Q, S, X1, X3) have only the eight base attributes.
 
 ## 6. `APPEARANCEKEYS`
 
@@ -197,9 +246,15 @@ A tree with one entry per asset name.
 | `LaunchBackground` | (1, 85), (2, 217), (17, 995) |
 | `DemoImage` | (1, 85), (2, 181), (17, 24344) |
 
-So each name names its element, its part and its identifier. **Open:** the two leading zeros.
+So each name names its element, its part and its identifier. Confirmed: every `FACETKEYS` value of the 24 catalogs is two zeros, then exactly these three pairs. The atlases of section 10 have no facet. **Open:** the two leading zeros.
 
-**`NameIdentifier`:** the same name has had the same value in every catalog seen: `AppIcon` 6849 (R1, R2, S1), `LaunchBackground` 995 (R2, S1), `LaunchImage` 36251 (R2), `ProbeImage` 25482 (R3), `DemoImage` 24344 (S1). **Open:** how it is derived, and whether a reader needs that value or only a unique number (section 14).
+**`NameIdentifier`** (R5, 606 names over the 24 catalogs):
+- **One number per name:** the same name has the same value in every catalog. Confirmed in 24 catalogs; R1 to R3 agree. `AppIcon` is 6849 and `Image` 36218 throughout.
+- **16-bit:** values up to 65,531.
+- **Not unique:** the 606 names give 604 distinct values. `ColourA` (catalogs A, B, N, P) and `c354` (Q) share 5976, and `ColourB` and `c355` share 41913. No catalog holds both names of a pair, so whether a catalog may hold two names with one identifier is not shown.
+- **Linear in the characters, for four-letter names:** for the 600 names `c000` to `c599`, the value is the same constant plus 35,937 × (the characters as a base-33 number), mod 65,536. That makes one constant fit all 600 (inferred, checked on all 600).
+- **Not linear across lengths:** the three seven-character names need two different constants, and no starting value fits all lengths.
+- **Open:** how the number is really derived. Whether a reader needs that value, or only a number unique within the file, is the real question, and compare mode answers it (section 14, question 4).
 
 ## 8. `BITMAPKEYS`
 
@@ -211,10 +266,14 @@ A tree with the flag 1 at offset 20 and node size 1,024. Each entry's second u32
 | 6849 `AppIcon` | −1, 1, 2, 6, 1, 3, −1, −1, −1 |
 | 24344 `DemoImage` | −1, 1, 4, 1, 1, −1, −1, −1 |
 
-**Inferred:** each number is a bit mask of the values that the name's renditions use for that attribute (bit v set for value v), and −1 for appearance, identifier, element and part. The check covers all 26 numbers above:
+**Confirmed for values below 32:** each number is a bit mask of the values that the name's renditions use for that attribute (bit v set for value v), and −1 for appearance, identifier, element and part. The check covers all 26 numbers above:
 - `AppIcon` uses idioms 1 and 2, so the mask is 6; scale 1 gives 2; dimension2 0 and 1 give 3.
 - `LaunchBackground` uses idiom 0 (mask 1) and dimension2 0 (mask 1).
 - `DemoImage` uses scale 2, so the mask is 4.
+
+R5 extends the check to 629 entries in the 24 catalogs, and 628 follow the rule.
+- **The exception:** M's `AppIcon`, whose renditions use subtype 0 and 1792. Its subtype number is 65,537, bits 0 and 16, where bit 1792 cannot exist. How a value of 32 or more maps to a bit is open.
+- **There is exactly one entry per facet identifier.** Atlases have none.
 
 **Open:** why appearance is −1 even where Any and Dark both occur.
 
@@ -240,9 +299,24 @@ A tree with one entry per rendition. Its key is n LE u16, the attribute values i
 
 **The app icon** gives one Icon Image and one MultiSized Image per target device (phone, pad), from one `universal` source image [R1, S1]. Image sets and colour sets keep the idiom `universal` [R2, S1].
 
+**An image set** gives one rendition per filled slot, keyed by its scale: F has three, at scales 1, 2 and 3 [R5]. A rendition of D (the PNG declared 2x) differs from C's only in the header's scale field and in the key; the pixel payload is identical (confirmed byte by byte).
+
+**The per-size app icon set** (R5, catalog M, Flutter's template; confirmed against `assetutil`): 30 renditions in all.
+
+| Kind | Count | What |
+| --- | ---: | --- |
+| MultiSized Image | 4 | **Phone:** sizes 20, 29, 40, 60 with indexes 1 to 4. **Phone, subtype 1792:** one size, 90 with index 7. **Pad:** 20, 29, 40, 76, 83 with indexes 1, 2, 3, 5, 6. **Marketing:** 1,024 with index 8. Sizes are in points, and the 83.5 point icon is listed as 83 |
+| Icon Image, stored in an atlas (layout 1003, section 10) | 17 | Every phone and pad icon of scale 1 to 3, with one exception (the next row). Each icon's dimension2 is its index: 1 for 20, 2 for 29, 3 for 40, 4 for 60, 5 for 76, 6 for 83.5 |
+| Icon Image, stored on its own | 3 | **The 1,024 px marketing icon:** idiom 6 (marketing), index 8, lzfse. **The 180 px `60x60@3x` file a second time:** keyed scale 2, subtype 1792, index 7, lzfse; the phone scale 3 `60x60@3x` reference (index 4) stays. **The phone `29x29@1x` icon:** rle, alone outside the atlases. The pad's `29x29@1x` is in an atlas |
+| PackedImage, the atlases (layout 1004) | 6 | **Keys:** identifier 0, element 9, part 181, one per scale and idiom, a second page with dimension1 1. **Names:** `ZZZZPackedAsset-<scale>.1.0-gamut0`. **Sizes:** from 64 × 64 to 324 × 170. lzfse |
+
+A file that both the phone and the pad entries name (for example `Icon-App-20x20@2x.png`) gives one rendition per idiom. **Open:** why the 180 px icon is also stored as 90 points at 2x with subtype 1792 (a class of device, it seems), and why one 29 px icon is rle. One per-size set was observed.
+
 ## 10. A rendition
 
-**LE.** A 184-byte header, then the TLVs, then the payload. **Checked:** 184 + the TLVs' length + the payload's length equals the value's length for all seven renditions of S1.
+**LE.** A 184-byte header, then the TLVs, then the payload. **Confirmed:** 184 + the TLVs' length + the payload's length equals the value's length for every rendition of the 24 catalogs (671 renditions in R5, 7 in S1).
+
+The table below gives S1's values. What R5 adds follows it.
 
 **The header:**
 
@@ -264,6 +338,30 @@ A tree with one entry per rendition. Its key is n LE u16, the attribute values i
 | 176 | 4 | 0 | 0 | 0 | 0 | Open |
 | 180 | 4 | 75,444 | 287 | 48 | 24 | Inferred: the payload's length |
 
+**What R5 adds to the header** (confirmed on every rendition of the 24 catalogs, against `assetutil` where it reports the field):
+- **Offset 4** is always 1, **32** always 0, **172** always 1 and **176** always 0. Their meaning is open; the reader requires those values.
+- **Offset 8 (flags)** is 16 exactly on the image sets' renditions: the ones for which `assetutil` prints `Template Mode`. It is 0 on every other kind. It does not carry opacity (G, an image with transparency, has 16, like C).
+- **Offset 24 (pixel format)**, the letters read as a LE u32:
+  - `ARGB`: 4 bytes a pixel, `assetutil` ARGB;
+  - `GA8 `: `assetutil` Gray, for the opaque grey image H. 1 byte a pixel, inferred from its row length (48 pixels, 64 bytes);
+  - `RGBW`: `assetutil` ARGB-16. 8 bytes a pixel, inferred from its row length (48 pixels, 384 bytes).
+
+  0 for colours and size lists.
+- **Offset 28 (colour space):**
+  - 1 srgb;
+  - 2 gray gamma 22 (H);
+  - 4 extended srgb (X2's P3 variant);
+  - 0 for colours and size lists, whose colour space is in their payload.
+- **Offset 36 (layout):**
+  - 12 a bitmap;
+  - 1003 a reference into an atlas;
+  - 1004 an atlas;
+  - 1009 a colour;
+  - 1010 a size list.
+
+  No other value occurs.
+- **Offset 40 (name):** the input file's name for bitmaps and references, the atlas's own name for an atlas, and the set's name otherwise.
+
 **The TLVs** are a u32 type, a u32 length, then that many bytes. Bitmaps have five:
 
 | Type | Length | Icon Image (1,024 px) | Image (96 px) | Meaning |
@@ -276,28 +374,70 @@ A tree with one entry per rendition. Its key is n LE u16, the attribute values i
 
 Colours and MultiSized Images have two: 1004 (8 zero bytes) and 1006 (u32 1).
 
+**The TLVs across R5** (confirmed on every rendition of the 24 catalogs; no other type and no other value occurs):
+
+| Type | Bitmap (layout 12) | Reference (1003) | Atlas (1004) | Colour, size list |
+| ---: | --- | --- | --- | --- |
+| 1001 | 1, 0, 0, width, height | the same | 1, 0, 0, 0, 0 | absent |
+| 1003 | 1, 0, 0, 0, 0, width, height | the same | absent | absent |
+| 1004 | u32 0, float32 1.0 | the same | the same | u32 0, float32 0.0 |
+| 1006 | 1 | 1 | 1 | 1 |
+| 1007 | the row's length in bytes (below) | absent | the row's length | absent |
+| 1010 | absent | the link (below) | absent | absent |
+
+The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones.
+
+**Row length (TLV 1007):** the pixel bytes of one row (4 × width for ARGB, 1 × for `GA8 `, 8 × for `RGBW`) rounded up to a multiple of 32. Inferred, and it holds for all 40 values in the 24 catalogs (36 in R5, 4 in S1): for example 4 × 700 = 2,800 gives 2,816; 4 × 180 = 720 gives 736; 4 × 122 = 488 gives 512; 1 × 48 = 48 gives 64. Where it is longer than the pixels, the decoded rows of lzfse payloads end with zero bytes (confirmed).
+
+**The link (TLV 1010), on a reference:**
+
+| Offset | Size | Value |
+| --- | --- | --- |
+| 0 | 4 | `KLNI` |
+| 4 | 4 | 0 |
+| 8 | 16 | four u32: x, y, width and height of the rectangle in the atlas. The width and height are the rendition's own |
+| 24 | 2 | u16 12 (always; meaning open) |
+| 26 | 2 | u16 the length of the rest, from offset 30 |
+| 28 | 2 | u16 0 |
+| 30 | | (attribute number, value) pairs of u16: the non-zero attributes of the atlas's key. Element 9, part 181, scale, idiom, and dimension1 when it is 1. Then a pair (0, 0) |
+
+**What a reference points to:** the only rendition whose key has those values and 0 everywhere else, an atlas. That holds for all 17 references, and `assetutil` gives a reference the atlas's compression. **The rectangle's y counts from the atlas's bottom edge,** while the atlas's rows are stored top down. Confirmed: cut so, all 17 rectangles reproduce their source files' pixels exactly. Counted from the top, only the one that is centred vertically does. A reference has no payload (length 0).
+
 **The colour payload** (48 bytes, LE):
 - `RLOC`, a u32 1, a u32 1, a u32 4 (the number of components), then four float64: 0.20000000298023224, 0.4000000059604645, 0.6000000238418579 and 1.0.
-- These are the input's decimal strings rounded to float32 and stored as float64, which answers R2's question about the stored form.
-- **Open:** the second 1 (the colour space?).
+- These are the input's decimal strings rounded to float32 and stored as float64, which answers R2's question about the stored form. R5 confirms it for 605 colours (B's `ColourB` 0.8, 0.1, 0.3 and Q's 600).
+- **The second u32** is 1 in all 605 colours, which are all srgb in `assetutil`. Inferred: the colour space, with the numbering of header offset 28.
 
 **The MultiSized payload** (24 bytes, LE):
 - `SISM`, a u32 1, a u32 1 (the number of sizes, as `assetutil`'s `Sizes` has one), then per size a u32 width (1,024), a u32 height (1,024) and a u32 index (1). That is `assetutil`'s `1024x1024 index:1`.
 - The idiom shown there comes from the key.
 
-**Bitmap payloads** start with `MLEC`, then three u32:
+**Bitmap and atlas payloads** start with `MLEC` and three u32. Every one of the 40 bitmap and atlas payloads of the 24 catalogs (36 in R5, 4 in S1) is accounted for to its last byte (confirmed).
 
-| | Icon Image (lzfse) | Image (deepmap2) |
+| Field | Value | Status |
 | --- | --- | --- |
-| First u32 | 3 | 2 |
-| Second u32 | 4 (`assetutil`: `Compression` lzfse) | 11 (`assetutil`: deepmap2) |
-| Third u32 | 4 | 271, the payload's length minus these 16 bytes |
-| Then | `KCBC`, u32 0, u32 0, u32 341, then four lzfse streams | deepmap2 data, which also contains lzfse block magics |
+| First u32 | Flags. **Value 2: opaque.** It is set exactly on the renditions `assetutil` calls `Opaque`, 36 of 36 in R5. **Value 1:** set exactly on the lzfse payloads, 19 of 19 (17 in R5, 2 in S1), and on no other | Value 2 confirmed; value 1 inferred |
+| Second u32 | The compression: 1 rle, 4 lzfse, 11 deepmap2 | Confirmed against `assetutil` on every one |
+| Third u32 | lzfse: the number of chunks. rle and deepmap2: the length of the body that follows these 16 bytes | Confirmed by the byte count |
+| lzfse body | That many chunks, each `KCBC`, u32 0, u32 0, u32 the chunk's rows, u32 the stream's length, then one whole lzfse stream [L] of that length, which ends with `bvx$`. The chunks end exactly at the payload's end | Confirmed; the two zero fields' meaning is open |
 
-- **In the icon's payload,** the lzfse block magics [L] come in this order: `bvx2` three times then `bvx$`, twice more the same, then `bvx2` and `bvx$`. That makes four lzfse streams, each ending with the end-of-stream magic.
-- **Open:** whether the streams are chunks of 341 rows (1,024 = 3 × 341 + 1), and the meaning of `KCBC`'s fields.
-- **Open:** whether the pixels are premultiplied and in which byte order. A decode against the source icon answers both.
-- winCode does not write deepmap2 (ADR-0018).
+**How `actool` cuts a payload into chunks** (inferred from all 19 lzfse payloads):
+- **The cut:** ⌊height / 3⌋ rows a chunk, and one more chunk for the remainder when there is one. 1,024 rows give 341, 341, 341 and 1; 102 give 34 three times; 184 give 61, 61, 61 and 1.
+- **The exception:** the one 64-row atlas page has two chunks of 32.
+- **What decides that** (a floor of 32 rows a chunk, for example) is open: one case.
+
+**Each chunk decompresses** with L's reference tool to exactly its rows × the row length (TLV 1007) bytes. Confirmed for every chunk.
+
+**The pixels** (confirmed with T's second seam, against the sources):
+- **No layout was assumed:** all 24 orders of the 4 stored bytes and 3 alpha modes (straight, premultiplied and rounded, premultiplied and truncated) were tried.
+- **Byte order:** each pixel is stored **B, G, R, A**. It is the only one of the 24 orders that reproduces S1's icon source, and it holds for every icon of M.
+- **Premultiplication:** colours are **premultiplied by alpha, rounded**: stored = (c × a + 127) ÷ 255, integer division. On K2's icon, with transparent pixels, that is the only one of the 72 combinations that reproduces the source exactly, for both of its renditions. An opaque image cannot tell the alpha modes apart.
+- **Row order:** rows are stored top down.
+- **Padding:** a row's padding up to the row length is zero bytes.
+
+**Not decoded:** the payloads of the 18 deepmap2 and the one rle renditions. No permitted source describes either, and winCode writes neither (ADR-0018).
+
+**The digest** that `assetutil` prints as `SHA1Digest` is the **SHA-256 of the rendition's whole value** (header, TLVs and payload). Confirmed for all 671 renditions of R5. The 32 bytes appear nowhere in the file, so a writer does not store them. C, O, S, X1 and X3 share one digest because their renditions are equal; D's differs because its scale byte does.
 
 ## 11. The loose icon PNGs as `actool` writes them (CgBI)
 
@@ -345,9 +485,13 @@ Xcode 26.6's `actool` still writes it for a full-colour icon (S1). ADR-0018 reco
 
 None of them qualifies as a hint source, because none states that it was made from outputs only.
 
+**R5, for an icon with transparency (K2):**
+- `actool` writes the `CgBI` bytes `50 00 20 02` (confirmed, both loose PNGs).
+- The opaque icons write `50 00 20 06`: K, L, M and N.
+- The pixels of these loose PNGs are downscaled from the 1,024 px source, so whether they are premultiplied cannot be read from them (the renditions inside `Assets.car` are, section 10).
+
 **Open:**
-- What the four `CgBI` bytes mean. `50 00 20 06` is seen for an opaque icon. Their bits are not taken from any source.
-- What `actool` writes for an icon with transparency.
+- What the four `CgBI` bytes mean. Their bits are not taken from any source.
 - Which of `gAMA`, `sRGB`, `cHRM`, `eXIf` and `iDOT` a reader needs, and whether a single `IDAT` without `iDOT` is accepted.
 
 ## 12. lzfse
@@ -358,7 +502,9 @@ Facts the compiler relies on, read in [L] (`src/lzfse_internal.h`):
 - The block magics are `bvx$` (end of stream), `bvx-` (uncompressed), `bvx1`, `bvx2` (lzfse compressed) and `bvxn` (lzvn compressed).
 - An uncompressed block's header is the magic, then a u32 holding the number of raw bytes in the block.
 
-Step A writes streams made of `bvx-` blocks and a `bvx$`; build 21 carries it. Step B writes what the ported encoder makes; build 22 carries it (ADR-0018, section 4). **Open (blocking):** whether a rendition payload may carry such a stream in the wrapper of section 10, and with or without `KCBC` chunks.
+Step A writes streams made of `bvx-` blocks and a `bvx$`; build 21 carries it. Step B writes what the ported encoder makes; build 22 carries it (ADR-0018, section 4).
+- **The wrapper is known** (section 10): `MLEC`, then `KCBC` chunks of one stream each, cut as `actool` cuts them. The compiler writes the same wrapper and the same cut. Only the streams' blocks differ in step A (`bvx-` where `actool` writes `bvx2`).
+- **Whether Apple's readers accept those blocks there** is for compare mode's run on step A (question 2). It does not stop the B side from starting.
 
 ## 13. Where winCode departs from `actool` on purpose (ADR-0018)
 
@@ -366,37 +512,93 @@ Step A writes streams made of `bvx-` blocks and a `bvx$`; build 21 carries it. S
 | --- | --- | --- |
 | Tool strings (`CARHEADER` 20 and 148, `EXTENDED_METADATA` 772) | Apple's tools | winCode and its version |
 | Bitmap compression | lzfse for icons, deepmap2 for image sets | lzfse for every bitmap: uncompressed `bvx-` blocks in build 21 (step A), the ported encoder from build 22 (step B) |
-| Image packing | packs some images (R3: six `PackedImage` entries in the template's app catalog) | none |
+| Image packing | packs a per-size icon set's icons into atlases (R5, M: 6 atlases, 17 references), and stores one 29 px icon with rle | none: one rendition of its own per icon, lzfse. `actool` itself stores some icons so (the 1,024 px and the 180 px ones in M, every single-size icon), so the form is observed. That Apple's readers accept all of a per-size set's icons so is for compare mode |
 | Loose icon PNGs: the form | CgBI for a full-colour icon (S1, section 11); plain palette PNGs for the template's flat placeholder (R3) | a plain PNG [P]: `IHDR` (8 bits, colour type 6, no interlace), `sRGB` (intent 0, as `actool`'s files carry), zlib-compressed `IDAT`, `IEND`. No `CgBI`, `iDOT` or other chunk. Pixels in R, G, B, A order, not premultiplied, as the PNG specification defines |
 | Loose icon PNGs: the pixels, from a single-size set | its own downscale | an area-average downscale, so the pixels differ |
 | Block numbering | an order that can vary between compiles (section 3) | one fixed order |
+| `NameIdentifier` | a number derived from the name in a way not known (section 7) | **to be decided** (section 14, what still blocks the B side) |
 
-## 14. Open questions
+## 14. Questions and answers, after the observation run (R5)
 
-**Blocking for milestone 1** (the B side waits for these):
+Each question keeps the number it had in draft 0. **Confirmed**, **inferred** and **open** have the meaning of "How to read this file". The catalogs are those of section 15.
 
-1. The per-size app icon set: its `Contents.json` keys, and what `actool` stores (R3 shows 20 Icon Images, 4 MultiSized Images and 6 packed images for Flutter's template). Does it use the given 120 and 152 px files for the loose PNGs as they are?
-2. The bitmap payload: the `MLEC` fields, `KCBC`'s fields and chunking, the pixel layout (byte order, premultiplication, row padding) and whether one unchunked lzfse stream is accepted.
-3. The meaning of the open header fields that differ by kind: offset 8 (flags), 28, 36 (12, 1,009, 1,010), 172; and the TLVs 1001, 1003, 1004, 1006.
-4. `NameIdentifier`: how it is derived, or whether any unique number works (compare mode).
-5. The `SHA1Digest` that `assetutil` prints (64 hex digits): what it covers and whether it is stored in the file. The same colour gave the same digest in R2 and S1.
-6. Image sets at 1x and 3x and with three scales together, an image set with an empty slot, and an opaque image against one with alpha: which header fields and TLVs change.
-7. When `KEYFORMAT` has dimension2, and in which order `actool` lists attributes for an image set alone, a colour set alone and both together.
-8. `CARHEADER` 12, 424, 428 and 432, and `EXTENDED_METADATA`'s first field.
-9. The tree fields at 4 and 25, the node's two zero u32, and what the trees look like when they need more than one node.
-10. `--target-device iphone` alone: which renditions and loose files change.
+**Blocking questions of draft 0:**
 
-**Not blocking** (answered by compare mode, a Proven build, or a later milestone):
+1. **The per-size app icon set.**
+   - *Answer:* its keys are Flutter's 19 entries (section 1). `actool` stores 30 renditions: 4 size lists, 20 icons (17 of them as references into 6 atlases) and the 6 atlases (section 9). The loose PNGs take the given 120 and 152 px files' pixels exactly (section 2).
+   - *Catalogs:* M, against K.
+   - *Status:* confirmed. **Open:** why the 180 px icon is stored a second time as 90 points at 2x with subtype 1792, and why one 29 px icon is rle. One per-size set was observed.
+2. **The bitmap payload.**
+   - *Answer:* `MLEC` flags (opaque, lzfse), compression and a chunk count or a length; `KCBC` chunks of one lzfse stream each; pixels B, G, R, A, premultiplied with rounding, rows top down, padded with zero bytes to a multiple of 32 (section 10).
+   - *Catalogs:* K, K2, L, M, N, P and S1 for lzfse; C to J, O, S, X1 to X3 for the other compressions.
+   - *Status:* confirmed. The chunk cut is inferred (one case for a 64-row page), and the opaque flag's companion, value 1, is inferred. **Open:** whether Apple's readers accept one unchunked stream, or step A's uncompressed blocks (compare mode). J was stored as deepmap2, so it did not show chunking. The icons and atlases did.
+3. **The header fields and TLVs that differ by kind.**
+   - *Answer:* field 8 marks image-set renditions, 28 is the colour space and 36 the layout (5 values). 172 is always 1, and the TLVs' values per layout are in section 10.
+   - *Catalogs:* all 22, and S1.
+   - *Status:* confirmed as values. **Open:** what 172, 1001, 1003, 1004 and 1006 mean. Each takes one value or one shape per layout in all 24 catalogs, so a writer can write those values.
+4. **`NameIdentifier`.**
+   - *Answer:* one 16-bit number per name, the same in every catalog. It is not unique: two pairs of names collide. For four-letter names it is linear in the characters (section 7).
+   - *Catalogs:* Q and all others.
+   - *Status:* **open**. Neither the derivation nor whether any unique number works is known. This blocks the B side (below).
+5. **The digest.**
+   - *Answer:* `SHA1Digest` is the SHA-256 of the rendition's whole value, and it is not stored in the file.
+   - *Catalogs:* all 671 renditions of R5.
+   - *Status:* confirmed. A writer has nothing to write for it.
+6. **Image sets at other scales, an empty slot, opaque against alpha.**
+   - *Answer:* the scale changes only the scale field and the key (D, E). Three scales give three renditions (F). Empty slots change nothing; O's file is C's. Alpha changes only the opaque flag and the payload (G). A grey PNG gives the `GA8 ` format and gray gamma 22 (H). A palette PNG gives an ARGB rendition (I).
+   - *Catalogs:* C to I, O.
+   - *Status:* confirmed.
+7. **When `KEYFORMAT` has dimension2, and the attributes' order.**
+   - *Answer:* dimension2 comes with an app icon, dimension1 with atlases and displaygamut with a P3 variant. Colour sets and image sets alone, or together, have the eight base attributes. The order is fixed (section 5).
+   - *Catalogs:* A, C, K, M, N, Q, X2.
+   - *Status:* confirmed.
+8. **`CARHEADER` 12, 424, 428, 432 and `EXTENDED_METADATA`'s first field.**
+   - *Answer:* 0; 2, 1, 2; and empty, in all 24 catalogs.
+   - *Status:* confirmed as constants. **Open:** their meaning. A writer writes those values.
+9. **The tree fields at 4 and 25, the node's two words, and trees of more than one node.**
+   - *Answer:* 1 and 0 in every tree. The two words are the leaves' forward and backward links. Branch nodes, separators and the key copies are described in section 3.
+   - *Catalogs:* Q, and all 24 for the constants.
+   - *Status:* confirmed. **Open:** when `actool` splits a node. A milestone 1 app catalog fits one leaf.
+10. **`--target-device iphone` alone.**
+    - *Answer:* only the phone renditions. Both loose PNGs are written anyway, and the iPad half of the partial `Info.plist` loses `CFBundleIconName` (section 2).
+    - *Catalogs:* L, against K.
+    - *Status:* confirmed.
 
-11. `actool`'s CgBI form, for the later option only (section 11): what `CgBI`'s bytes are for an icon with transparency, premultiplication, which ancillary chunks a reader needs, and whether one `IDAT` without `iDOT` is accepted.
-12. Dark appearances: keys, `APPEARANCEKEYS`, `BITMAPKEYS` (S1's plugin catalog already shows a dark image set).
-13. Whether readers need the tree entries sorted, the 16-byte block alignment, a particular block numbering, or Apple's tool strings.
-14. Whether lzfse where `actool` writes deepmap2 is accepted by `assetutil`, the Simulator and thinning (compare mode).
-15. Whether App Store Connect and iOS accept plain loose icon PNGs where `actool` writes CgBI. Build 21 answers it (ADR-0018, section 4).
+**Non-blocking questions of draft 0:**
+
+11. **CgBI with transparency:** the bytes are `50 00 20 02` (section 11). *Catalogs:* K2. *Status:* confirmed. The rest of question 11 stays open, for the later option only.
+12. **Dark appearances:** not covered by R5 (milestone 2). *Status:* open.
+13. **Whether readers need sorted entries, the 16-byte alignment, a block numbering or Apple's tool strings:** `actool` always sorts by the stored key (section 3), aligns blocks to 16 and names itself. Whether readers need any of it is for compare mode. *Status:* open.
+14. **lzfse where `actool` writes deepmap2:** for compare mode. *Status:* open.
+15. **Plain loose PNGs at App Store Connect:** build 21 answers it. *Status:* open.
+
+**The closed list's edge (section 1):** an `sRGB` chunk, empty slots, `gAMA` 1/2.2 and exact 16-bit expansions change nothing; an ICC profile does. *Catalogs:* S, O, X3, X1, X2. *Status:* confirmed for those inputs.
+
+**Determinism:** N and P, the same catalog compiled twice, gave byte-identical files. *Status:* confirmed for a catalog without appearances.
+
+### What still blocks the B side
+
+| # | What | Why it blocks | What would settle it |
+| --- | --- | --- | --- |
+| 1 | **The rule for `NameIdentifier`** (question 4) | Every facet, key and bitmap key needs one. `actool`'s derivation is not known, and whether a reader accepts another number is not shown | The maintainer's choice between two routes. **(a)** The compiler gives each name its own 16-bit number, deterministic and unique within the file, and compare mode's run on step A tells whether Apple's readers accept it. This is recommended: it needs no further observation. **(b)** Another observation run, with names chosen to pin the derivation down. It may not succeed |
+| 2 | **The per-size icon set's rule** (question 1) | Only one per-size set was observed. Three things in it are not understood: the subtype 1792 renditions, the 29 px rle icon, and `BITMAPKEYS` for subtype 1792 (section 8) | The maintainer's choice between three routes. **(a)** The B side starts with the single-size form only, and the per-size form goes to the cloud job, as an out-of-scope catalog does. **(b)** The compiler writes M's structure for exactly Flutter's 19 entries, without packing and with the same extra renditions, and compare mode confirms it. **(c)** A second observation run with other per-size sets first |
+
+Nothing else blocks the B side's start. Everything else that milestone 1 writes is confirmed, or is a constant that `actool` writes in all 24 catalogs:
+- the container;
+- the trees in one leaf;
+- the header blocks;
+- colours and size lists;
+- single-size icons;
+- image sets;
+- the lzfse wrapper, the pixel layout and the row length;
+- the partial `Info.plist`;
+- the iPhone-only case.
+
+**For compare mode:** the questions above that need Apple's readers (2, 13, 14), and the acceptance of route 1(a) and of unpacked per-size icons.
 
 ## 15. The observation run
 
-One run of the oracle workflow in the private test repository (`RUN`, about 3 to 4 macOS minutes; ADR-0018, section 7). It compiles generated catalogs with the cloud job's recipe [R3], each differing from another in one thing, and keeps every output with its `assetutil --info` dump. No input is art of an app; all are generated. The artifact stays private, and this file records what it shows.
+**Made on 2026-12-22 as R5** (oracle workflow run 51082625614: 42 seconds of job time, all 22 catalogs compiled; the answers are in section 14). One run of the oracle workflow in the private test repository (`RUN`; ADR-0018, section 7). It compiles generated catalogs with the cloud job's recipe [R3], each differing from another in one thing, and keeps every output with its `assetutil --info` dump. No input is art of an app; all are generated. The artifact stays private, and this file records what it shows.
 
 | Catalog | Differs from | Answers |
 | --- | --- | --- |
@@ -408,7 +610,7 @@ One run of the oracle workflow in the private test repository (`RUN`, about 3 to
 | H: C with a grey PNG; I: C with a palette PNG | C | how inputs of other colour types are stored |
 | J: C with an image whose height is not a multiple of 341 (say 700 × 700) | C | `KCBC` chunking |
 | K: a single-size app icon, opaque full colour | — | the icon (already in S1); with it, the loose PNGs |
-| K2 (optional, for the later CgBI option): K with an RGBA icon that has transparent pixels, as an observation only, since App Store Connect refuses such a 1,024 px icon | K | the `CgBI` bytes and premultiplication of `actool`'s loose PNGs (question 11) |
+| K2: K with an RGBA icon that has transparent pixels, as an observation only, since App Store Connect refuses such a 1,024 px icon | K | premultiplication inside `Assets.car` (question 2), and the `CgBI` bytes of `actool`'s loose PNGs (question 11) |
 | L: K with `--target-device iphone` only | K | question 10 |
 | M: the per-size app icon set of Flutter's template (generated pixels, the template's `Contents.json`) | K | question 1 |
 | N: A + C + K in one catalog | A, C, K | attribute order, dimension2, block order |
@@ -417,4 +619,4 @@ One run of the oracle workflow in the private test repository (`RUN`, about 3 to
 | Q: 600 colour sets named `c000` to `c599`, with generated values | — | trees bigger than one node (question 9), and enough `NameIdentifier` values to test how they are derived (question 4) |
 | S: C with an `sRGB` chunk (rendering intent 0) | C | whether an `sRGB` chunk changes `actool`'s output: the closed list lets one in (section 1), and it was never observed |
 
-Inputs that the closed list does not include (16-bit, ICC profiles, `gAMA` without `sRGB`) are in a second, optional part of the same run. They are kept out of scope until it shows that `actool` ignores the chunk.
+Inputs that the closed list does not include are in the same run as X1 (16 bits per channel), X2 (an ICC profile with Display P3 primaries) and X3 (`gAMA` without `sRGB`). Section 1 says what each did.
