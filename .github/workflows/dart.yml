@@ -44,6 +44,17 @@ jobs:
       - name: dart analyze
         working-directory: wc/packages/${{ matrix.package }}
         run: dart analyze --fatal-infos
+      # ADR-0018: the PNG code of wincode_core against Pillow (libpng), as a black box and a test tool only, pinned with
+      # its hashes. A missing Pillow fails the run here instead of skipping the tests.
+      - name: Pillow, for the PNG tests
+        if: matrix.package == 'wincode_core' && matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/pillow"
+          "$RUNNER_TEMP/pillow/bin/pip" install --require-hashes --only-binary=:all: -r wc/packages/wincode_core/tool/pillow-requirements.txt
+          echo "WINCODE_PILLOW_PYTHON=$RUNNER_TEMP/pillow/bin/python" >> "$GITHUB_ENV"
+          echo "WINCODE_REQUIRE_PILLOW=1" >> "$GITHUB_ENV"
       - name: dart test
         working-directory: wc/packages/${{ matrix.package }}
         run: dart test
