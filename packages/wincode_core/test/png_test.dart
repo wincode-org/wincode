@@ -206,6 +206,20 @@ void main() {
       expect(image.rgba, [5, 6, 7, 255, 6, 8, 10, 255]);
     });
 
+    test('unused bytes after the zlib stream, which decoders ignore', () {
+      final image = decodePng(
+        pngFile([
+          ihdr(1, 1, 2),
+          chunk('IDAT', [
+            ...zlib.encode([0, 1, 2, 3]),
+            0, 0, 0, //
+          ]),
+          chunk('IEND'),
+        ]),
+      );
+      expect(image.rgba, [1, 2, 3, 255]);
+    });
+
     test('the chunks on the named list, whatever they hold', () {
       const named = [
         'pHYs', 'tEXt', 'zTXt', 'iTXt', 'tIME', 'bKGD', 'hIST', 'sPLT', //
@@ -377,6 +391,17 @@ void main() {
       },
     );
 
+    test('bytes after IEND, which are outside the PNG datastream', () {
+      final good = one([]);
+      final files = [
+        Uint8List.fromList([...good, 0]),
+        Uint8List.fromList([...good, ...chunk('IEND')]),
+      ];
+      for (final file in files) {
+        expect(() => decodePng(file), outOfScope('bytes after IEND'));
+      }
+    });
+
     test('more than 64 megapixels, before the image data is read', () {
       final file = pngFile([
         ihdr(8001, 8000, 6),
@@ -441,11 +466,6 @@ void main() {
           'the chunk that ends at $end',
         );
       }
-    });
-
-    test('with bytes after IEND', () {
-      refused(Uint8List.fromList([...good, 0]));
-      refused(pngFile([header, data, end, end]));
     });
 
     test('with a chunk missing, repeated or out of place', () {
@@ -593,6 +613,7 @@ void main() {
         'no byte': holding([]),
         'not a zlib stream': holding([1, 2, 3, 4]),
         'raw deflate': holding(ZLibCodec(raw: true).encode([0, 1, 2, 3])),
+        'a gzip stream': holding(gzip.encode([0, 1, 2, 3, 4, 5, 6])),
         'a zlib stream cut in half': holding(stream.sublist(0, 6)),
         'a wrong Adler-32': holding([...stream]..[stream.length - 1] ^= 1),
         'a row too few': [

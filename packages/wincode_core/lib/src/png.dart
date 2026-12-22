@@ -99,32 +99,40 @@ const _adam7 = [
 const _wholeImage = [(0, 0, 1, 1)];
 
 typedef _Chunk = ({String type, Uint8List body});
+typedef _Header = ({
+  int width,
+  int height,
+  int bitDepth,
+  int colourType,
+  int interlace,
+});
+
+/// The data of the first chunk of [type], if there is one.
+Uint8List? _bodyOf(List<_Chunk> chunks, String type) =>
+    chunks.where((c) => c.type == type).firstOrNull?.body;
 
 /// Reads a PNG file that is on the closed list. Throws a [FormatException] for a damaged file, and a
 /// [PngOutOfScopeException] for one that is not on the list. The image data of a file out of scope is not inflated, so
 /// damage inside it is not found.
 PngImage decodePng(Uint8List bytes) {
   final chunks = _chunks(bytes);
-  _checkStructure(chunks);
+  final (:width, :height, :bitDepth, :colourType, :interlace) = _checkStructure(
+    chunks,
+  );
+  // IEND ends the datastream: what follows is no part of the PNG, and no damage to it.
+  if (chunks.fold(8, (end, c) => end + 12 + c.body.length) != bytes.length) {
+    throw PngOutOfScopeException('bytes after IEND');
+  }
   for (final chunk in chunks) {
     if (!_handledChunks.contains(chunk.type) &&
         !_ignoredChunks.contains(chunk.type)) {
       throw PngOutOfScopeException('the chunk ${chunk.type}');
     }
   }
-  Uint8List? body(String type) =>
-      chunks.where((c) => c.type == type).firstOrNull?.body;
-
-  final header = ByteData.sublistView(body('IHDR')!);
-  final width = header.getUint32(0);
-  final height = header.getUint32(4);
-  final bitDepth = header.getUint8(8);
-  final colourType = header.getUint8(9);
-  final interlace = header.getUint8(12);
-  final palette = body('PLTE');
-  final trns = body('tRNS');
-  final gamma = body('gAMA');
-  final srgb = body('sRGB') != null;
+  final palette = _bodyOf(chunks, 'PLTE');
+  final trns = _bodyOf(chunks, 'tRNS');
+  final gamma = _bodyOf(chunks, 'gAMA');
+  final srgb = _bodyOf(chunks, 'sRGB') != null;
 
   Never outOfScope(String reason) => throw PngOutOfScopeException(reason);
   if (palette != null && colourType != 3) {
@@ -196,14 +204,14 @@ PngImage decodePng(Uint8List bytes) {
     }
   }
   if (bitDepth == 16) {
+    // The high bytes move to the front of the same buffer: an image of this size is not copied to shrink it.
     for (var i = 0; i < samples.length; i += 2) {
       if (samples[i] != samples[i + 1]) {
         outOfScope('16-bit samples whose two bytes differ');
       }
+      samples[i ~/ 2] = samples[i];
     }
-    samples = Uint8List.fromList([
-      for (var i = 0; i < samples.length; i += 2) samples[i],
-    ]);
+    samples = Uint8List.sublistView(samples, 0, samples.length ~/ 2);
   }
   return PngImage(
     width,
@@ -235,7 +243,11 @@ Uint8List encodePng(RgbaImage image) {
     ('IDAT', ZLibCodec(level: 6).encode(rows)),
     ('IEND', const <int>[]),
   ]) {
-    final typed = Uint8List.fromList([...type.codeUnits, ...body]);
+    final typed =
+        (BytesBuilder()
+              ..add(type.codeUnits)
+              ..add(body))
+            .takeBytes();
     final length = ByteData(4)..setUint32(0, body.length);
     final crc = ByteData(4)..setUint32(0, crc32(typed));
     out
@@ -297,7 +309,7 @@ RgbaImage downscalePng(RgbaImage image, int width, int height) {
   return RgbaImage(width, height, out);
 }
 
-/// The chunks of a file, in order, each with its CRC checked: from the signature to `IEND`, with nothing after it.
+/// The chunks of a file, in order, each with its CRC checked: from the signature to `IEND`.
 List<_Chunk> _chunks(Uint8List bytes) {
   if (bytes.length < 8 ||
       !Iterable<int>.generate(8).every((i) => bytes[i] == _signature[i])) {
@@ -323,14 +335,12 @@ List<_Chunk> _chunks(Uint8List bytes) {
     chunks.add((type: type, body: Uint8List.sublistView(bytes, at + 8, end)));
     at = end + 4;
   }
-  if (at != bytes.length) {
-    throw const FormatException('there are bytes after IEND');
-  }
   return chunks;
 }
 
 /// The specification's rules for the chunks that are read: which must be there, how often, in what order, and how long.
-void _checkStructure(List<_Chunk> chunks) {
+/// Returns what `IHDR` says.
+_Header _checkStructure(List<_Chunk> chunks) {
   Never damaged(String what) => throw FormatException(what);
   // A chunk that is not known here is left to the scope check, wherever it is: a CgBI file has one before IHDR.
   final known = [
@@ -353,12 +363,12 @@ void _checkStructure(List<_Chunk> chunks) {
   }
   if (chunks.last.body.isNotEmpty) damaged('IEND is not empty');
 
-  Uint8List? body(String type) =>
-      chunks.where((c) => c.type == type).firstOrNull?.body;
-  final header = body('IHDR')!;
+  final header = _bodyOf(chunks, 'IHDR')!;
   if (header.length != 13) damaged('IHDR is not 13 bytes');
   final view = ByteData.sublistView(header);
-  for (final side in [view.getUint32(0), view.getUint32(4)]) {
+  final width = view.getUint32(0);
+  final height = view.getUint32(4);
+  for (final side in [width, height]) {
     if (side == 0 || side > 0x7FFFFFFF) damaged('a side of $side pixels');
   }
   final bitDepth = header[8];
@@ -377,7 +387,7 @@ void _checkStructure(List<_Chunk> chunks) {
     return at >= 0 && before >= 0 && at > before;
   }
 
-  final palette = body('PLTE');
+  final palette = _bodyOf(chunks, 'PLTE');
   if (palette == null) {
     if (colourType == 3) damaged('a palette image has no PLTE');
   } else {
@@ -390,34 +400,47 @@ void _checkStructure(List<_Chunk> chunks) {
     }
     if (after('PLTE', 'IDAT')) damaged('PLTE is after IDAT');
   }
-  final trns = body('tRNS');
+  final trns = _bodyOf(chunks, 'tRNS');
   if (trns != null) {
-    final length = switch (colourType) {
+    final fits = switch (colourType) {
       0 => trns.length == 2,
       2 => trns.length == 6,
       3 => trns.length * 3 <= palette!.length,
       _ => false,
     };
-    if (!length) damaged('a tRNS of ${trns.length} bytes');
+    if (!fits) damaged('a tRNS of ${trns.length} bytes');
     if (after('tRNS', 'IDAT') || after('PLTE', 'tRNS') && colourType == 3) {
       damaged('tRNS is out of place');
     }
   }
-  final srgb = body('sRGB');
+  final srgb = _bodyOf(chunks, 'sRGB');
   if (srgb != null && (srgb.length != 1 || srgb[0] > 3)) {
     damaged('a bad sRGB chunk');
   }
-  final gamma = body('gAMA');
+  final gamma = _bodyOf(chunks, 'gAMA');
   if (gamma != null && gamma.length != 4) damaged('a bad gAMA chunk');
   for (final type in ['sRGB', 'gAMA']) {
     if (after(type, 'IDAT') || after(type, 'PLTE')) {
       damaged('$type is out of place');
     }
   }
+  return (
+    width: width,
+    height: height,
+    bitDepth: bitDepth,
+    colourType: colourType,
+    interlace: header[12],
+  );
 }
 
-/// Inflates the zlib stream [data] to the [size] bytes that the header says, and no more is kept.
+/// Inflates the zlib stream [data] to the [size] bytes that the header says, and no more is kept. Bytes after the stream
+/// are ignored, as the specification asks. Dart does not say whether the stream ended, so one that is cut after its last
+/// pixel byte is read, as libpng reads one without its check value; a wrong check value is refused.
 Uint8List _inflate(Uint8List data, int size) {
+  // Dart's decoder also takes gzip, which PNG does not: the first byte of a zlib stream names method 8, deflate.
+  if (data.isEmpty || data[0] & 0x0F != 8) {
+    throw const FormatException('the image data is not a zlib stream');
+  }
   final out = BytesBuilder(copy: false);
   final input = ZLibDecoder().startChunkedConversion(_Bounded(out, size));
   input.add(data);
