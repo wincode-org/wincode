@@ -18,8 +18,11 @@ jobs:
       matrix:
         package: [wincode_core, wincode_asc, wincode_cli]
         os: [ubuntu-latest]
-        # ADR-0013, section 8: paths and process calls differ on Windows, where users run the CLI.
+        # ADR-0013, section 8: paths and process calls differ on Windows, where users run the CLI. ADR-0018: the catalog
+        # compiler of wincode_core runs on Windows too, and must write the same bytes there (the job below the tests).
         include:
+          - package: wincode_core
+            os: windows-latest
           - package: wincode_cli
             os: windows-latest
     steps:
@@ -44,6 +47,20 @@ jobs:
       - name: dart test
         working-directory: wc/packages/${{ matrix.package }}
         run: dart test
+      # ADR-0018: what wincode_core writes from fixed generated inputs, hashed. The job "the same output on Linux and Windows"
+      # compares the two machines' lines.
+      - name: hash what wincode_core writes
+        if: matrix.package == 'wincode_core'
+        working-directory: wc/packages/wincode_core
+        shell: bash
+        run: dart run tool/cross_platform_hash.dart | tee "$RUNNER_TEMP/output-hash.txt"
+      - name: keep the hashes for the comparison
+        if: matrix.package == 'wincode_core'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: output-hash-${{ matrix.os }}
+          path: ${{ runner.temp }}/output-hash.txt
+          retention-days: 1
       # ADR-0013: a compiled wincode writes the reference workflow with no source tree around it. The executable and a
       # generated fixture project live next to the checkout, not in it.
       - name: compiled wincode init --workflow
@@ -61,6 +78,69 @@ jobs:
           test ! -e wincode.yaml
           ../compiled/wincode.exe init --workflow --yes --bundle-id com.example.app --team-id TEAM000000
           cmp .github/workflows/wincode-ios.yml ../wc/packages/wincode_cli/templates/wincode-ios.yml
+
+  output-hash:
+    # ADR-0018: no value is written down: the Linux and the Windows run of the package must write the same bytes, so their
+    # lines of text are compared with each other. A line ending is not a byte of the output, so it is not compared.
+    name: the same output on Linux and Windows
+    needs: core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: output-hash-*
+          path: hashes
+      - name: compare
+        run: |
+          set -euo pipefail
+          ls -R hashes
+          tr -d '\r' < hashes/output-hash-ubuntu-latest/output-hash.txt > linux.txt
+          tr -d '\r' < hashes/output-hash-windows-latest/output-hash.txt > windows.txt
+          test -s linux.txt
+          diff -u linux.txt windows.txt
+          echo "identical on both:"
+          cat linux.txt
+
+  lzfse:
+    # ADR-0018, section 4: the lzfse port against Apple's own code. Apple's lzfse is built from source at the pinned commit
+    # (its library and its command-line tool), and so is tool/lzfse_decode_once.c, which links the library. The tests then
+    # decode what Apple's encoder writes, and Apple's decoder decodes what the port writes, and a missing reference fails
+    # the job instead of skipping the tests.
+    name: lzfse against Apple's C reference (Linux)
+    runs-on: ubuntu-latest
+    env:
+      LZFSE_COMMIT: e634ca58b4821d9f3d560cdc6df5dec02ffc93fd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: wc
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lzfse/lzfse
+          ref: e634ca58b4821d9f3d560cdc6df5dec02ffc93fd
+          path: lzfse
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
+        with:
+          sdk: 3.13.4
+      - name: build Apple's lzfse, and the one-shot decoder that links it
+        run: |
+          set -euo pipefail
+          test "$(git -C lzfse rev-parse HEAD)" = "$LZFSE_COMMIT"
+          make -C lzfse
+          cc -std=c99 -O1 -I lzfse/src wc/packages/wincode_core/tool/lzfse_decode_once.c lzfse/build/bin/liblzfse.a -o lzfse/build/bin/lzfse_decode_once
+          ls -l lzfse/build/bin
+      - name: pub get
+        working-directory: wc/packages/wincode_core
+        run: dart pub get
+      - name: dart test, with the reference
+        working-directory: wc/packages/wincode_core
+        env:
+          WINCODE_LZFSE_REFERENCE: ${{ github.workspace }}/lzfse/build/bin/lzfse
+          WINCODE_LZFSE_DECODE_ONCE: ${{ github.workspace }}/lzfse/build/bin/lzfse_decode_once
+          WINCODE_REQUIRE_LZFSE_REFERENCE: '1'
+        run: dart test -r expanded test/lzfse_test.dart
 
   actionlint:
     # ADR-0015, sections 8 and 13: the reference workflow that wincode init --workflow writes passes actionlint, which

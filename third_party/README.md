@@ -41,3 +41,16 @@ No file of it is in this repository. An app that uses the Stripe iOS SDK through
 | Proven | A build with this patch was processed as valid by App Store Connect and ran on an iPhone: launch, the payment sheet, Google and Apple sign-in |
 | How it is applied | By `wincode build --lane pc`, to the scratch checkout that SwiftPM makes for the build (`recordedPatches` and `applyRecordedPatches` in `wincode_core`): it removes each `#Preview` block below an `@available` line in the Swift files of that folder, then compares the SHA-256 of `git diff` with the check above and stops the build when they differ. Measured on the checkout of the commit above: the same 4 files and 74 lines, and the same SHA-256 |
 | Not used | OpenAppleMacros 1.4.1 compiles the unpatched sources (tested in a scratch folder). Adopting it means changing the pin in xtool's SDK builder, which needs its own decision and a patch recorded for `xtool` above |
+
+## lzfse (ported to Dart, not copied here)
+
+Apple's open-source LZFSE reference implementation, ported to Dart in `packages/wincode_core` for the clean-room catalog compiler (ADR-0018). No file of it is in this repository, and the C sources are built from a pinned checkout only by CI and by developers' own test setups.
+
+| Item | Value |
+| --- | --- |
+| Upstream | https://github.com/lzfse/lzfse, commit `e634ca58b4821d9f3d560cdc6df5dec02ffc93fd` |
+| Licence | BSD-3-Clause (Copyright (c) 2015-2016, Apple Inc.). Its notice is kept in the head of every ported file |
+| Ported | The decoder (`lzfse_decode_base.c`, `lzfse_fse.c` and `lzfse_fse.h`, `lzvn_decode_base.c`, the block layouts and tables of `lzfse_internal.h`) and the uncompressed-block fallback of `lzfse_encode.c`: `lib/src/lzfse.dart`, `lzfse_fse.dart`, `lzvn.dart` |
+| Not ported yet | The encoder (ADR-0018, step B) |
+| Tests | Against the C reference built from source: `test/lzfse_test.dart`, and the `lzfse` job of `.github/workflows/dart.yml`. `tool/lzfse_decode_once.c` is winCode's own file (MIT) that links the reference library |
+| Differences from the reference, on purpose | The decoder refuses bytes after the end-of-stream block; a compressed block must decode to exactly the size its header declares; an LZVN match on the previous distance needs a previous distance; a block may not use more literals than it holds or enter an FSE state that no symbol has (the reference reads whatever memory holds there) |
