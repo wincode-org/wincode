@@ -12,6 +12,14 @@ _Avoid_: runner catalog
 An asset catalog that a package ships inside its resource bundle.
 _Avoid_: third-party catalog, bundle catalog
 
+**Single-size icon set**:
+An app icon set whose only image is one 1,024-pixel image for every device.
+_Avoid_: modern icon set, universal icon
+
+**Per-size icon set**:
+An app icon set with one image per size, scale and device family, such as the 19 entries of Flutter's template.
+_Avoid_: legacy icon set, multi-size icon set (`assetutil`'s "MultiSized Image" is something else)
+
 **Rendition**:
 One stored variant of an asset in a compiled `Assets.car`: one name at one scale, idiom and appearance. `assetutil --info` prints one entry per rendition.
 _Avoid_: variant

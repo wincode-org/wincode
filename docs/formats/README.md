@@ -6,7 +6,7 @@ Status: the Mach-O conformance check, the entitlements read-back and the signatu
 
 | File | Format | State |
 | --- | --- | --- |
-| [assets-car.md](assets-car.md) | `Assets.car`: the spec the catalog compiler is written from (ADR-0018) | Draft 1: the public sample and the observation run (R5, 22 generated catalogs) recorded; two decisions block the B side (section 14) |
+| [assets-car.md](assets-car.md) | `Assets.car`: the spec the catalog compiler is written from (ADR-0018) | Draft 1: the public sample, the observation run (R5, 22 generated catalogs) and the decisions after it recorded; nothing blocks the B side's start (section 14) |
 | [assets-car-app-icon.md](assets-car-app-icon.md) | `Assets.car`, app icon | A-side observations from run 39513689791 |
 | [assets-car-recipe.md](assets-car-recipe.md) | `Assets.car`, the `actool` invocations Xcode makes (app catalog, package bundle) | A-side observations from runs 44903169894 and 47323376814 |
 | [macho-conformance.md](macho-conformance.md) | Mach-O load commands and chained fixups, SDK text stubs (`.tbd`) | Design of the conformance check, from public LLVM references |

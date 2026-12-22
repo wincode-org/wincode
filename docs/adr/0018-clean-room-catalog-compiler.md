@@ -5,6 +5,8 @@
 
 Design only. Nothing is built and nothing has run for it. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
+**Amended on 2026-12-22** with the maintainer's three decisions after the observation run (the spec, section 14, "Decisions after R5"). The compiler gives each name its own identifier (section 2). The per-size icon set is milestone 1's second step, without atlases (sections 1, 2 and 8). The closed list gains two exact PNG cases (section 1). The observation run is made (section 7).
+
 ## Context
 
 - **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
@@ -22,7 +24,7 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 - **winCode writes its own catalog compiler** (in Dart, in `packages/wincode_core`), clean-room, from `docs/formats/assets-car.md` only. It turns an in-scope app catalog into the files `actool` makes from it: `Assets.car`, the two loose icon PNGs and the partial `Info.plist`.
 - **Scope by milestone, with a closed list.**
-  - Milestone 1: the app icon, PNG image sets and sRGB colour sets, in the default appearance only.
+  - Milestone 1: the app icon, PNG image sets and sRGB colour sets, in the default appearance only. It comes in two steps: the single-size icon set first, then the per-size icon set of Flutter's template.
   - Milestone 2: dark appearances.
   - Package catalogs stay with the cloud job. A catalog with anything outside the list is never compiled in part.
 - **Lzfse is the one storage form for bitmap renditions,** in two steps. Step A, a writer that emits uncompressed lzfse blocks, goes into build 21. Step B, a port of Apple's open-source encoder, goes into build 22. There is no image packing.
@@ -39,14 +41,17 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 | Milestone | In scope | Out of scope (the whole catalog goes to the cloud job) |
 | --- | --- | --- |
-| 1 | **App icon set**, both forms: the single 1,024-pixel image (idiom `universal`, platform `ios`) and the older per-size list that `flutter create` and `flutter_launcher_icons` write. **Image sets**: PNG at 1x, 2x and 3x, idiom `universal`. **Colour sets**: `srgb`, idiom `universal`. Default appearance only. With them, the two loose icon PNGs (plain PNG) and the partial `Info.plist` | Every other set type, key or value: appearances, `template-rendering-intent`, `localizable`, `compression-type`, `on-demand-resource-tags`, `preserves-vector-representation`, any idiom other than those listed, PDF, SVG, HEIF and JPEG files |
+| 1 | **App icon set**, both forms. **Step 1:** the single-size icon set, one 1,024-pixel image (idiom `universal`, platform `ios`). **Step 2:** the per-size icon set, exactly the 19-entry list of Flutter's template (the spec, section 1); any other per-size list is out of scope. **Image sets**: PNG at 1x, 2x and 3x, idiom `universal`. **Colour sets**: `srgb`, idiom `universal`. Default appearance only. With them, the two loose icon PNGs (plain PNG) and the partial `Info.plist` | Every other set type, key or value: appearances, `template-rendering-intent`, `localizable`, `compression-type`, `on-demand-resource-tags`, `preserves-vector-representation`, any idiom other than those listed, PDF, SVG, HEIF and JPEG files |
 | 2 | Milestone 1, plus the dark appearance of image and colour sets, and the dark and tinted app icons | The same list without appearances |
 | Not planned | Package catalogs (the cloud job makes them), vector images, packed images, data sets, localised assets, on-demand resources | |
 
 - **The closed list is in the spec.** It holds every set type, every `Contents.json` key and every value the milestone supports. A key or value not on it is never given a guessed meaning: it makes the catalog out of scope.
 - **PNG inputs in milestone 1:**
   - In scope: 8 bits per channel, any colour type (grey, grey with alpha, RGB, RGBA, palette with or without transparency), interlaced or not, with no colour chunk or only an `sRGB` chunk.
-  - Out of scope: 16 bits per channel, an embedded ICC profile (Display P3, for example), `gAMA` or `cHRM` without `sRGB`, and APNG. These stay out until the observation run shows that `actool` ignores that chunk.
+  - In scope since 2026-12-22, and only these exact cases, which the observation run showed `actool` to ignore:
+    - an 8-bit RGB PNG, not interlaced, whose only colour chunk is `gAMA` 45,455 (1/2.2);
+    - a 16-bit RGB PNG, not interlaced, with no colour chunk, every sample an exact copy of an 8-bit value (read as its high byte).
+  - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA` with another value or beside another colour chunk, `cHRM` without `sRGB`, and APNG.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
@@ -73,7 +78,8 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
   - Both ports keep Apple's BSD-3-Clause notice.
   - Linux CI builds the C reference from source and checks both directions against it: winCode's encoder output decoded by the reference, and the reference's output decoded by winCode's decoder.
 - **After build 22, step B's form is the one that ships.**
-- **No image packing.** One rendition per image, as `actool` does for the launch image and the image-set images.
+- **No image packing.** One rendition per image, as `actool` does for the launch image and the image-set images. For the per-size icon set, where `actool` packs 17 of the 20 icons into 6 atlases and stores one with rle, winCode writes each icon as an lzfse bitmap of its own, keyed as `actool` keys it, with no atlas, no reference and no rle. The spec, section 9, says why that is possible from what was observed, and what stays untested until compare mode.
+- **Identifiers (decision of 2026-12-22):** `actool`'s way of numbering names (`NameIdentifier`) is not known, and it is not even unique. The compiler gives each name its own 16-bit value: not 0, unique within the file, deterministic. That value goes into the name's facet, its renditions' keys and its bitmap key (the spec, section 7). Compare mode confirms that Apple's readers accept it.
 
 **The loose icon PNGs are plain PNG files** (decision of 2026-12-20), not CgBI:
 - **The form:** a standard PNG (the W3C PNG specification): 8 bits per channel, RGBA (colour type 6, as `actool`'s files have), not interlaced, an `sRGB` chunk, and zlib-compressed `IDAT`. There is no `CgBI`, no `iDOT` and no other chunk.
@@ -112,6 +118,7 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
   winCode's own oracle runs it on public samples, and a user may run it in their private repository. No build needs it, and every run of it needs `RUN`.
 - **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all.
+- **The per-size icon set is an exception to the flip:** builds 21 and 22 both have single-size sets (section 4), so neither proves a per-size one. Until a build with one is Proven, a per-size set is compiled only for an app that has opted in. Which build that is, is open.
 
 ## 4. Acceptance
 
@@ -121,6 +128,8 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 | --- | --- | --- | --- | --- |
 | 21 | the public sample `samples/plugins_demo` | its app catalog (single-size icon, launch colour) and the two loose icon PNGs | lzfse step A (uncompressed blocks), plain loose PNGs | its plugin catalog, which has a dark variant |
 | 22 | the measured app | its app catalog (full-colour single-size icon, launch colour, no dark variant) and the two loose icon PNGs | lzfse step B (the encoder), plain loose PNGs | its four package catalogs |
+
+Both apps have a single-size icon set: one 1,024 px `universal` image (`samples/plugins_demo`; and the measured app, ADR-0016, section 13). So builds 21 and 22 prove the single-size step, and no planned build proves the per-size step. Compare mode checks it.
 
 Build 21 is the first upload with plain loose icon PNGs. If App Store Connect refuses it for them, every app catalog goes back to the cloud job until this record is amended (section 2).
 
@@ -220,7 +229,7 @@ Compare mode, the format-watch runs and the two Proven builds come after, each w
 
 The implementation plan (a local spec under `.scratch/`, made with the issue-tracker skill) breaks this down. In outline:
 
-1. The observation run; the spec completed for milestone 1.
+1. The observation run (made on 2026-12-22, R5) and the spec completed for milestone 1 (draft 1, with the decisions of the same day).
 2. lzfse step A: the decoder port and the uncompressed-block writer, checked against the C reference on Linux.
 3. The PNG decoder, and the plain PNG writer for the loose icons.
 4. The container and the catalog blocks: writer and reader.
@@ -230,7 +239,10 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
 9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
-11. The Linux watcher and the format-watch run, at any point after step 4.
+11. The per-size icon set (milestone 1's second step): Flutter's 19 entries in the structure of the spec's section 9, without atlases or rle, and a compare-mode run on it (`RUN`). No planned build carries one (section 4).
+12. The Linux watcher and the format-watch run, at any point after step 4.
+
+Steps 2 to 10 cover the single-size icon set, image sets and colour sets.
 
 ## 9. What the survey found
 
@@ -255,6 +267,8 @@ Checked on 2026-12-20. "Checked" means the licence or the quoted sentence was re
 - New code to keep: the compiler, a reader, a PNG decoder and writer, and an lzfse port, all in `wincode_core`. The closed list grows only by milestone, each step backed by an observation.
 - The loose icon PNGs differ from Xcode's in form (plain against CgBI) as well as in pixels. Build 21 is the first test of that at App Store Connect. A refusal sends every app catalog back to the cloud job until CgBI has been through the legal review.
 - Build 21's app catalog is large (about 8 MB of icon in uncompressed lzfse blocks). Build 22 is the first with the encoder.
+- winCode's identifiers differ from `actool`'s for the same names, and they are unique where `actool`'s are not. Until compare mode has run, nothing shows that Apple's readers accept them.
+- The per-size icon set has no Proven build in the plan. It depends on compare mode alone until one is chosen.
 - Each new Xcode build costs one format-watch run. A finding in it can turn the compiler off until the spec and the code catch up.
 - The everyday check proves agreement with the spec, not with Apple. Only compare mode and Proven builds do that, and they need `RUN` and `UPLOAD`.
 - ADR-0017 is amended in one place: the producer of a `.car` (section 3). ADR-0016 gains compare mode as an option of the job.
