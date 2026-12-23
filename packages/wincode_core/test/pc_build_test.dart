@@ -261,6 +261,9 @@ final _inScope = {
         .readAsBytesSync(),
 };
 
+/// The word that a stop asks the maintainer for. Whole, since a temporary folder may be under `RUNNER~1`.
+final _run = matches(RegExp(r'\bRUN\b'));
+
 /// What a build with the catalog compiler on said, up to where it stopped.
 class _Stop {
   _Stop(this.error, this.warnings, this.log);
@@ -587,7 +590,7 @@ void main() {
       expect(
         stop.next,
         allOf(
-          contains('RUN'),
+          _run,
           contains('${store.path}/$hash'),
           contains('take its "app" entry out of wincode-assets.json'),
         ),
@@ -664,7 +667,7 @@ void main() {
           stop.next,
           allOf(
             startsWith('run the asset job for this commit'),
-            contains('RUN'),
+            _run,
             contains('${store.path}/$hash'),
           ),
         );
@@ -751,9 +754,9 @@ void main() {
             ),
           );
           // The stop is the first to speak of a run, and the last thing said.
-          expect(stop.next, contains('RUN'));
+          expect(stop.next, _run);
           expect(stop.warnings, unorderedMatches(said));
-          expect('${stop.warnings} ${stop.log}', isNot(contains('RUN')));
+          expect('${stop.warnings} ${stop.log}', isNot(_run));
         }
       },
     );
@@ -898,7 +901,7 @@ void main() {
               ),
             );
             expect(stop.message, contains('"AppIcon"'));
-            expect('${stop.message} ${stop.next}', isNot(contains('RUN')));
+            expect('${stop.message} ${stop.next}', isNot(_run));
           },
         );
 
@@ -961,7 +964,7 @@ void main() {
             stringContainsInOrder(["the app's asset catalog", '"AppIcon"']),
           );
           expect(stop.next, contains('AppIcon.appiconset'));
-          expect('${stop.message} ${stop.next}', isNot(contains('RUN')));
+          expect('${stop.message} ${stop.next}', isNot(_run));
         }
       },
     );
@@ -983,7 +986,7 @@ void main() {
                 contains(store.path),
               ),
             )
-            .having((e) => e.next, 'next', contains('RUN')),
+            .having((e) => e.next, 'next', _run),
       ),
     );
     // It got as far as the copy of the commit, and the lock was given back.

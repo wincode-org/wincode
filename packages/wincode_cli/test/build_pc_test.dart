@@ -8,6 +8,9 @@ import 'package:wincode_cli/wincode_cli.dart';
 import 'package:wincode_core/wincode_core.dart'
     show PcBuildFolders, assetRecipeSha256;
 
+/// The word that a stop asks the maintainer for. Whole, since a temporary folder may be under `RUNNER~1`.
+final _run = matches(RegExp(r'\bRUN\b'));
+
 /// `wincode build --lane pc` (ADR-0017): the `lane` key, and what the command refuses before it builds anything.
 void main() {
   late Directory dir;
@@ -315,7 +318,7 @@ void main() {
           found.last.what,
           contains('out of scope for the catalog compiler'),
         );
-        expect(found.last.problem!.next, contains('RUN'));
+        expect(found.last.problem!.next, _run);
       },
     );
 
