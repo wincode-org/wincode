@@ -7,6 +7,8 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 **Amended on 2026-12-22** with the maintainer's three decisions after the observation run (the spec, section 14, "Decisions after R5"). The compiler gives each name its own identifier (section 2). The per-size icon set is milestone 1's second step, without atlases (sections 1, 2 and 8). The closed list gains two exact PNG cases (section 1). The observation run is made (section 7).
 
+**Amended on 2026-12-23** with the maintainer's decision after a second, smaller observation run (the spec, section 14, "The decision after R6"). The closed list gains the exact PNG cases which that run showed to change nothing (section 1). Four more decisions of the same day (the spec, section 14, "Four more decisions") keep opaque grey, and grey levels between black and white at 2 and 4 bits, with the cloud job, accept a top folder without `Contents.json` and a `README.md` in a set folder, and say what a catalog with no image gives (sections 1 and 2).
+
 ## Context
 
 - **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
@@ -47,12 +49,18 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 - **The closed list is in the spec.** It holds every set type, every `Contents.json` key and every value the milestone supports. A key or value not on it is never given a guessed meaning: it makes the catalog out of scope.
 - **PNG inputs in milestone 1:**
-  - In scope: 8 bits per channel, any colour type (grey, grey with alpha, RGB, RGBA, palette with or without transparency), interlaced or not, with no colour chunk or only an `sRGB` chunk.
+  - In scope: 8 bits per channel, any colour type (grey, grey with alpha, RGB, RGBA, palette with or without transparency), interlaced or not, with no colour chunk or only an `sRGB` chunk. Not opaque grey, though (below).
   - In scope since 2026-12-22, and only these exact cases, which the observation run showed `actool` to ignore:
     - an 8-bit RGB PNG, not interlaced, whose only colour chunk is `gAMA` 45,455 (1/2.2);
     - a 16-bit RGB PNG, not interlaced, with no colour chunk, every sample an exact copy of an 8-bit value (read as its high byte).
-  - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA` with another value or beside another colour chunk, `cHRM` without `sRGB`, and APNG.
+  - In scope since 2026-12-23, by one rule: `actool`'s output is byte-identical to that of the 8-bit or plain control, and only for the exact colour type and chunks observed. The spec, section 1, lists them with their values, as cases (c) to (i), all without interlacing or `tRNS`:
+    - an 8-bit RGB PNG with `gAMA` 45,455 beside `sRGB`, beside `sRGB` and the sRGB `cHRM`, or beside that `cHRM` alone;
+    - a palette PNG of 1, 2 or 4 bits, or a grey one whose samples are only black and white;
+    - an 8-bit RGB PNG with `sBIT` (8, 8, 8 or 5, 6, 5), or with an `eXIf` that holds only orientation 1.
+  - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, colour type or combination, and APNG.
+  - Also out of scope until observed (2026-12-23): opaque grey, a grey image whose pixels are all solid (so the 1, 2 and 4-bit greys above are refused for now), and a 2 or 4-bit grey with a level between black and white.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
+- **Files and folders** (2026-12-23): the catalog's top folder may lack `Contents.json`, and a `README.md` inside a set folder is ignored. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, makes the catalog out of scope, and the reason names it.
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
 **Scenario:** an app made with `flutter_native_splash` has a launch image with a dark variant. In milestone 1 its whole app catalog goes to the cloud job, not half of it.
@@ -101,6 +109,7 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 **What the compiler refuses, and what `doctor --store` checks:**
 - The compiler stops the build, with the reason, on input it cannot compile faithfully: a missing file, a PNG it cannot decode, an icon whose pixel size does not match its declared size and scale.
+- A catalog with nothing to store (no image and no colour) gives no `Assets.car`, no loose PNG and an empty partial `Info.plist`. An app catalog without the app icon set is an error. An app icon set that names no file gives a warning that the app will have no icon.
 - App Store rules about the art stay in `doctor --store`, which reads the compiler's file with winCode's reader. One example: a 1,024-pixel icon with an alpha channel.
 - Catalogs made by the cloud job keep being checked through the job's `assetutil` dump.
 
@@ -219,8 +228,9 @@ Third-party CgBI readers and writers that do not say how their authors learned t
 ## 7. Observe, then the spec, then code
 
 Before any compiler code there is one observation run: `RUN`, the private test repository, about 3 to 4 macOS minutes, run by the maintainer from the Actions page.
-- `actool` compiles generated catalogs, each differing from another in one thing. The list is in the spec, "The observation run".
+- `actool` compiles generated catalogs, each differing from another in one thing. The list is in the spec, section 15.
 - The artifact stays private. The spec records what it shows.
+- A second, smaller run on 2026-12-23 (R6: PNG inputs and empty catalogs) followed the same rules.
 - The B side starts only when the spec's milestone 1 sections have no blocking open question.
 
 Compare mode, the format-watch runs and the two Proven builds come after, each with its own `RUN` or `UPLOAD`.
