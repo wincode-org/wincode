@@ -24,6 +24,8 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - Some inputs are out of scope for good, and no observation is awaited for them (section 1).
 - The compiler stops the user only where `actool` was observed to stop. It no longer stops for a missing file, a PNG it cannot decode or an icon of the wrong size: those are out of scope (section 2).
 
+**Amended a fourth time on 2026-12-23** with the maintainer's decision on the development region: only `en`, or none given, is in scope until observed (section 1, and the spec, sections 1 and 14).
+
 ## Context
 
 - **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
@@ -83,6 +85,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **Until observed** (2026-12-23): `actool`'s output was seen only inside these limits, so a catalog past one of them is out of scope. The reason names the limit, and the set or file that is past it. The spec, section 1, says what was observed for each.
   - The minimum deployment target is 15.0.
   - The target devices are iPhone and iPad, or iPhone alone. An iPad-only app is out.
+  - The development region is `en`, or none is given. Any other is out.
   - The only app icon set is `AppIcon`. One with another name is out, and so is a second one.
   - Every `Contents.json` has an `info` of author `xcode` and version 1. The catalog's top folder may still lack the file.
   - A colour's alpha is 1.
@@ -102,7 +105,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`;
 - `partial-Info.plist`, with the `CFBundleIcons` and `CFBundleIcons~ipad` keys that `mergeAssetPartialPlist` puts into the app's `Info.plist` (ADR-0017).
 
-**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. Section 1, "Until observed", limits the target, the devices and the icon's name for now. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
+**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. Section 1, "Until observed", limits all four for now. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
 
 **How renditions are stored:**
 - **One storage form for every bitmap rendition: lzfse.** `actool` writes lzfse for the app icon, so Apple's reader is known to read it there, and Apple publishes its reference code (`lzfse/lzfse`, BSD-3-Clause, which is MIT-compatible). deepmap2, which `actool` uses for image sets, is described only in the hint source and is far more complex, so it is not used. Whether Apple's reader accepts lzfse where `actool` itself writes deepmap2 is what compare mode checks.

@@ -66,6 +66,7 @@ class SampleCatalog {
       catalog,
       deploymentTarget: '15.0',
       devices: {'iphone', if (ipad) 'ipad'},
+      developmentRegion: 'en',
       appIcon: isApp ? 'AppIcon' : null,
       version: 'sample',
     );

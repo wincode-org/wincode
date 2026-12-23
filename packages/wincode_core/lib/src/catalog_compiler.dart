@@ -62,8 +62,9 @@ final class CatalogMistake extends CatalogResult {
 }
 
 /// Compiles the asset catalog in the folder [catalog] for the given settings, or says why it does not. [devices] holds
-/// `iphone`, `ipad` or both. [appIcon] is the name of the app's icon set, or null for a package's catalog, which has none.
-/// The tool strings in the `Assets.car` name winCode and [version].
+/// `iphone`, `ipad` or both. [developmentRegion] is the project's, or null when none is given: it changes nothing in the
+/// files, and any other than `en` is out of scope. [appIcon] is the name of the app's icon set, or null for a package's
+/// catalog, which has none. The tool strings in the `Assets.car` name winCode and [version].
 ///
 /// For the same settings the answer depends on the folder's name and on the names and the bytes in it: not on the order in
 /// which the system lists them, nor on whether it tells upper from lower case. Nothing outside the folder is read. A [FileSystemException] is a
@@ -73,11 +74,12 @@ CatalogResult compileCatalog(
   Directory catalog, {
   required String deploymentTarget,
   required Set<String> devices,
+  required String? developmentRegion,
   required String? appIcon,
   required String version,
 }) {
   final reader = _CatalogReader(appIcon)
-    ..checkSettings(devices)
+    ..checkSettings(devices, developmentRegion)
     ..readCatalog(catalog);
   final _CatalogReader(:sets, :outOfScope, :mistakes, :warnings, :missingIcon) =
       reader;
@@ -179,7 +181,7 @@ class _CatalogReader {
   String? missingIcon;
 
   /// The limits of the settings (section 1), but for the deployment target's, which [checkLimits] has.
-  void checkSettings(Set<String> devices) {
+  void checkSettings(Set<String> devices, String? developmentRegion) {
     if (!devices.contains('iphone') ||
         !const {'iphone', 'ipad'}.containsAll(devices)) {
       final shown = devices.map(_shown).toList()..sort();
@@ -187,6 +189,12 @@ class _CatalogReader {
         'the target devices',
         '${shown.isEmpty ? 'none' : shown.join(', ')}, and only "iphone" and '
             '"ipad", or "iphone" alone, were observed',
+      );
+    }
+    if (developmentRegion != null && developmentRegion != 'en') {
+      _refuse(
+        'the development region',
+        '${_shown(developmentRegion)}, and only "en", or none, was observed',
       );
     }
     if (appIcon != null && appIcon != appIconSetName) {
