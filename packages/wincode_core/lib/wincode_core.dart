@@ -44,6 +44,25 @@ export 'src/asset_resources.dart'
         placeAssetResources,
         readAssetManifest,
         verifyAssetResources;
+export 'src/assets_car_format.dart' show CarIdiom, CarKind;
+export 'src/assets_car_reader.dart'
+    show
+        AssetsCar,
+        CarAsset,
+        CarBitmap,
+        CarColour,
+        CarRendition,
+        UnsupportedCarException,
+        readAssetsCar;
+export 'src/assets_car_writer.dart'
+    show
+        AppIconSet,
+        CatalogImage,
+        CatalogOutOfScopeException,
+        CatalogSet,
+        ColourSet,
+        ImageSet,
+        writeAssetsCar;
 export 'src/build_hooks.dart'
     show
         BuildHookException,

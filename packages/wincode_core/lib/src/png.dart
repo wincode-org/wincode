@@ -102,7 +102,7 @@ const _ignoredChunks = {
 };
 
 /// The most pixels that are read, to bound memory.
-const _maxPixels = 64000000;
+const maxImagePixels = 64000000;
 
 /// The samples a pixel has, by colour type: grey, RGB, palette index, grey and alpha, RGBA.
 const _channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4};
@@ -464,7 +464,7 @@ void _checkScope(_Header header, List<_Chunk> chunks) {
     }
   }
   final (:width, :height, :bitDepth, :colourType, :interlace) = header;
-  if (width * height > _maxPixels) {
+  if (width * height > maxImagePixels) {
     outOfScope('$width x $height is more than 64 megapixels');
   }
   if (_bodyOf(chunks, 'PLTE') != null && colourType != 3) {
