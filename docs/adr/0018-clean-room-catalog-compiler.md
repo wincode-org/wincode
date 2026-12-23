@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-20
 
-Design only. Nothing is built and nothing has run for it. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
+Written as a design. Steps 2 to 6 of section 8 are built; no upload has carried a file from the compiler, and compare mode has not run. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
 **Amended on 2026-12-22** with the maintainer's three decisions after the observation run (the spec, section 14, "Decisions after R5"). The compiler gives each name its own identifier (section 2). The per-size icon set is milestone 1's second step, without atlases (sections 1, 2 and 8). The closed list gains two exact PNG cases (section 1). The observation run is made (section 7).
 
@@ -163,6 +163,27 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   winCode's own oracle runs it on public samples, and a user may run it in their private repository. No build needs it, and every run of it needs `RUN`.
 - **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all.
 - **The per-size icon set is an exception to the flip:** builds 21 and 22 both have single-size sets (section 4), so neither proves a per-size one. Until a build with one is Proven, a per-size set is compiled only for an app that has opted in. Which build that is, is open.
+
+**As built (step 6, 2026-12-23).**
+
+- **The key is `catalog_compiler: true`** in `wincode.yaml`: true or false without quotes, off when absent, allowed in `defaults`, and read by `--lane pc` only. With it off, the lane makes the same IPA and the same build manifest as before.
+- **What the lane does with the key on,** once the commit is copied and before anything long runs:
+
+  | The app's catalog | The asset job | What happens |
+  | --- | --- | --- |
+  | In scope | Not needed for it | The compiler makes it. A job result is asked for only when `wincode-assets.json` lists a package catalog |
+  | Out of scope | Listed, and its result is in the store | The job makes the app's catalog, whole. The reason is in the log and the notes |
+  | Out of scope | Listed, with no matching result | The build stops with the reason and the hash, and says that the asset job must run for this commit (`RUN`) |
+  | Out of scope | The app's catalog is not listed, or there is no `wincode-assets.json` | The build stops with the reason, and says what to change in the catalog or how to add it to the job |
+  | One that `actool` was observed to refuse | Whatever it is | The build stops, and no run is suggested |
+
+- **Probable mistakes and warnings** are printed when they are found, and listed as WARN before the result, so they come before anything that suggests a run. winCode starts no run.
+- **The settings** are read for the app's target and the configuration being built. These make the catalog out of scope, besides the limits of section 1: more than one app catalog, no app icon name, and an `ASSETCATALOG_COMPILER_*` setting other than the icon name and those that only generate names for code (`…GENERATE_…ASSET_SYMBOL…`). What Flutter's template sets is in scope.
+- **A list with both kinds.** While `wincode-assets.json` lists the app's catalog beside a package's, the app's folder stays in `inputs_sha256`, so a changed icon still asks for a new job result. The compiler's file is used and the job's copy of it left out. The build says that the `app` entry can be removed.
+- **The compiler's version** is a number of its own, `1` now. It is in the file ("winCode catalog compiler 1"), in its manifest and in the build manifest. A test pins the hashes of the sample catalogs' output beside it, and fails when the output changes and the number does not.
+- **The compiler's manifest** has the job's shape, with `catalog_compiler` in place of the recipe's hash. When the compiler made the app's catalog, it is kept as `catalog-manifest.json` beside `build-manifest.json`, which records its SHA-256 for each file. It is never in the app or the IPA.
+- **`assembleApp`** takes the root `Assets.car` and a loose icon PNG at the root only from the job or the compiler, and a bundle's `.car` only from the job.
+- **`doctor --store`** reads the compiler's file with winCode's reader: the icon that the `Info.plist` names is there at 1,024 pixels for each device family, and it is opaque. A launch colour or image that is not in the file is a warning. It compares each of the compiler's files with `catalog-manifest.json`. A catalog of the job is checked as before.
 
 ## 4. Acceptance
 
