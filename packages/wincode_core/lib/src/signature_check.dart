@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'bytes.dart';
 import 'certificate.dart';
 import 'der.dart';
 import 'plist.dart';
@@ -112,7 +113,7 @@ SignatureCheck checkSignedIpa(
   final embedded = '${app}embedded.mobileprovision';
   if (!zip.names.contains(embedded)) {
     check._fail('the app holds no embedded.mobileprovision');
-  } else if (!_sameBytes(zip.read(embedded), profile)) {
+  } else if (!sameBytes(zip.read(embedded), profile)) {
     check._fail('the embedded profile is not the configured profile');
   }
 
@@ -179,7 +180,7 @@ String? _engineFailure(
     return 'the app holds no engine: Frameworks/Flutter.framework/Flutter is missing or not a Mach-O file';
   }
   final signer = engine.signer;
-  final chosen = signer != null && _sameBytes(signer.der, certificate.der);
+  final chosen = signer != null && sameBytes(signer.der, certificate.der);
   if (engine.team == teamId && chosen) {
     return null;
   }
@@ -471,7 +472,7 @@ Certificate _signerOf(Map<int, Uint8List> blobs) {
   for (final c in certificates?.children ?? const <Der>[]) {
     try {
       final certificate = readCertificate(c.encoded);
-      if (_sameBytes(sid.items()[0].encoded, certificate.issuer) &&
+      if (sameBytes(sid.items()[0].encoded, certificate.issuer) &&
           sid.items()[1].integer == certificate.serial) {
         return certificate;
       }
@@ -548,7 +549,7 @@ void _checkDirectory(
     final end = start + page < codeLimit ? start + page : codeLimit;
     final want = _hash(hashType, Uint8List.sublistView(slice, start, end));
     final at = hashOffset + i * hashSize;
-    if (!_sameBytes(Uint8List.sublistView(cd, at, at + hashSize), want)) {
+    if (!sameBytes(Uint8List.sublistView(cd, at, at + hashSize), want)) {
       return fail('the $kind hash of page $i does not match the page');
     }
   }
@@ -576,7 +577,7 @@ void _checkDirectory(
       }
     } else if (empty) {
       fail('the $kind code directory has no hash for the ${names[slot]}');
-    } else if (!_sameBytes(stored, _hash(hashType, source))) {
+    } else if (!sameBytes(stored, _hash(hashType, source))) {
       fail('the $kind hash of the ${names[slot]} does not match it');
     }
   }
@@ -660,7 +661,7 @@ void _checkCms(
   final certificates = signed.where((e) => e.tag == 0xA0).firstOrNull;
   if (certificates == null ||
       !certificates.children.any(
-        (c) => _sameBytes(c.encoded, certificate.der),
+        (c) => sameBytes(c.encoded, certificate.der),
       )) {
     fail('the CMS signature does not carry the chosen certificate');
   }
@@ -671,7 +672,7 @@ void _checkCms(
   final signer = signers.single.items();
   final sid = signer[1];
   if (sid.tag != 0x30 ||
-      !_sameBytes(sid.items()[0].encoded, certificate.issuer) ||
+      !sameBytes(sid.items()[0].encoded, certificate.issuer) ||
       sid.items()[1].integer != certificate.serial) {
     return fail('the CMS signer is not the chosen certificate');
   }
@@ -692,7 +693,7 @@ void _checkCms(
   final digest = values[_oidMessageDigest];
   if (digest == null ||
       digest.tag != 0x04 ||
-      !_sameBytes(digest.value, sha256.convert(directories.first).bytes)) {
+      !sameBytes(digest.value, sha256.convert(directories.first).bytes)) {
     fail('the CMS message digest is not the hash of the code directory');
   }
   final hashes = values[_oidCdHashes];
@@ -778,13 +779,13 @@ void _checkResources(
     final hash1 = entry1 is PlistMap ? entry1['hash'] : entry1;
     final entry2 = files2[f];
     final ok =
-        (entry1 == null || hash1 is Uint8List && _sameBytes(hash1, one)) &&
+        (entry1 == null || hash1 is Uint8List && sameBytes(hash1, one)) &&
         (entry2 == null ||
             entry2 is PlistMap &&
                 entry2['hash'] is Uint8List &&
-                _sameBytes(entry2['hash']! as Uint8List, one) &&
+                sameBytes(entry2['hash']! as Uint8List, one) &&
                 entry2['hash2'] is Uint8List &&
-                _sameBytes(
+                sameBytes(
                   entry2['hash2']! as Uint8List,
                   sha256.convert(bytes).bytes,
                 ));
@@ -811,24 +812,12 @@ Object? _plistOf(ZipArchive zip, String name) {
 Uint8List? _readOrNull(ZipArchive zip, String name) =>
     zip.names.contains(name) ? zip.read(name) : null;
 
-bool _sameBytes(List<int> a, List<int> b) {
-  if (a.length != b.length) {
-    return false;
-  }
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /// Whether two property-list values are equal: dictionaries and arrays by content, data by bytes.
 bool plistEquals(Object? a, Object? b) => switch ((a, b)) {
   (final Map<Object?, Object?> x, final Map<Object?, Object?> y) =>
     x.length == y.length &&
         x.keys.every((k) => y.containsKey(k) && plistEquals(x[k], y[k])),
-  (final Uint8List x, final Uint8List y) => _sameBytes(x, y),
+  (final Uint8List x, final Uint8List y) => sameBytes(x, y),
   (final List<Object?> x, final List<Object?> y) =>
     x.length == y.length &&
         [for (var i = 0; i < x.length; i++) i]
