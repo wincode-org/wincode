@@ -1,9 +1,8 @@
 // Writes the sample catalogs of tool/sample_catalogs.dart to a folder, to be checked with another reader than
-// readAssetsCar before any macOS run (ADR-0018). Each gets a folder of its own, with its Assets.car, the Assets.xcassets
-// it was made from, and a text that says what it should hold.
+// readAssetsCar before any macOS run (ADR-0018). Each gets a folder of its own, with its Assets.xcassets, the files that
+// compileCatalog makes from it, and a text that says what they should hold. It runs in this package's folder.
 //
 //   dart run tool/write_sample_catalogs.dart <folder>
-import 'dart:convert';
 import 'dart:io';
 
 import 'sample_catalogs.dart';
@@ -14,38 +13,25 @@ void main(List<String> arguments) {
     exit(64);
   }
   for (final sample in sampleCatalogs) {
-    void write(String path, List<int> bytes) =>
-        File('${arguments.single}/${sample.name}/$path')
-          ..createSync(recursive: true)
-          ..writeAsBytesSync(bytes);
-    void writeContents(String folder, Map<String, Object> contents) => write(
-      'Assets.xcassets/${folder}Contents.json',
-      utf8.encode(
-        '${const JsonEncoder.withIndent('  ').convert({
-          ...contents,
-          'info': {'author': 'xcode', 'version': 1},
-        })}\n',
-      ),
+    final folder = Directory('${arguments.single}/${sample.name}')
+      ..createSync(recursive: true);
+    final files = sample.compileIn(folder);
+    files.forEach(
+      (name, bytes) => File('${folder.path}/$name').writeAsBytesSync(bytes),
     );
-
-    write('Assets.car', sample.assetsCar());
-    write(
-      'what-it-should-hold.txt',
-      utf8.encode(
-        '${sample.name}\n\n${sample.about}\n\n'
-        'winCode\'s writer made Assets.car from Assets.xcassets, for iOS 15.0 '
-        'and ${sample.ipad ? 'for iphone and ipad' : 'for iphone alone'}.\n'
-        'The three texts that name its tools are "winCode sample". Every bitmap '
-        'is lzfse, in uncompressed blocks.\n\n'
-        '${sample.holds}',
-      ),
+    final icons = [
+      if (files.containsKey('AppIcon60x60@2x.png')) ...[
+        'AppIcon60x60@2x.png, 120 x 120 pixels',
+        'AppIcon76x76@2x~ipad.png, 152 x 152 pixels',
+      ],
+    ];
+    File('${folder.path}/what-it-should-hold.txt').writeAsStringSync(
+      '${sample.name}\n\n${sample.about}\n\n'
+      'winCode\'s catalog compiler made the other files here from Assets.xcassets, for iOS 15.0 and '
+      '${sample.ipad ? 'for iphone and ipad' : 'for iphone alone'}, as ${sample.isApp ? 'the app\'s catalog' : 'a package\'s catalog'}.\n'
+      '${files.containsKey('Assets.car') ? 'The three texts in Assets.car that name its tools are "winCode sample". Every bitmap is lzfse, in uncompressed blocks.\n' : ''}'
+      '${icons.isEmpty ? 'There is no loose PNG, and the partial Info.plist is an empty dictionary.' : 'The loose PNGs: ${icons.join('; ')}.'}\n\n'
+      '${sample.holds}',
     );
-    writeContents('', const {});
-    for (final (set: _, :folder, :contents, :images) in sample.sets) {
-      writeContents('$folder/', contents);
-      images.forEach(
-        (name, png) => write('Assets.xcassets/$folder/$name', png),
-      );
-    }
   }
 }

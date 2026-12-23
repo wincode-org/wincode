@@ -18,11 +18,11 @@ sealed class CatalogSet {
 /// An image file of a set: its name, and its pixels as [decodePng] reads them.
 typedef CatalogImage = ({String fileName, PngImage image});
 
-/// An app icon set of a single size: one image of 1,024 x 1,024 pixels for every device.
+/// An app icon set of a single size: one image of 1,024 x 1,024 pixels for every device, or null when it names no file.
 class AppIconSet extends CatalogSet {
   AppIconSet(super.name, this.icon);
 
-  final CatalogImage icon;
+  final CatalogImage? icon;
 }
 
 /// An image set, with the image of each slot that has one, by its scale: 1, 2 or 3.
@@ -63,7 +63,7 @@ class CatalogOutOfScopeException implements Exception {
 const _deploymentTargets = {'15.0'};
 
 /// The one app icon set whose catalogs were observed, by its name.
-const _appIconName = 'AppIcon';
+const appIconSetName = 'AppIcon';
 
 /// The most bytes of pixels in one file. Its offsets have 32 bits, so it has to stay below 4 GiB with all else in it.
 const _mostPixelBytes = 4000000000;
@@ -86,13 +86,14 @@ Uint8List writeAssetsCar(
   if (!RegExp(r'^[ -~]+$').hasMatch(version) || tool.length > _longestText) {
     throw ArgumentError.value(version, 'version');
   }
-  if (sets.every(_isEmpty)) {
+  if (sets.every(isEmptySet)) {
     throw ArgumentError('there is nothing to store in an Assets.car');
   }
-  // In the order of the names' bytes, as every tree is sorted (section 3). Not observed: which name comes first when one
-  // starts the other (AppIcon, AppIconDev). The shorter one does here (section 1).
-  final sorted = [...sets]..sort((a, b) => a.name.compareTo(b.name));
-  _checkScope(sorted, deploymentTarget: deploymentTarget, ipad: ipad);
+  final sorted = checkLimits(
+    sets,
+    deploymentTarget: deploymentTarget,
+    ipad: ipad,
+  );
   final format = carKeyFormat(hasIcon: sorted.any((s) => s is AppIconSet));
   final renditions = <(Uint8List, Uint8List)>[];
   final facets = <(Uint8List, Uint8List)>[];
@@ -170,14 +171,35 @@ Uint8List writeAssetsCar(
   return store.finish([for (final name in carVariables) (name, blocks[name]!)]);
 }
 
-bool _isEmpty(CatalogSet set) => set is ImageSet && set.images.isEmpty;
+/// Whether [set] has nothing to store: none of its slots names a file.
+bool isEmptySet(CatalogSet set) => switch (set) {
+  AppIconSet(:final icon) => icon == null,
+  ImageSet(:final images) => images.isEmpty,
+  ColourSet() => false,
+};
 
-/// Throws a [CatalogOutOfScopeException] for the first thing in [sets], sorted by name, that the spec does not settle.
-void _checkScope(
+/// Why [name], that of a set or of an image file, cannot be stored, or null when it can.
+String? nameProblem(String name) {
+  if (name.isEmpty) return 'is empty';
+  if (name.codeUnits.any((c) => c > 0x7F)) return 'is not ASCII';
+  if (_control.hasMatch(name)) return 'has a control character';
+  if (name.length > _longestText) return 'is longer than $_longestText bytes';
+  return null;
+}
+
+/// Checks the limits of section 1, and gives the sets of a catalog in the order of their names' bytes, as every tree is
+/// sorted (section 3). Not observed: which name comes first when one starts the other (AppIcon, AppIconDev). The shorter
+/// one does here (section 1).
+///
+/// Throws a [CatalogOutOfScopeException] for the first thing in them that the spec does not settle, whether or not they
+/// have something to store.
+List<CatalogSet> checkLimits(
   List<CatalogSet> sets, {
   required String deploymentTarget,
   required bool ipad,
 }) {
+  final sorted = [...sets]..sort((a, b) => a.name.compareTo(b.name));
+  final allEmpty = sets.every(isEmptySet);
   if (!_deploymentTargets.contains(deploymentTarget)) {
     throw CatalogOutOfScopeException(
       'the deployment target "$deploymentTarget" was not observed, only '
@@ -188,17 +210,13 @@ void _checkScope(
   var blocks = 3 + 4 * 2 + 2;
   var pixelBytes = 0;
   String? before;
-  for (final set in sets) {
+  for (final set in sorted) {
     Never refuse(String problem) => throw CatalogOutOfScopeException(
       'the set "${_shown(set.name)}": $problem',
     );
     void checkName(String what, String name) {
-      if (name.isEmpty) refuse('$what is empty');
-      if (name.codeUnits.any((c) => c > 0x7F)) refuse('$what is not ASCII');
-      if (_control.hasMatch(name)) refuse('$what has a control character');
-      if (name.length > _longestText) {
-        refuse('$what is longer than $_longestText bytes');
-      }
+      final problem = nameProblem(name);
+      if (problem != null) refuse('$what $problem');
     }
 
     void checkImage(CatalogImage file) {
@@ -220,13 +238,17 @@ void _checkScope(
     checkName('its name', set.name);
     if (set.name == before) refuse('another set has this name');
     before = set.name;
-    if (_isEmpty(set)) refuse('it has no image, beside sets that have one');
+    if (set is AppIconSet && set.name != appIconSetName) {
+      refuse('an app icon set that is not named "$appIconSetName"');
+    }
+    if (isEmptySet(set)) {
+      if (allEmpty) continue;
+      refuse('it has no image, and other sets have something to store');
+    }
     final int renditions;
     switch (set) {
-      case AppIconSet(:final icon):
-        if (set.name != _appIconName) {
-          refuse('an app icon set that is not named "$_appIconName"');
-        }
+      case AppIconSet():
+        final icon = set.icon!;
         checkImage(icon);
         final PngImage(:width, :height) = icon.image;
         if (width != carIconSide || height != carIconSide) {
@@ -261,6 +283,7 @@ void _checkScope(
       '${carBlockPairs - 1} are written',
     );
   }
+  return sorted;
 }
 
 final _control = RegExp(r'[\x00-\x1F\x7F]');
@@ -277,7 +300,7 @@ _renditionsOf(CatalogSet set, {required bool ipad}) {
   switch (set) {
     case AppIconSet(:final icon):
       final sizes = _sizeList(set.name);
-      final bitmap = _bitmap(icon, scale: 1, flags: 0);
+      final bitmap = _bitmap(icon!, scale: 1, flags: 0);
       return (
         kind: CarKind.appIcon,
         renditions: [
