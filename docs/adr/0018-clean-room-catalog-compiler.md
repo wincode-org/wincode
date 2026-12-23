@@ -9,6 +9,17 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 **Amended on 2026-12-23** with the maintainer's decision after a second, smaller observation run (the spec, section 14, "The decision after R6"). The closed list gains the exact PNG cases which that run showed to change nothing (section 1). Four more decisions of the same day (the spec, section 14, "Four more decisions") keep opaque grey, and grey levels between black and white at 2 and 4 bits, with the cloud job, accept a top folder without `Contents.json` and a `README.md` in a set folder, and say what a catalog with no image gives (sections 1 and 2).
 
+**Amended again on 2026-12-23** with the maintainer's limits for steps 4 and 5 of the work (section 8). Until more is observed, a catalog is in scope only with:
+- the deployment target 15.0, and both devices or the iPhone alone;
+- one app icon set at most, named `AppIcon`;
+- an `info` of author `xcode` and version 1 in every `Contents.json`;
+- colours with alpha 1;
+- ASCII names up to 127 bytes;
+- no colour PNG whose pixels are all grey;
+- at most 255 blocks in its `Assets.car`.
+
+When one name starts another, the writer puts the shorter one first. Section 1, "Until observed", holds these. The first compare-mode run also compiles the catalogs that can lift them (section 8, step 7).
+
 ## Context
 
 - **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
@@ -49,7 +60,7 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 - **The closed list is in the spec.** It holds every set type, every `Contents.json` key and every value the milestone supports. A key or value not on it is never given a guessed meaning: it makes the catalog out of scope.
 - **PNG inputs in milestone 1:**
-  - In scope: 8 bits per channel, any colour type (grey, grey with alpha, RGB, RGBA, palette with or without transparency), interlaced or not, with no colour chunk or only an `sRGB` chunk. Not opaque grey, though (below).
+  - In scope: 8 bits per channel, any colour type (grey, grey with alpha, RGB, RGBA, palette with or without transparency), interlaced or not, with no colour chunk or only an `sRGB` chunk. Not opaque grey, though, and not a colour PNG with only grey pixels (both below).
   - In scope since 2026-12-22, and only these exact cases, which the observation run showed `actool` to ignore:
     - an 8-bit RGB PNG, not interlaced, whose only colour chunk is `gAMA` 45,455 (1/2.2);
     - a 16-bit RGB PNG, not interlaced, with no colour chunk, every sample an exact copy of an 8-bit value (read as its high byte).
@@ -58,9 +69,20 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
     - a palette PNG of 1, 2 or 4 bits, or a grey one whose samples are only black and white;
     - an 8-bit RGB PNG with `sBIT` (8, 8, 8 or 5, 6, 5), or with an `eXIf` that holds only orientation 1.
   - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, colour type or combination, and APNG.
-  - Also out of scope until observed (2026-12-23): opaque grey, a grey image whose pixels are all solid (so the 1, 2 and 4-bit greys above are refused for now), and a 2 or 4-bit grey with a level between black and white.
+  - Also out of scope until observed (2026-12-23): opaque grey, a grey image whose pixels are all solid (so the 1, 2 and 4-bit greys above are refused for now), a 2 or 4-bit grey with a level between black and white, and a colour PNG (RGB, RGBA or palette) with only grey pixels, clear pixels included: red = green = blue in the stored values of every pixel. The reason names the file.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
 - **Files and folders** (2026-12-23): the catalog's top folder may lack `Contents.json`, and a `README.md` inside a set folder is ignored. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, makes the catalog out of scope, and the reason names it.
+- **Until observed** (2026-12-23): `actool`'s output was seen only inside these limits, so a catalog past one of them is out of scope. The reason names the limit, and the set or file that is past it. The spec, section 1, says what was observed for each.
+  - The minimum deployment target is 15.0.
+  - The target devices are iPhone and iPad, or iPhone alone. An iPad-only app is out.
+  - The only app icon set is `AppIcon`. One with another name is out, and so is a second one.
+  - Every `Contents.json` has an `info` of author `xcode` and version 1. The catalog's top folder may still lack the file.
+  - A colour's alpha is 1.
+  - Set names and PNG file names are ASCII, up to 127 bytes.
+  - `Assets.car` has at most 255 blocks. That is a single-size icon set with 25 image sets at three scales, for example (the spec, section 3).
+  - A colour PNG has at least one pixel that is not grey (above).
+
+  One rule of the writer also holds until observed: when one name starts another, the shorter one comes first in the file.
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
 **Scenario:** an app made with `flutter_native_splash` has a launch image with a dark variant. In milestone 1 its whole app catalog goes to the cloud job, not half of it.
@@ -72,7 +94,7 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 - `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`;
 - `partial-Info.plist`, with the `CFBundleIcons` and `CFBundleIcons~ipad` keys that `mergeAssetPartialPlist` puts into the app's `Info.plist` (ADR-0017).
 
-**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
+**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. Section 1, "Until observed", limits the target, the devices and the icon's name for now. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
 
 **How renditions are stored:**
 - **One storage form for every bitmap rendition: lzfse.** `actool` writes lzfse for the app icon, so Apple's reader is known to read it there, and Apple publishes its reference code (`lzfse/lzfse`, BSD-3-Clause, which is MIT-compatible). deepmap2, which `actool` uses for image sets, is described only in the hint source and is far more complex, so it is not used. Whether Apple's reader accepts lzfse where `actool` itself writes deepmap2 is what compare mode checks.
@@ -245,7 +267,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 4. The container and the catalog blocks: writer and reader.
 5. Reading the catalog: the closed list, the settings, the partial `Info.plist`, the loose icon PNGs.
 6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
-7. Compare mode in the cloud job, and its run on step A's output (`RUN`).
+7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own.
 8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
 9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
