@@ -326,6 +326,33 @@ void main() {
       });
     }
 
+    // Case (g): a sample × 255, × 85 or × 17.
+    for (final (bitDepth, row, levels) in [
+      (2, [0x1B], [0, 85, 170, 255]),
+      (
+        4,
+        [0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF],
+        [
+          0, 17, 34, 51, 68, 85, 102, 119, //
+          136, 153, 170, 187, 204, 221, 238, 255,
+        ],
+      ),
+    ]) {
+      test('a grey image of $bitDepth bits, at every level', () {
+        final image = decodePng(
+          pngFile([
+            ihdr(levels.length, 1, 0, bitDepth: bitDepth),
+            idat([0, ...row]),
+            chunk('IEND'),
+          ]),
+        );
+        expect(image.rgba, [
+          for (final level in levels) ...[level, level, level, 255],
+        ]);
+        expect(image.grey, true);
+      });
+    }
+
     test('rows of less than 8 bits that are filtered, byte by byte', () {
       // Two rows of three 4-bit pixels, 1 2 3 and 4 5 6: the bytes 12 30 and 45 60. The first is Sub, which counts from
       // the byte before, and the second Up.
@@ -499,21 +526,14 @@ void main() {
       }
     }
 
-    test('a grey level of 2 or 4 bits between black and white', () {
-      for (final (bitDepth, white) in [(2, 3), (4, 15)]) {
-        for (var level = 1; level < white; level++) {
-          final file = pngFile([
-            ihdr(2, 1, 0, bitDepth: bitDepth),
-            idat([0, level << (8 - 2 * bitDepth)]), // black, then the level
-            chunk('IEND'),
-          ]);
-          expect(
-            () => decodePng(file),
-            outOfScope('$bitDepth-bit grey with a level between'),
-            reason: 'the level $level of $bitDepth bits',
-          );
-        }
-      }
+    // Section 1: a JPEG is read by nothing here, and it is no damaged PNG.
+    test('a JPEG, whatever its name is', () {
+      expect(
+        () => decodePng(
+          Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0x4A, 0x46]),
+        ),
+        outOfScope('a JPEG'),
+      );
     });
 
     test('16 bits of a colour type other than RGB', () {

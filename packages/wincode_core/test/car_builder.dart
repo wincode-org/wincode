@@ -45,9 +45,19 @@ class BitmapParts {
   /// The payload's flags and compression, after `MLEC`.
   (int, int) get payload => (_u32(292), _u32(296));
 
-  /// The chunks: how many rows each says it has, and the bytes of its one uncompressed block.
+  /// Every stored row: from the chunks, or without them from the one stream that is the whole body, whose length the
+  /// payload's third number then gives. Either way the bytes are in uncompressed blocks: bvx-, the length, the bytes, bvx$.
+  List<int> get rows {
+    if (payload.$1 & 1 != 0) return [for (final (_, bytes) in chunks) ...bytes];
+    if (304 + _u32(300) != bytes.length) throw StateError('not one stream');
+    return bytes.sublist(312, 312 + _u32(308));
+  }
+
+  /// The chunks: how many rows each says it has, and the bytes of its one uncompressed block. None when the flag of
+  /// value 1 is not set.
   late final List<(int, List<int>)> chunks = () {
     final found = <(int, List<int>)>[];
+    if (payload.$1 & 1 == 0) return found;
     var at = 304;
     for (var i = 0; i < _u32(300); i++) {
       // KCBC, 0, 0, the rows, the stream's length; then bvx-, the block's length, its bytes and bvx$.
@@ -100,9 +110,10 @@ class CarParts {
     return found;
   }();
 
-  /// The block of the variable [name].
-  Uint8List named(String name) =>
-      block(variables.firstWhere((v) => v.$1 == name).$2);
+  /// The number of the block of the variable [name].
+  int number(String name) => variables.firstWhere((v) => v.$1 == name).$2;
+
+  Uint8List named(String name) => block(number(name));
 
   /// The leaf of the tree [name], which has one node.
   Uint8List leaf(String name) =>
@@ -166,7 +177,7 @@ List<int> rendition({
   ...le32s([1, flags, width, height, scale]),
   ...pixelFormat.codeUnits,
   ...le32s([colourSpace, 0, layout]),
-  ...field(name, 128),
+  ...field(name.length > 127 ? name.substring(0, 127) : name, 128),
   ...le32s([tlvs.length, 1, 0, payload.length]),
   ...tlvs,
   ...payload,
@@ -205,7 +216,14 @@ List<int> bitmap(
   payload: payload,
 );
 
-/// The payload of a bitmap: [flags] is 1 for lzfse, and 2 more for opaque.
+/// The payload of a bitmap without chunks: its [body], and [flags], which are 2 for opaque.
+List<int> mlecWhole(List<int> body, {int flags = 0, int compression = 4}) => [
+  ...'MLEC'.codeUnits,
+  ...le32s([flags, compression, body.length]),
+  ...body,
+];
+
+/// The payload of a bitmap in chunks: [flags] is 1 for them, and 2 more for opaque.
 List<int> mlec(List<List<int>> chunks, {int flags = 3, int compression = 4}) =>
     [
       ...'MLEC'.codeUnits,
@@ -457,8 +475,14 @@ Uint8List container(
     pairs[number] = be32s([out.length, blocks[number].length]);
     out.add(blocks[number]);
   }
+  // Pair 0 and one for each block, up to a multiple of 8, and at least 256 (section 3).
+  var count = 256;
+  while (count < blocks.length + 1) {
+    count += 8;
+  }
+  final region = 4 + 8 * count + 20;
   final table = [
-    ...be32s([256, 0, 0]),
+    ...be32s([count, 0, 0]),
     for (final pair in pairs) ...pair,
   ];
   align();
@@ -473,11 +497,11 @@ Uint8List container(
   final variablesLength = out.length - variablesAt;
   align();
   final tableAt = out.length;
-  out.add([...table, ...zeros(2072 - table.length)]);
+  out.add([...table, ...zeros(region - table.length)]);
   return out.takeBytes()..setAll(0, [
     ...'BOMStore'.codeUnits,
     ...be32s([
-      1, blocks.length, tableAt, 2072, variablesAt, variablesLength, //
+      1, blocks.length, tableAt, region, variablesAt, variablesLength, //
     ]),
   ]);
 }

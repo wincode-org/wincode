@@ -93,7 +93,7 @@ Map<String, Uint8List> _generatedFiles() {
         [palette, chunk('tRNS', _generated(100, 10))],
       ),
     };
-    // Below 8 bits: palettes of every index, and grey that is black or white. They are not accepted interlaced.
+    // Below 8 bits: palettes of every index, and grey of every level. They are not accepted interlaced.
     for (final bitDepth in [1, 2, 4]) {
       final levels = 1 << bitDepth;
       final values = _generated(pixels, 10 + bitDepth);
@@ -112,7 +112,7 @@ Map<String, Uint8List> _generatedFiles() {
           width,
           height,
           0,
-          [for (final v in values) v.isOdd ? levels - 1 : 0],
+          [for (final v in values) v % levels],
           bitDepth: bitDepth,
           filters: filters,
         );

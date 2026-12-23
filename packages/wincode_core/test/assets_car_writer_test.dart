@@ -11,16 +11,24 @@ import 'car_builder.dart';
 import 'png_builder.dart' as png;
 
 /// The sets of a catalog as the tests write them: for the phone and the pad, with the version 1.2.3.
-CarParts written(List<CatalogSet> sets, {bool ipad = true}) => CarParts(
-  writeAssetsCar(sets, deploymentTarget: '15.0', ipad: ipad, version: '1.2.3'),
+CarParts written(
+  List<CatalogSet> sets, {
+  Set<CarIdiom> devices = const {CarIdiom.phone, CarIdiom.pad},
+}) => CarParts(
+  writeAssetsCar(
+    sets,
+    deploymentTarget: '15.0',
+    devices: devices,
+    version: '1.2.3',
+  ),
 );
 
-/// The colour of the public sample (section 10).
+/// The colour of the public sample, in the numbers that section 10 gives for it.
 final launchBackground = ColourSet(
   'LaunchBackground',
-  red: 0.2,
-  green: 0.4,
-  blue: 0.6,
+  red: 0.20000000298023224,
+  green: 0.4000000059604645,
+  blue: 0.6000000238418579,
   alpha: 1,
 );
 
@@ -120,7 +128,7 @@ void main() {
       ]);
     });
 
-    test('has the colour as one rendition, rounded to float32', () {
+    test('has the colour as one rendition, each number as a float64', () {
       expect(car.entries('RENDITIONS'), [
         [
           le16s([0, 0, 1, 0, 0, 1, 85, 217]),
@@ -297,7 +305,7 @@ void main() {
             ...le32s([1006, 4, 1]),
             ...le32s([1007, 4, 384]),
             ...'MLEC'.codeUnits,
-            ...le32s([3, 4, 3]), // opaque and lzfse; lzfse; three chunks
+            ...le32s([3, 4, 3]), // opaque and in chunks; lzfse; three chunks
             ...uncompressedChunk(32, rows(0)),
             ...uncompressedChunk(32, rows(32)),
             ...uncompressedChunk(32, rows(64)),
@@ -322,23 +330,23 @@ void main() {
         [127, 0, 255, 255], [1, 1, 2, 127],
       ];
       final parts = bitmap(image(5, 1, (x, y) => pixels[x]));
-      expect(parts.chunks.single.$2.sublist(0, 20), [
+      expect(parts.rows.sublist(0, 20), [
         1, 51, 102, 130, //
         1, 1, 1, 1, //
         0, 0, 0, 0, //
         255, 0, 127, 255, //
         1, 0, 0, 127, //
       ]);
-      expect(parts.payload, (1, 4), reason: 'lzfse, and not opaque');
+      expect(parts.payload, (0, 4), reason: 'one stream, and not opaque');
     });
 
     test('is opaque only when every pixel is, whatever the file has', () {
-      expect(bitmap(image(3, 1, (x, y) => [0, 0, 9, 255])).payload, (3, 4));
+      expect(bitmap(image(3, 1, (x, y) => [0, 0, 9, 255])).payload, (2, 4));
       for (var clear = 0; clear < 3; clear++) {
         final parts = bitmap(
           image(3, 1, (x, y) => [0, 0, 9, x == clear ? 254 : 255]),
         );
-        expect(parts.payload, (1, 4), reason: 'pixel $clear');
+        expect(parts.payload, (0, 4), reason: 'pixel $clear');
       }
     });
 
@@ -358,43 +366,64 @@ void main() {
           for (var x = 0; x < width; x++) ...[3, 2, 1, 255],
           ...zeros(length - 4 * width),
         ];
-        expect(parts.chunks.single.$1, 2, reason: '$width pixels');
-        expect(parts.chunks.single.$2, [...row, ...row]);
+        expect(parts.rows, [...row, ...row], reason: '$width pixels');
       }
     });
 
-    test('is cut into chunks of a third of its rows, or of 32', () {
-      for (final (height, rows) in [
-        // The heights that were observed.
-        (1024, [341, 341, 341, 1]),
-        (102, [34, 34, 34]),
-        (184, [61, 61, 61, 1]),
-        (64, [32, 32]),
-        (126, [42, 42, 42]),
-        (170, [56, 56, 56, 2]),
-        (180, [60, 60, 60]),
-        (272, [90, 90, 90, 2]),
-        // Where the rule changes, and below it, where nothing was observed.
-        (99, [33, 33, 33]),
-        (98, [32, 32, 32, 2]),
-        (65, [32, 32, 1]),
-        (48, [32, 16]),
-        (33, [32, 1]),
-        (32, [32]),
-        (2, [2]),
-        (1, [1]),
+    // Section 10, "What the compiler writes": a third of the rows, or as many as hold 2,048 pixels, to a chunk, and one
+    // stream without chunks when a chunk would hold them all.
+    test('is cut into chunks by its height and its width', () {
+      for (final (width, height, rows) in const [
+        // The sizes that the section names.
+        (1024, 1024, [341, 341, 341, 1]),
+        (184, 184, [61, 61, 61, 1]),
+        (102, 102, [34, 34, 34]),
+        (87, 87, [29, 29, 29]),
+        (64, 64, [32, 32]),
+        (40, 40, <int>[]),
+        (1, 1, <int>[]),
+        // The other heights that were observed.
+        (126, 126, [42, 42, 42]),
+        (170, 170, [56, 56, 56, 2]),
+        (180, 180, [60, 60, 60]),
+        (272, 272, [90, 90, 90, 2]),
+        // Where the number of pixels decides: 2,048 / 60 is 34.1, so 35 rows.
+        (60, 60, [35, 25]),
+        (48, 48, [43, 5]),
+        (46, 46, [45, 1]),
+        (45, 45, <int>[]),
+        // Wide and tall.
+        (2048, 3, [1, 1, 1]),
+        (2048, 2, [1, 1]),
+        (2047, 2, <int>[]),
+        (3000, 1, <int>[]),
+        (1, 2048, <int>[]),
+        (1, 2049, [2048, 1]),
+        (1, 6147, [2049, 2049, 2049]),
       ]) {
-        final parts = bitmap(
-          image(1, height, (x, y) => [y & 255, y >> 8, 9, 255]),
-        );
+        final what = '$width x $height';
+        for (final alpha in [255, 254]) {
+          final parts = bitmap(
+            image(width, height, (x, y) => [y & 255, y >> 8, 9, alpha]),
+          );
+          expect(
+            [for (final (count, _) in parts.chunks) count],
+            rows,
+            reason: what,
+          );
+          // The flags: 1 for chunks and 2 for opaque.
+          expect(parts.payload, (
+            (rows.isEmpty ? 0 : 1) + (alpha == 255 ? 2 : 0),
+            4,
+          ), reason: what);
+        }
+      }
+    });
+
+    test('has every row once, from the top down, in chunks or not', () {
+      for (final height in [3, 2048, 2049, 5000]) {
         expect(
-          [for (final (count, _) in parts.chunks) count],
-          rows,
-          reason: '$height rows',
-        );
-        // Every row is there once, from the top down.
-        expect(
-          [for (final (_, bytes) in parts.chunks) ...bytes],
+          bitmap(image(1, height, (x, y) => [y & 255, y >> 8, 9, 255])).rows,
           [
             for (var y = 0; y < height; y++) ...[
               ...[9, y >> 8, y & 255, 255],
@@ -426,7 +455,7 @@ void main() {
           le32s([1, 0, 36, 8, -1, 1, 14, 1, 1, -1, -1, -1]),
         ],
       ]);
-      const payload = 16 + 20 + 12 + 32;
+      const payload = 16 + 12 + 32;
       expect(car.entries('RENDITIONS'), [
         for (final (scale, name) in [
           (1, 'LaunchImage.png'),
@@ -448,8 +477,8 @@ void main() {
               ...le32s([1006, 4, 1]),
               ...le32s([1007, 4, 32]),
               ...'MLEC'.codeUnits,
-              ...le32s([1, 4, 1]), // lzfse and not opaque; lzfse; one chunk
-              ...uncompressedChunk(1, zeros(32)),
+              ...le32s([0, 4, 12 + 32]), // no flag; lzfse; the stream's length
+              ...uncompressedStream(zeros(32)),
             ],
           ],
       ]);
@@ -471,8 +500,8 @@ void main() {
       final parts = BitmapParts(car.entries('RENDITIONS').single[1]);
       expect(parts.header, (16, 5, 2, 100, ' 8AG', 2));
       expect(parts.rowLength, 32);
-      expect(parts.payload, (1, 4));
-      expect(parts.chunks.single.$2, [
+      expect(parts.payload, (0, 4));
+      expect(parts.rows, [
         ...[102, 130, 1, 1, 0, 0, 127, 255, 0, 127], ...zeros(22), //
         ...[0, 127, 127, 255, 0, 0, 1, 1, 102, 130], ...zeros(22), //
       ]);
@@ -491,9 +520,249 @@ void main() {
         ]);
         final parts = BitmapParts(car.entries('RENDITIONS').single[1]);
         expect(parts.rowLength, length, reason: '$width pixels');
-        expect(parts.chunks.single.$2, hasLength(length));
+        expect(parts.rows, hasLength(length));
       }
     });
+  });
+
+  // Section 10: 2 bytes a pixel, the grey level and then 255.
+  group('an opaque grey image', () {
+    test('has the grey and 255 of each pixel, and the opaque flag', () {
+      final car = written([
+        ImageSet('Image', {
+          3: (
+            fileName: 'a.png',
+            image: image(17, 2, (x, y) {
+              final level = 15 * x + y;
+              return [level, level, level, 255];
+            }, grey: true),
+          ),
+        }),
+      ]);
+      final parts = BitmapParts(car.entries('RENDITIONS').single[1]);
+      expect(parts.header, (16, 17, 2, 300, ' 8AG', 2));
+      expect(parts.rowLength, 64, reason: '34 bytes, rounded up');
+      expect(parts.payload, (2, 4));
+      expect(parts.rows, [
+        for (final y in [0, 1]) ...[
+          for (var x = 0; x < 17; x++) ...[15 * x + y, 255],
+          ...zeros(30),
+        ],
+      ]);
+    });
+
+    test('is an app icon as well, in chunks', () {
+      final car = written([
+        AppIconSet('AppIcon', (fileName: 'i.png', image: icon(grey: true))),
+      ]);
+      final [_, phone, _, pad] = car.entries('RENDITIONS');
+      expect(phone[1], pad[1]);
+      final parts = BitmapParts(phone[1]);
+      expect(parts.header, (0, 1024, 1024, 100, ' 8AG', 2));
+      expect(parts.rowLength, 2048);
+      expect(parts.payload, (3, 4));
+      expect([for (final (rows, _) in parts.chunks) rows], [341, 341, 341, 1]);
+      expect(parts.rows.sublist(0, 6), [0, 255, 1, 255, 2, 255]);
+    });
+  });
+
+  // Section 1, "A colour PNG with only grey pixels": the two forms in scope give the grey PNG's file, byte for byte.
+  group('a colour PNG with only grey pixels', () {
+    CarParts carOf(Uint8List file) => written([
+      ImageSet('Logo', {3: (fileName: 'Logo@3x.png', image: decodePng(file))}),
+    ]);
+    const greyType = 0, rgb = 2, palette = 3, greyAlpha = 4, rgba = 6;
+    final srgb = png.chunk('sRGB', const [0]);
+
+    test('of colour type 2 is stored as the opaque grey one', () {
+      final grey = carOf(png.buildPng(2, 1, greyType, const [7, 200])).file;
+      const pixels = [7, 7, 7, 200, 200, 200];
+      expect(carOf(png.buildPng(2, 1, rgb, pixels)).file, grey);
+      expect(carOf(png.buildPng(2, 1, rgb, pixels, before: [srgb])).file, grey);
+      expect(
+        carOf(png.buildPng(2, 1, rgb, pixels, interlaced: true)).file,
+        grey,
+      );
+    });
+
+    test(
+      'of colour type 6 with a pixel that is not solid, as grey with alpha',
+      () {
+        for (final (pixels, asGrey) in const [
+          ([7, 7, 7, 254, 200, 200, 200, 255], [7, 254, 200, 255]),
+          ([0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0]),
+          ([0, 0, 0, 255, 90, 90, 90, 0], [0, 255, 90, 0]),
+        ]) {
+          final grey = carOf(png.buildPng(2, 1, greyAlpha, asGrey)).file;
+          expect(carOf(png.buildPng(2, 1, rgba, pixels)).file, grey);
+          expect(
+            carOf(png.buildPng(2, 1, rgba, pixels, before: [srgb])).file,
+            grey,
+          );
+        }
+      },
+    );
+
+    // The third row of the table, and the cases (a) to (i) of the one before it.
+    for (final (what, file) in [
+      (
+        'of colour type 6 with every pixel solid',
+        png.buildPng(1, 1, rgba, const [7, 7, 7, 255]),
+      ),
+      (
+        'of a palette',
+        png.buildPng(
+          2,
+          1,
+          palette,
+          const [0, 1],
+          before: [
+            png.chunk('PLTE', const [0, 0, 0, 90, 90, 90]),
+          ],
+        ),
+      ),
+      (
+        'of a palette whose colour is not used',
+        png.buildPng(
+          2,
+          1,
+          palette,
+          const [0, 2],
+          bitDepth: 2,
+          before: [
+            png.chunk('PLTE', const [0, 0, 0, 255, 0, 0, 90, 90, 90]),
+          ],
+        ),
+      ),
+      (
+        'of a palette with a clear entry',
+        png.buildPng(
+          2,
+          1,
+          palette,
+          const [0, 1],
+          before: [
+            png.chunk('PLTE', const [0, 0, 0, 90, 90, 90]),
+            png.chunk('tRNS', const [0]),
+          ],
+        ),
+      ),
+      (
+        'of 16 bits',
+        png.pngFile([
+          png.ihdr(1, 1, rgb, bitDepth: 16),
+          png.idat(const [0, 9, 9, 9, 9, 9, 9]),
+          png.chunk('IEND'),
+        ]),
+      ),
+      (
+        'of colour type 2 with a tRNS that no pixel has',
+        png.buildPng(
+          1,
+          1,
+          rgb,
+          const [7, 7, 7],
+          before: [
+            png.chunk('tRNS', const [0, 1, 0, 1, 0, 1]),
+          ],
+        ),
+      ),
+      (
+        'of colour type 2 with a tRNS that a pixel has',
+        png.buildPng(
+          1,
+          1,
+          rgb,
+          const [7, 7, 7],
+          before: [
+            png.chunk('tRNS', const [0, 7, 0, 7, 0, 7]),
+          ],
+        ),
+      ),
+      (
+        'of colour type 2 with a gAMA',
+        png.buildPng(
+          1,
+          1,
+          rgb,
+          const [7, 7, 7],
+          before: [
+            png.chunk('gAMA', const [0, 0, 0xB1, 0x8F]),
+          ],
+        ),
+      ),
+      (
+        'of colour type 2 with an sBIT',
+        png.buildPng(
+          1,
+          1,
+          rgb,
+          const [7, 7, 7],
+          before: [
+            png.chunk('sBIT', const [8, 8, 8]),
+          ],
+        ),
+      ),
+    ]) {
+      test('$what stays out of scope', () {
+        expect(
+          () => carOf(file),
+          throwsA(
+            isA<CatalogOutOfScopeException>().having(
+              (e) => e.reason,
+              'reason',
+              stringContainsInOrder(['Logo', 'Logo@3x.png', 'only grey']),
+            ),
+          ),
+        );
+      });
+    }
+
+    test('and a colour in fully clear pixels only is out of scope', () {
+      for (final odd in const [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+      ]) {
+        for (final file in [
+          png.buildPng(2, 1, rgba, [0, 0, 0, 255, ...odd]),
+          png.buildPng(1, 1, rgba, odd),
+          png.buildPng(
+            2,
+            1,
+            palette,
+            const [0, 1],
+            before: [
+              png.chunk('PLTE', [...odd.take(3), 90, 90, 90]),
+              png.chunk('tRNS', const [0]),
+            ],
+          ),
+        ]) {
+          expect(
+            () => carOf(file),
+            throwsA(
+              isA<CatalogOutOfScopeException>().having(
+                (e) => e.reason,
+                'reason',
+                stringContainsInOrder(['Logo', 'Logo@3x.png', 'fully clear']),
+              ),
+            ),
+          );
+        }
+      }
+    });
+
+    test(
+      'but one colour that shows, however faint, makes it a colour image',
+      () {
+        final parts = BitmapParts(
+          carOf(png.buildPng(2, 1, rgba, const [0, 0, 0, 255, 1, 0, 0, 1]))
+              .entries('RENDITIONS')
+              .single[1],
+        );
+        expect(parts.header.$5, 'BGRA');
+      },
+    );
   });
 
   group('the app catalog of the public sample', () {
@@ -627,13 +896,18 @@ void main() {
   });
 
   group('an app icon', () {
-    CarParts iconCar(PngImage image, {bool ipad = true}) => written([
-      AppIconSet('AppIcon', (fileName: 'icon.png', image: image)),
-    ], ipad: ipad);
+    const phoneOnly = {CarIdiom.phone};
+    CarParts iconCar(
+      PngImage image, {
+      Set<CarIdiom> devices = const {CarIdiom.phone, CarIdiom.pad},
+      String name = 'AppIcon',
+    }) => written([
+      AppIconSet(name, (fileName: 'icon.png', image: image)),
+    ], devices: devices);
 
     test('for the phone alone has only the phone\'s two renditions', () {
       final both = iconCar(icon());
-      final phone = iconCar(icon(), ipad: false);
+      final phone = iconCar(icon(), devices: phoneOnly);
       expect(phone.named('CARHEADER').sublist(16, 20), le32(2));
       expect(
         [for (final [key, _] in phone.entries('RENDITIONS')) key],
@@ -655,9 +929,55 @@ void main() {
       );
     });
 
+    test('for the pad alone has only the pad\'s two renditions', () {
+      final both = iconCar(icon());
+      final pad = iconCar(icon(), devices: {CarIdiom.pad});
+      expect(pad.named('CARHEADER').sublist(16, 20), le32(2));
+      expect(
+        [for (final [key, _] in pad.entries('RENDITIONS')) key],
+        [
+          le16s([0, 0, 1, 2, 0, 0, 1, 85, 218]),
+          le16s([0, 0, 1, 2, 0, 1, 1, 85, 220]),
+        ],
+      );
+      expect(pad.numbered('BITMAPKEYS'), [
+        [
+          1,
+          le32s([1, 0, 40, 9, -1, 1, 2, 4, 1, 3, -1, -1, -1]),
+        ],
+      ]);
+      // Section 2: each is the same bytes as with the phone.
+      for (final i in [0, 1]) {
+        expect(
+          sha256Hex(pad.entries('RENDITIONS')[i][1]),
+          sha256Hex(both.entries('RENDITIONS')[i + 2][1]),
+        );
+      }
+    });
+
+    // Section 2, "With another app icon name".
+    test('of another name differs in its name only', () {
+      final car = iconCar(icon(), name: 'BrandIcon');
+      final usual = iconCar(icon());
+      expect(car.entries('FACETKEYS'), [
+        [
+          'BrandIcon'.codeUnits,
+          le16s([0, 0, 3, 1, 85, 2, 220, 17, 1]),
+        ],
+      ]);
+      final [list, bitmap, ...] = car.entries('RENDITIONS');
+      final [usualList, usualBitmap, ...] = usual.entries('RENDITIONS');
+      expect(sha256Hex(bitmap[1]), sha256Hex(usualBitmap[1]));
+      expect(list[1].sublist(40, 168), field('BrandIcon', 128));
+      expect([...list[1]]..setAll(40, field('AppIcon', 128)), usualList[1]);
+    });
+
     test('with transparent pixels is not opaque', () {
       final parts = BitmapParts(
-        iconCar(icon(opaque: false), ipad: false).entries('RENDITIONS')[1][1],
+        iconCar(
+          icon(opaque: false),
+          devices: phoneOnly,
+        ).entries('RENDITIONS')[1][1],
       );
       expect(parts.header, (0, 1024, 1024, 100, 'BGRA', 1));
       expect(parts.payload, (1, 4));
@@ -671,7 +991,7 @@ void main() {
       final parts = BitmapParts(
         iconCar(
           icon(opaque: false, grey: true),
-          ipad: false,
+          devices: phoneOnly,
         ).entries('RENDITIONS')[1][1],
       );
       expect(parts.header, (0, 1024, 1024, 100, ' 8AG', 2));
@@ -683,40 +1003,17 @@ void main() {
   });
 
   group('a catalog that is out of scope is refused:', () {
-    ColourSet colour(String name, {double red = 0.5, double alpha = 1}) =>
-        ColourSet(name, red: red, green: 0, blue: 1, alpha: alpha);
+    ColourSet colour(String name) =>
+        ColourSet(name, red: 0.5, green: 0, blue: 1, alpha: 1);
     ImageSet images(String name, Map<int, PngImage> images) => ImageSet(name, {
       for (final MapEntry(key: scale, value: image) in images.entries)
         scale: (fileName: '$name@${scale}x.png', image: image),
     });
     final dot = image(1, 1, (x, y) => [1, 2, 3, 255]);
-    final solidGrey = image(2, 2, (x, y) => [7, 7, 7, 255], grey: true);
     AppIconSet appIcon(String name, PngImage image) =>
         AppIconSet(name, (fileName: 'icon.png', image: image));
-    final long = 'n' * 128;
-
     // What it is, its sets, and what the reason must say.
     for (final (what, sets, reason) in [
-      (
-        'an image in opaque grey',
-        [
-          images('Photo', {2: solidGrey}),
-        ],
-        ['Photo', 'Photo@2x.png', 'grey'],
-      ),
-      (
-        'an app icon in opaque grey',
-        [appIcon('AppIcon', icon(grey: true))],
-        ['AppIcon', 'icon.png', 'grey'],
-      ),
-      ('a colour with alpha', [colour('Veil', alpha: 0.5)], ['Veil', '0.5']),
-      ('a component below 0', [colour('Dim', red: -0.01)], ['Dim', '-0.01']),
-      ('a component above 1', [colour('Lit', red: 1.01)], ['Lit', '1.01']),
-      (
-        'a component that is no number',
-        [colour('Odd', red: double.nan)],
-        ['Odd', 'NaN'],
-      ),
       (
         'an app icon that is not 1,024 pixels wide',
         [
@@ -735,11 +1032,6 @@ void main() {
         'two app icon sets',
         [appIcon('AppIcon', icon()), appIcon('AppIconDev', icon())],
         ['AppIconDev', 'AppIcon'],
-      ),
-      (
-        'an app icon set that is not named AppIcon',
-        [appIcon('BrandIcon', icon())],
-        ['BrandIcon', 'AppIcon'],
       ),
       (
         'two sets with one name',
@@ -769,6 +1061,15 @@ void main() {
         [colour('Sky'), images('Empty', {})],
         ['Empty'],
       ),
+      (
+        'an app icon set without an image beside an image set',
+        [
+          colour('Sky'),
+          images('Photo', {1: dot}),
+          AppIconSet('AppIcon', null),
+        ],
+        ['AppIcon'],
+      ),
       ('a set without a name', [colour('')], ['name', 'empty']),
       ('a set name outside ASCII', [colour('Glück')], ['Glück', 'ASCII']),
       (
@@ -777,20 +1078,12 @@ void main() {
         [r'A\x0aB', 'control'],
       ),
       ('a set name with a DEL', [colour('A\x7FB')], [r'A\x7fB', 'control']),
-      ('a set name of 128 bytes', [colour(long)], [long, '127']),
       (
         'a file name outside ASCII',
         [
           ImageSet('Luck', {1: (fileName: 'glück.png', image: dot)}),
         ],
         ['Luck', 'glück.png', 'ASCII'],
-      ),
-      (
-        'a file name of 128 bytes',
-        [
-          ImageSet('Luck', {1: (fileName: long, image: dot)}),
-        ],
-        ['Luck', long, '127'],
       ),
       (
         'an icon\'s file name with a tab',
@@ -812,127 +1105,43 @@ void main() {
       });
     }
 
-    // Section 1: colour type 2, 3 or 6 with red, green and blue equal in every pixel, by the values that the file stores.
-    test('a colour PNG with only grey pixels, whatever its form', () {
-      const rgb = 2, palette = 3, rgba = 6;
-      final forms = {
-        'RGB': png.buildPng(2, 1, rgb, const [7, 7, 7, 200, 200, 200]),
-        'RGB of 16 bits': png.pngFile([
-          png.ihdr(1, 1, rgb, bitDepth: 16),
-          png.idat(const [0, 9, 9, 9, 9, 9, 9]),
-          png.chunk('IEND'),
-        ]),
-        'a palette whose colour is not used': png.buildPng(
-          2,
-          1,
-          palette,
-          const [0, 2],
-          bitDepth: 2,
-          before: [
-            png.chunk('PLTE', const [0, 0, 0, 255, 0, 0, 90, 90, 90]),
-          ],
-        ),
-        'RGBA, clear everywhere': png.buildPng(1, 1, rgba, const [0, 0, 0, 0]),
-        'RGBA, black on a clear ground': png.buildPng(2, 1, rgba, const [
-          0, 0, 0, 255, 0, 0, 0, 0, //
-        ]),
-      };
-      for (final MapEntry(key: form, value: file) in forms.entries) {
-        expect(
-          () => written([
-            images('Logo', {3: decodePng(file)}),
-          ]),
-          throwsA(
-            isA<CatalogOutOfScopeException>().having(
-              (e) => e.reason,
-              'reason',
-              stringContainsInOrder(['Logo', 'Logo@3x.png', 'only grey']),
-            ),
-          ),
-          reason: form,
-        );
-      }
-    });
-
-    test('but one pixel that is not grey is enough, even a clear one', () {
-      for (final odd in const [
-        [1, 0, 0, 0],
-        [0, 1, 0, 0],
-        [0, 0, 1, 0],
+    test('a deployment target that is not from 13.0 to 26.5, or written another way', () {
+      for (final target in [
+        ...['12.9', '12.5', '26.6', '26.10', '27.0', '9.0', '130.0'],
+        ...['', '15', '15.0.1', '15.', '.0', '15,0', ' 15.0', '15.0 '],
+        ...['015.0', '15.00', '+15.0', '-15.0', 'ios15.0', '1e1.0'],
+        '15.99999999999999999999',
       ]) {
-        final file = png.buildPng(2, 1, 6, [0, 0, 0, 255, ...odd]);
-        written([
-          images('Logo', {1: decodePng(file)}),
-        ]);
-      }
-    });
-
-    test('any deployment target but 15.0', () {
-      for (final target in ['14.0', '15', '15.0.0', '15.1', '16.0', '']) {
         expect(
           () => writeAssetsCar(
             [launchBackground],
             deploymentTarget: target,
-            ipad: true,
+            devices: const {CarIdiom.phone},
             version: '1.2.3',
           ),
           throwsA(
             isA<CatalogOutOfScopeException>().having(
               (e) => e.reason,
               'reason',
-              contains('"$target"'),
+              stringContainsInOrder(['"$target"', '13.0', '26.5']),
             ),
           ),
+          reason: target,
         );
       }
     });
 
-    test('more sets than one block table holds, saying how many blocks', () {
-      List<CatalogSet> colours(int count) => [
-        for (var i = 0; i < count; i++) colour('c${'$i'.padLeft(3, '0')}'),
-      ];
-      Matcher takes(int blocks) => throwsA(
-        isA<CatalogOutOfScopeException>().having(
-          (e) => e.reason,
-          'reason',
-          stringContainsInOrder(['$blocks blocks', '255']),
+    test('more than 126 names, saying how many', () {
+      expect(
+        () => written([for (var i = 0; i < 127; i++) colour('c$i')]),
+        throwsA(
+          isA<CatalogOutOfScopeException>().having(
+            (e) => e.reason,
+            'reason',
+            stringContainsInOrder(['127 names', '126']),
+          ),
         ),
       );
-      // 13 blocks, 2 for each rendition and 3 for each name, of at most 255 (section 3).
-      expect(written(colours(48)).blockCount, 13 + 48 * 5);
-      expect(() => written(colours(49)), takes(258));
-      expect(() => written(colours(600)), takes(13 + 600 * 5));
-      ImageSet photo(int i) => images('i$i', {1: dot, 2: dot, 3: dot});
-      expect(
-        written([for (var i = 10; i < 36; i++) photo(i)]).blockCount,
-        13 + 26 * 9,
-      );
-      expect(
-        () => written([for (var i = 10; i < 37; i++) photo(i)]),
-        takes(13 + 27 * 9),
-      );
-      // The most: 47 colours and an image at two scales, which make 255.
-      final full = [
-        ...colours(47),
-        images('i', {1: dot, 2: dot}),
-      ];
-      expect(written(full).blockCount, 255);
-      expect(() => written([...full, colour('last')]), takes(260));
-      // An app icon has two renditions for each device.
-      final appIcon = AppIconSet('AppIcon', (
-        fileName: 'icon.png',
-        image: icon(),
-      ));
-      expect(
-        written([appIcon, ...colours(46)]).blockCount,
-        13 + 3 + 4 * 2 + 46 * 5,
-      );
-      expect(() => written([appIcon, ...colours(47)]), takes(259));
-      expect(
-        written([appIcon, ...colours(47)], ipad: false).blockCount,
-        13 + 3 + 2 * 2 + 47 * 5,
-      );
-      expect(() => written([appIcon, ...colours(48)], ipad: false), takes(260));
     });
 
     test('images that would make a file of 4 GiB', () {
@@ -940,7 +1149,9 @@ void main() {
       final large = PngImage(
         3800,
         3800,
-        Uint8List(3800 * 3800 * 4)..[0] = 1, // not only grey pixels
+        Uint8List(3800 * 3800 * 4)
+          ..[0] = 1
+          ..[3] = 1, // not only grey pixels
         grey: false,
         hasAlpha: true,
       );
@@ -959,15 +1170,144 @@ void main() {
       );
     });
 
-    test('but a name of 127 bytes and any printable ASCII are fine', () {
-      final name = ' !"#~'.padRight(127, 'n');
+    test('but a name in any printable ASCII is fine', () {
       final car = written([
-        ImageSet(name, {1: (fileName: name, image: dot)}),
+        ImageSet(r' !"#~\', {1: (fileName: r' !"#~\', image: dot)}),
       ]);
-      expect(car.entries('FACETKEYS').single[0], name.codeUnits);
-      final value = car.entries('RENDITIONS').single[1];
-      expect(value.sublist(40, 168), [...name.codeUnits, 0]);
+      expect(car.entries('FACETKEYS').single[0], r' !"#~\'.codeUnits);
     });
+  });
+
+  // Section 2, "beside a colour set": the file is the one that the colour set alone gives.
+  test('an app icon set without an image adds nothing to colour sets', () {
+    expect(
+      written([AppIconSet('AppIcon', null), launchBackground]).file,
+      written([launchBackground]).file,
+    );
+  });
+
+  // Section 10, "The colour payload".
+  test('a colour has its numbers as they are, and no alpha in them', () {
+    final car = written([
+      ColourSet('C', red: 1 / 255, green: -0.5, blue: 1.25, alpha: 0.5),
+    ]);
+    expect(car.entries('RENDITIONS').single[1].sublist(212 + 16), [
+      ...[0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x70, 0x3F], // 1 ÷ 255
+      ...f64(-0.5),
+      ...f64(1.25),
+      ...f64(0.5),
+    ]);
+  });
+
+  // Sections 7 and 10: the facet's key holds the whole name, and the header's field its first 127 bytes and a NUL.
+  test('a long name is whole in the facet and cut in the header', () {
+    final file = image(1, 1, (x, y) => [1, 2, 3, 255]);
+    for (final length in [127, 128, 130, 300]) {
+      final name = 'n'.padRight(length, 'abcdefg');
+      final car = written([
+        AppIconSet('A$name', (fileName: 'f$name', image: icon())),
+        ColourSet('C$name', red: 0, green: 0, blue: 0, alpha: 1),
+        ImageSet('I$name', {1: (fileName: 'f$name', image: file)}),
+      ]);
+      expect(
+        [for (final [key, _] in car.entries('FACETKEYS')) key],
+        [
+          for (final kind in ['A', 'C', 'I']) '$kind$name'.codeUnits,
+        ],
+      );
+      final headers = {
+        for (final [_, value] in car.entries('RENDITIONS'))
+          String.fromCharCodes(value.sublist(40, 168)),
+      };
+      expect(headers, {
+        for (final kind in ['A', 'C', 'f'])
+          '${'$kind$name'.substring(0, 127)}\x00',
+      });
+    }
+  });
+
+  // Section 4: only the version text differs.
+  test('the deployment target is written as it was asked for', () {
+    CarParts at(String target) => CarParts(
+      writeAssetsCar(
+        [launchBackground],
+        deploymentTarget: target,
+        devices: const {CarIdiom.phone},
+        version: '1.2.3',
+      ),
+    );
+    final file = at('15.0').file;
+    for (final target in ['13.0', '14.5', '15.10', '26.0', '26.5']) {
+      final other = at(target);
+      expect(other.named('EXTENDED_METADATA').sublist(260, 516), [
+        ...field(target, 256),
+      ]);
+      expect(other.file, hasLength(file.length));
+      final from = other.pair(other.number('EXTENDED_METADATA')).$1 + 260;
+      final same = [...other.file]..setAll(from, field('15.0', 256));
+      expect(same, file, reason: target);
+    }
+  });
+
+  // Section 3. The rows are the section's own examples, and what its rule gives where they stop.
+  group('the block table', () {
+    List<CatalogSet> colours(int count) => [
+      for (var i = 0; i < count; i++)
+        ColourSet('c$i', red: 0, green: 0, blue: 0, alpha: 1),
+    ];
+    final dot = image(1, 1, (x, y) => [1, 2, 3, 255]);
+    ImageSet photo(int i) => ImageSet('i$i', {
+      for (final scale in [1, 2, 3])
+        scale: (fileName: 'a$scale.png', image: dot),
+    });
+    final appIcon = AppIconSet('AppIcon', (
+      fileName: 'icon.png',
+      image: icon(),
+    ));
+    for (final (what, sets, blocks, pairs, region) in [
+      ('48 colour sets', colours(48), 253, 256, 2072),
+      ('49 colour sets', colours(49), 258, 264, 2136),
+      (
+        'an icon and 25 image sets',
+        [appIcon, for (var i = 0; i < 25; i++) photo(i)],
+        249,
+        256,
+        2072,
+      ),
+      ('50 colour sets', colours(50), 263, 264, 2136),
+      ('51 colour sets', colours(51), 268, 272, 2200),
+      (
+        '126 image sets at three scales',
+        [for (var i = 0; i < 126; i++) photo(i)],
+        1147,
+        1152,
+        9240,
+      ),
+    ]) {
+      test('of $what has $pairs pairs', () {
+        final car = written(sets);
+        final file = ByteData.sublistView(car.file);
+        expect(car.blockCount, blocks);
+        expect(file.getUint32(car.tableOffset), pairs);
+        expect(file.getUint32(20), region);
+        expect(car.tableOffset + region, car.file.length);
+        expect(car.pair(0), (0, 0));
+        for (var i = 1; i < pairs; i++) {
+          expect(car.pair(i).$2, i <= blocks ? isPositive : 0);
+        }
+        expect(car.file.sublist(car.file.length - 20), zeros(20));
+        // One node to a tree: every entry of 8 bytes, after 12 and before 4 that are zero.
+        for (final (name, size) in [
+          ('RENDITIONS', 4096),
+          ('FACETKEYS', 4096),
+          ('BITMAPKEYS', 1024),
+        ]) {
+          final entries = car.pairs(name).length;
+          expect(12 + 8 * entries + 4, lessThanOrEqualTo(size));
+          expect(car.leaf(name).sublist(0, 2), be16(1));
+        }
+      });
+    }
   });
 
   group('writeAssetsCar', () {
@@ -1023,7 +1363,7 @@ void main() {
           () => writeAssetsCar(
             [launchBackground],
             deploymentTarget: '15.0',
-            ipad: true,
+            devices: const {CarIdiom.phone},
             version: version,
           ),
           throwsArgumentError,
@@ -1035,7 +1375,7 @@ void main() {
         writeAssetsCar(
           [launchBackground],
           deploymentTarget: '15.0',
-          ipad: true,
+          devices: const {CarIdiom.phone},
           version: longest,
         ),
       );

@@ -1,5 +1,6 @@
 // What the Assets.car writer and reader share (ADR-0018): numbers and small rules of docs/formats/assets-car.md, each with
 // its section. Nothing in these files comes from anywhere else, and what the spec leaves open is said where it matters.
+import 'dart:math';
 import 'dart:typed_data';
 
 /// The variables of the container, in their order (section 3).
@@ -13,12 +14,18 @@ const carVariables = [
   'BITMAPKEYS',
 ];
 
-/// The pairs that the block table holds, pair 0 included, which stays empty. A file of more than 255 blocks is out of
-/// scope until the maintainer lifts that limit (section 1), so there is no larger table here.
-const carBlockPairs = 256;
+/// The pairs that the block table of a file with [blocks] blocks holds, pair 0 included, which stays empty (section 3).
+int carBlockPairs(int blocks) => max(256, (blocks + 1 + 7) ~/ 8 * 8);
 
-/// The block table's length: its count, its pairs and 20 bytes that are zero (section 3).
-const carTableLength = 4 + 8 * carBlockPairs + 20;
+/// The length of a block table with [pairs] pairs: its count, them and 20 bytes that are zero (section 3).
+int carTableLength(int pairs) => 4 + 8 * pairs + 20;
+
+/// The most names in one file: as many as keep every tree at one node (section 1).
+const carMostNames = 126;
+
+/// What a rendition's header holds of [name]: its first 127 bytes, in a field of 128 that ends with a NUL (section 10).
+String carHeaderText(String name) =>
+    name.length > 127 ? name.substring(0, 127) : name;
 
 /// Where the first block starts, and what every block's offset is a multiple of (section 3).
 const carFirstBlock = 512;
@@ -92,8 +99,8 @@ const carBitmapLayout = 12;
 const carColourLayout = 1009;
 const carSizeListLayout = 1010;
 
-/// The length of a stored row (TLV 1007, section 10): 4 bytes a pixel, or 2 in a grey image with transparent pixels,
-/// rounded up to a multiple of 32. This holds for lzfse only.
+/// The length of a stored row (TLV 1007, section 10): 4 bytes a pixel, or 2 in a grey image, rounded up to a multiple of
+/// 32. This does not hold for deepmap2 and rle.
 int carRowBytes(int width, {required bool grey}) =>
     ((grey ? 2 : 4) * width + 31) ~/ 32 * 32;
 
@@ -114,11 +121,11 @@ List<int> carMasks(
     },
 ];
 
-/// The order of a tree's entries: their keys compared byte by byte, as they are stored (section 3). Which one
-/// comes first when it starts the other was not observed: the shorter one (section 1), unless [longerFirst].
-int compareCarKeys(Uint8List a, Uint8List b, {bool longerFirst = false}) {
+/// The order of a tree's entries: their keys compared byte by byte, as they are stored, and the shorter one first when it
+/// starts the other (section 3).
+int compareCarKeys(Uint8List a, Uint8List b) {
   for (var i = 0; i < a.length && i < b.length; i++) {
     if (a[i] != b[i]) return a[i] - b[i];
   }
-  return longerFirst ? b.length - a.length : a.length - b.length;
+  return a.length - b.length;
 }

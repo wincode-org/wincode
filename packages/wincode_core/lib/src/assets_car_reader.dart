@@ -73,6 +73,7 @@ class CarBitmap extends CarRendition {
     required this.pixels,
   }) : super._();
 
+  /// Its first 127 bytes: the file holds no more of a longer name.
   final String fileName;
   final int width;
   final int height;
@@ -84,7 +85,7 @@ class CarBitmap extends CarRendition {
   final Uint8List pixels;
 }
 
-/// An sRGB colour. Each number is the float32 that is nearest to the one in the catalog.
+/// An sRGB colour. Each number is a float32, or 1 ÷ 255 as a float64 (section 10).
 class CarColour extends CarRendition {
   CarColour._(
     super.idiom,
@@ -387,7 +388,7 @@ CarRendition? _rendition(
     return _bitmap(idiom, scale, text, image, tlvs, payload);
   }
 
-  if (text != name) _damaged('$what: the name "$text"');
+  if (text != carHeaderText(name)) _damaged('$what: the name "$text"');
   tlvs
     ..tlv(1004, 8)
     ..fixed(0)
@@ -455,33 +456,26 @@ CarBitmap _bitmap(
   Never damaged(String problem) => _damaged('${payload.what}: $problem');
   payload.magic('MLEC');
   final flags = payload.u32();
-  if (payload.u32() case final found when found != 4) {
-    _unsupported('${payload.what}: the compression $found, not lzfse');
+  if (flags > 3) _unsupported('${payload.what}: the flags $flags');
+  final chunked = flags & 1 != 0;
+  final opaque = flags & 2 != 0;
+  final compression = payload.u32();
+  // Without compression, one form was observed.
+  final bare = compression == 0 && grey && !opaque && !chunked;
+  if (compression != 4 && !bare) {
+    _unsupported('${payload.what}: the compression $compression, not lzfse');
   }
-  if (flags != 1 && flags != 3) {
-    _unsupported('${payload.what}: the flags $flags');
-  }
-  final opaque = flags == 3;
-  // How many bytes such a pixel takes in lzfse was not observed.
-  if (grey && opaque) _unsupported('${payload.what}: opaque grey');
 
   final pixelBytes = grey ? 2 : 4;
   final used = pixelBytes * width;
   final pixels = Uint8List(used * height);
   var y = 0;
-  for (var chunks = payload.u32(); chunks > 0; chunks--) {
-    payload
-      ..magic('KCBC')
-      ..fixed(0)
-      ..fixed(0);
-    final count = payload.u32();
-    if (count == 0 || count > height - y) {
-      damaged('a chunk of $count rows, where ${height - y} are left');
-    }
-    final rows = lzfseDecode(
-      payload.take(payload.u32()),
-      maxOutputBytes: count * rowBytes,
-    );
+
+  /// Takes the next [count] rows from [body].
+  void store(Uint8List body, int count) {
+    final rows = bare
+        ? body
+        : lzfseDecode(body, maxOutputBytes: count * rowBytes);
     if (rows.length != count * rowBytes) {
       damaged('${rows.length} bytes for $count rows of $rowBytes');
     }
@@ -491,6 +485,27 @@ CarBitmap _bitmap(
         if (rows[at] != 0) damaged('the padding of row $y is not zero');
       }
     }
+  }
+
+  // The number of the chunks, or the length of the one body.
+  final number = payload.u32();
+  if (chunked) {
+    for (var chunks = number; chunks > 0; chunks--) {
+      payload
+        ..magic('KCBC')
+        ..fixed(0)
+        ..fixed(0);
+      final count = payload.u32();
+      if (count == 0 || count > height - y) {
+        damaged('a chunk of $count rows, where ${height - y} are left');
+      }
+      store(payload.take(payload.u32()), count);
+    }
+  } else {
+    if (number != payload.left) {
+      damaged('a body of $number bytes, where ${payload.left} are left');
+    }
+    store(payload.take(number), height);
   }
   if (y != height) damaged('$y of $height rows');
   payload.end();
@@ -547,26 +562,24 @@ class _Container {
     if (tableAt + tableLength != file.length) {
       _damaged('the block table does not end with the file');
     }
-    if (tableLength != carTableLength) {
-      _unsupported('a block table of $tableLength bytes');
-    }
-    if (count >= carBlockPairs) {
-      _damaged('$count blocks, and the block table holds ${carBlockPairs - 1}');
+    final pairs = carBlockPairs(count);
+    if (tableLength != carTableLength(pairs)) {
+      _unsupported('a block table of $tableLength bytes for $count blocks');
     }
     final table = _Fields(
       Uint8List.sublistView(file, tableAt),
       'the block table',
       Endian.big,
     );
-    if (table.u32() case final pairs when pairs != carBlockPairs) {
-      _damaged('the block table: $pairs pairs in $carTableLength bytes');
+    if (table.u32() case final found when found != pairs) {
+      _damaged('the block table: $found pairs in $tableLength bytes');
     }
     final regions = [
       (0, carFirstBlock, 'the header'),
       (variablesAt, variablesLength, 'the variables'),
       (tableAt, tableLength, 'the block table'),
     ];
-    for (var number = 0; number < carBlockPairs; number++) {
+    for (var number = 0; number < pairs; number++) {
       final (offset, length) = (table.u32(), table.u32());
       if (number == 0 || number > count) {
         if (offset != 0 || length != 0) {
@@ -720,17 +733,10 @@ class _Container {
     }
     leaf.zeros(leaf.left);
 
-    // Not in the spec: which of two names comes first when one starts the other. Both orders are read, but not a mix.
-    bool inOrder({required bool longerFirst}) {
-      for (var i = 1; i < entries.length; i++) {
-        final (a, b) = (entries[i - 1].$1, entries[i].$1);
-        if (compareCarKeys(a, b, longerFirst: longerFirst) >= 0) return false;
+    for (var i = 1; i < entries.length; i++) {
+      if (compareCarKeys(entries[i - 1].$1, entries[i].$1) >= 0) {
+        _damaged('$name: its keys are not in order, or one is there twice');
       }
-      return true;
-    }
-
-    if (!inOrder(longerFirst: false) && !inOrder(longerFirst: true)) {
-      _damaged('$name: its keys are not in order, or one is there twice');
     }
     return entries;
   }
@@ -794,10 +800,11 @@ class _Fields {
     }
   }
 
-  /// A component of a colour: a float32, stored as a float64.
+  /// A component of a colour: a float32, or 1 ÷ 255, stored as a float64.
   double component() {
     final value = ByteData.sublistView(take(8)).getFloat64(0, _endian);
-    if (!value.isFinite || Float32List.fromList([value]).single != value) {
+    if (!value.isFinite ||
+        value != 1 / 255 && Float32List.fromList([value]).single != value) {
       _damaged('$what: $value, which is no float32');
     }
     return value;

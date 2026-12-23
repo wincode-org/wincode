@@ -304,18 +304,19 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       }
       switch (result) {
         case CompiledCatalog():
+          for (final note in result.notes) {
+            step("the app's asset catalog: $note");
+          }
           compiled = await AppPart.compiledCatalog(compiledFiles);
           partial = await assetPartialInfoPlist(compiledFiles);
           step(
             "the catalog compiler made the app's catalog: ${compiled.files.isEmpty ? 'no file' : compiled.files.map((f) => f.path).join(', ')}",
           );
-        case CatalogMistake(:final problem):
+        case CatalogMistake(:final problem, :final fix):
           throw PcBuildException(
             "the app's asset catalog: $problem",
             next:
-                "add ${settings['ASSETCATALOG_COMPILER_APPICON_NAME']}.appiconset to the catalog, or name the app icon set "
-                'that it has in ASSETCATALOG_COMPILER_APPICON_NAME. actool refuses such a catalog too, so the asset job '
-                'would not make it either.',
+                '$fix. actool refuses such a catalog too, so the asset job would not make it either.',
           );
         case CatalogOutOfScope(:final reason, :final probableMistakes):
           for (final mistake in probableMistakes) {
