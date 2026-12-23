@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-20
 
-Written as a design. Steps 2 to 6 of section 8 are built; no upload has carried a file from the compiler, and compare mode has not run. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
+Written as a design. Steps 2 to 6 of section 8 are built; no upload has carried a file from the compiler, and compare mode has not run (its first part is written, section 3). The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
 **Amended on 2026-12-22** with the maintainer's three decisions after the observation run (the spec, section 14, "Decisions after R5"). The compiler gives each name its own identifier (section 2). The per-size icon set is milestone 1's second step, without atlases (sections 1, 2 and 8). The closed list gains two exact PNG cases (section 1). The observation run is made (section 7).
 
@@ -25,6 +25,8 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - The compiler stops the user only where `actool` was observed to stop. It no longer stops for a missing file, a PNG it cannot decode or an icon of the wrong size: those are out of scope (section 2).
 
 **Amended a fourth time on 2026-12-23** with the maintainer's decision on the development region: only `en`, or none given, is in scope until observed (section 1, and the spec, sections 1 and 14).
+
+**Amended a fifth time on 2026-12-23,** with the maintainer's approval of compare mode's design: how rung 2 checks the app icon, and the source image as its third reference (section 3).
 
 ## Context
 
@@ -157,8 +159,18 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **Opt-in per app** in `wincode.yaml` until the compiler is Proven, as the pure lane was opt-in in ADR-0017. With opt-in on, out-of-scope catalogs and every package catalog still go to the job.
 - **Compare mode** is an option of the cloud job. On the same inputs it runs `actool` and takes winCode's file, then:
   - rung 1: `assetutil --info` of both. Every entry must match on what the app sees: name, kind, idiom, scale, appearance, pixel size, colour values, opaque and template mode. Compression, encoding, size on disk, digests, `NameIdentifier` and the tool strings may differ;
-  - rung 2: a generic test app in the Simulator loads every image and colour through Apple's public API, from winCode's file and from `actool`'s. The decoded pixels and colour values must be equal for every rendition inside `Assets.car`. The loose icon PNGs are checked for size, for being valid standard PNG files, and for closeness to `actool`'s decoded pixels (the mean difference is reported, not gated);
+  - rung 2: a generic test app in the Simulator loads every image and colour through Apple's public API, from winCode's file and from `actool`'s. The decoded pixels and colour values must be equal for every rendition inside `Assets.car`. The loose icon PNGs are checked for size, for being valid standard PNG files, and for closeness to `actool`'s decoded pixels (the mean difference is reported, not gated).
+    - **The third reference is the source** (2026-12-23): the PNG or the colour that both files were made from. winCode's file must match it by the spec's premultiply and rounding rules. Where `actool`'s file does not match it and winCode's does, the report says so on its own, and the maintainer decides.
+    - **The app icon is not loaded by its name** (2026-12-23). Since iOS 18, `UIImage(named:)` is reported to return nothing for an app icon ([a thread in Apple's developer forums](https://developer.apple.com/forums/thread/841307); not tried here). So the icon's image is also compiled as an image set, and that is what the test app loads. The icon rendition itself is covered by rung 1. The home screen shows it too: the app is installed twice, with each app catalog, and a screenshot of each is kept for a person to look at. The screenshots are never part of the verdict;
   - **thinning:** `assetutil` thins winCode's file for each target device class, as App Store Connect does on its side, and reads the result back. A failure there predicts an upload that stays in processing. That this is App Store Connect's step is an inference from another project's report (section 9), not a measurement.
+
+  **As built, rung 1 and thinning** (step 7, part A, 2026-12-23; `tools/asset-recipe/compare.py` and its README):
+  - Any field of an `assetutil` entry that is not on the list of what may differ counts as a difference, also one that nobody has seen yet. The creation time is on that list, beside those named above.
+  - The device classes are iPhone at 2x and 3x, and iPad at 2x. Both files are thinned, and compared by the same rules.
+  - The partial `Info.plist` and the names of the loose PNGs are compared as well.
+  - A run contains comparisons whose answer is known, such as a wrong colour, a missing rendition and a damaged file. If one goes unnoticed, the run is reported as broken.
+  - `assetutil --validate-file` counts only if it refuses the damaged files of the same run.
+  - It is not an option of a user's `wincode-assets.yml` yet: only winCode's oracle can run it.
 
   winCode's own oracle runs it on public samples, and a user may run it in their private repository. No build needs it, and every run of it needs `RUN`.
 - **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all.
