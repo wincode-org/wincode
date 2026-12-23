@@ -3,6 +3,7 @@
 
   compare.py seal PREPARED                    # anywhere, after wincode_compile.dart
   compare.py run --prepared PREPARED --out OUT [--actool "CMD"] [--assetutil "CMD"]        # on a Mac
+  compare.py judge --prepared PREPARED --saved OUT --out AGAIN      # anywhere: the saved results, by the rules as they are now
   compare.py --self-test                      # anywhere, with stand-ins for Apple's tools
 
 `run` compiles every catalog of the prepared folder with actool, by the cloud job's recipe, and compares the result with
@@ -44,11 +45,45 @@ def entry_name(entry):
     return ", ".join([name] + extra)
 
 
-def compare_dumps(actool, wincode):
+# actool packs small images into atlases, and winCode never does. That explains two differences, and only these two.
+ATLAS_ALLOWED = "actool packs images into atlases and winCode does not; every image of one has an entry of its own, which is compared"
+REMOVED_ALLOWED = "each count is true of its own file, so the files' other entries say whether it matters"
+REMOVED = re.compile(r"<removed (\d+|none)>")
+
+
+def is_atlas(entry):
+    return entry.get("AssetType") == "PackedImage"
+
+
+def counting(differences):
+    """The differences that count: all but those that the rule for atlases allows."""
+    return [d for d in differences if "allowed" not in d]
+
+
+def compare_removed(actool, wincode, whole):
+    """The thinning parameters of two thinned files without the number of removed renditions, and what is to be said about
+    that number. It is allowed to differ when it is what each file lost: `whole` has each side's number of entries before."""
+    said = [REMOVED.search(dump[0].get("ThinningParameters", "")) for dump in (actool, wincode)]
+    if not all(said):
+        return actool[0], wincode[0], []
+    headers = [{**dump[0], "ThinningParameters": REMOVED.sub("", dump[0]["ThinningParameters"])} for dump in (actool, wincode)]
+    counts = [0 if found[1] == "none" else int(found[1]) for found in said]
+    if counts[0] == counts[1]:
+        return *headers, []
+    found = difference("header", "ThinningParameters, removed", *counts)
+    if whole and counts == [before - (len(dump) - 1) for before, dump in zip(whole, (actool, wincode))]:
+        found["allowed"] = REMOVED_ALLOWED
+    return *headers, [found]
+
+
+def compare_dumps(actool, wincode, whole=None):
     """Rung 1: the differences between two `assetutil --info` dumps, as {entry, field, actool, wincode}. Every field counts
     but those of MAY_DIFFER, so one that no dump has shown before counts too. The order of the entries does not. What has no
     equal is paired with the entry most like it, so that a wrong field is reported as that field; an entry with nothing
-    like it on the other side is reported whole, as the field "(entry)"."""
+    like it on the other side is reported whole, as the field "(entry)".
+
+    An atlas is reported as the field "(atlas)", also when both files have the same one. One of actool's is allowed: it has
+    the key "allowed", with the reason, and so has the number of removed renditions of two thinned files (compare_removed)."""
     def seen(entry):
         return {field: json.dumps(value, sort_keys=True) for field, value in entry.items() if field not in MAY_DIFFER}
 
@@ -56,8 +91,13 @@ def compare_dumps(actool, wincode):
         x, y = seen(a), seen(b)
         return [{"entry": name, "field": field, "actool": a.get(field), "wincode": b.get(field)}
                 for field in sorted(x.keys() | y.keys()) if x.get(field) != y.get(field)]
-    differences, left, right = fields("header", actool[0], wincode[0]), [], list(wincode[1:])
+    theirs, ours, removed = compare_removed(actool, wincode, whole)
+    differences, left, right = fields("header", theirs, ours) + removed, [], [e for e in wincode[1:] if not is_atlas(e)]
+    differences += [{**difference(entry_name(e), "(atlas)", e, None), "allowed": ATLAS_ALLOWED} for e in actool[1:] if is_atlas(e)]
+    differences += [difference(entry_name(e), "(atlas)", None, e) for e in wincode[1:] if is_atlas(e)]
     for entry in actool[1:]:
+        if is_atlas(entry):
+            continue
         equal = next((other for other in right if seen(other) == seen(entry)), None)
         if equal is None:
             left.append(entry)
@@ -75,6 +115,11 @@ def compare_dumps(actool, wincode):
     differences += [{"entry": entry_name(e), "field": "(entry)", "actool": None, "wincode": e}
                     for j, e in enumerate(right) if j not in paired_right]
     return differences
+
+
+def entries_of(text):
+    """The entries of a dump as `assetutil --info` prints it. 1 and 1.0 are one number: a value counts, not how it is written."""
+    return json.loads(text, parse_float=lambda digits: int(float(digits)) if float(digits).is_integer() else float(digits))
 
 
 def call(command, limit):
@@ -133,9 +178,11 @@ class Run:
         write_text(keep, text)
         if status != 0:
             return None, f"assetutil: {status} {error.strip()[-200:]}".strip()
+        return self.read_dump(text)
+
+    def read_dump(self, text):
         try:
-            # 1 and 1.0 are one number: a value counts, not how it is written.
-            entries = json.loads(text, parse_float=lambda digits: int(float(digits)) if float(digits).is_integer() else float(digits))
+            entries = entries_of(text)
             return (entries, None) if isinstance(entries, list) and entries else (None, "assetutil printed no entry")
         except ValueError:
             return None, "assetutil printed no JSON"
@@ -153,7 +200,8 @@ class Run:
         return folder, status, text + error
 
     def compare(self, catalog, theirs, status, ours):
-        """The differences between actool's files (the folder `theirs`) and winCode's (`ours`) for one catalog."""
+        """What compare_dumps() says of actool's files (the folder `theirs`) and winCode's (`ours`) for one catalog, and any
+        difference in the other files."""
         if status != 0:
             return [difference(catalog["id"], "(actool)", status, "compiled")]
         made = {side: {p.name for p in folder.iterdir() if p.name == "Assets.car" or p.suffix == ".png"}
@@ -174,12 +222,14 @@ class Run:
             return [difference("Assets.car", "(dump)", why_left or "read", why_right or "read")]
         return compare_dumps(left, right)
 
-    def stored_as(self, id):
+    def kept_dumps(self, folder, name="{}/assetutil-info.json"):
+        """actool's and winCode's dump, as dump() kept them in `folder`."""
+        return [entries_of((folder / name.format(side)).read_text(encoding="utf-8")) for side in ("actool", "wincode")]
+
+    def stored_as(self, dumps):
         """How each side stores its bitmaps. It may differ, but a differing encoding is worth knowing."""
-        dumps = {side: json.loads((self.out / id / side / "assetutil-info.json").read_text(encoding="utf-8"))
-                 for side in ("actool", "wincode")}
         return {side: sorted({f"{e['Encoding']} {e.get('Compression')}" for e in dump if "Encoding" in e})
-                for side, dump in dumps.items()}
+                for side, dump in zip(("actool", "wincode"), dumps)}
 
     def thin(self, car, target, idiom, scale):
         """Thin `car` into `target` for one device class and read the result back, as dump() does."""
@@ -189,8 +239,9 @@ class Run:
             return None, f"assetutil: {status} {error.strip()[-200:]}".strip()
         return self.dump(target, target.with_suffix(".json"))
 
-    def compare_thinned(self, keep, theirs, ours, classes):
-        """The differences between both files, each thinned for each device class. A thinned file stays only if it differs."""
+    def compare_thinned(self, keep, theirs, ours, classes, whole=None):
+        """What compare_dumps() says of both files, each thinned for each device class. `whole` is how many entries each file
+        has before that. A thinned file stays only if a difference counts."""
         jobs = [(car, keep / name / f"{side}.car", idiom, scale) for name, idiom, scale, _ in classes
                 for side, car in (("actool", theirs), ("wincode", ours))]
         with ThreadPoolExecutor(3) as pool:
@@ -201,9 +252,9 @@ class Run:
             if left is None or right is None:
                 here = [difference("Assets.car", "(thinning)", why_left or "thinned", why_right or "thinned")]
             else:
-                here = compare_dumps(left, right)
+                here = compare_dumps(left, right, whole)
             found += [{**d, "entry": f"thinned for {name}: {d['entry']}"} for d in here]
-            if not here:
+            if not counting(here):
                 for car in (keep / name).glob("*.car"):
                     car.unlink()
         return found
@@ -227,15 +278,18 @@ class Run:
             if theirs.is_file():
                 self.dump(theirs, folder / "assetutil-info.json")
             return
-        record["differences"] += self.compare(catalog, folder, record["actool_status"], ours.parent)
+        found = self.compare(catalog, folder, record["actool_status"], ours.parent)
         if theirs.is_file() and ours.is_file():
-            classes = [c for c in CLASSES if c[3] in catalog["devices"]]
+            classes, before = [c for c in CLASSES if c[3] in catalog["devices"]], None
             record["thinned"] = [c[0] for c in classes]
-            if not any(d["field"] == "(dump)" for d in record["differences"]):
-                record["stored_as"] = self.stored_as(catalog["id"])
-            whole = [{**d, "entry": f"thinned for {c[0]}: {d['entry']}"} for c in classes for d in record["differences"]]
-            record["differences"] += [d for d in self.compare_thinned(self.out / catalog["id"] / "thinned", theirs, ours, classes)
-                                      if d not in whole]          # what the whole file already showed is not said again
+            if not any(d["field"] == "(dump)" for d in found):
+                dumps = self.kept_dumps(self.out / catalog["id"])
+                record["stored_as"], before = self.stored_as(dumps), [len(dump) - 1 for dump in dumps]
+            whole = [{**d, "entry": f"thinned for {c[0]}: {d['entry']}"} for c in classes for d in found]
+            found += [d for d in self.compare_thinned(self.out / catalog["id"] / "thinned", theirs, ours, classes, before)
+                      if d not in whole]          # what the whole file already showed is not said again
+        record["differences"] += counting(found)
+        record["allowed"] = [d for d in found if "allowed" in d]
 
     def validate_one(self, catalog, record):
         """`--validate-file` on both files, once the controls have said what it is worth."""
@@ -246,9 +300,10 @@ class Run:
                 record["differences"].append(difference("Assets.car", "(validate-file)", 0, got["wincode"]))
 
     def run_controls(self, base):
-        """Comparisons whose answer is known, on the base catalog: actool's file against itself must be equal, and every
-        changed or damaged copy of winCode's file must be noticed, for the reason it was made. One that is not makes the
-        run broken: its other comparisons then prove nothing."""
+        """Comparisons whose answer is known, on the base catalog: actool's file against itself must be equal, but for its
+        atlases, which must be noticed where winCode's file should be. Every changed or damaged copy of winCode's file must be
+        noticed, for the reason it was made. One that is not makes the run broken: its other comparisons then prove nothing.
+        The base must be a catalog for which actool makes an atlas."""
         theirs, ours = self.cars(base)
         work = self.out / "controls"
         work.mkdir(parents=True, exist_ok=True)
@@ -261,16 +316,34 @@ class Run:
             self.results["controls"].append({"id": id, "what": what, "noticed": noticed, "found": found})
 
         def equal(found):
-            return found == [], found
+            others = [d for d in counting(found) if d["field"] != "(atlas)"]
+            return others == [], others
 
         def noticed(found, *fields):
             # A dump that failed counts only when actool's own file was read: otherwise assetutil is what failed.
-            hits = [d for d in found if d["field"] in fields and (d["field"] != "(dump)" or d["actool"] == "read")]
+            hits = [d for d in counting(found) if d["field"] in fields and (d["field"] != "(dump)" or d["actool"] == "read")]
             return bool(hits), hits[:1] or found
 
         def copy(name, change):
             (work / f"{name}.car").write_bytes(change(ours.read_bytes()))
             return work / f"{name}.car"
+
+        def each_image(change, field):
+            """Whether the change of one image in winCode's dump is noticed as that, for each image in turn."""
+            left, right = self.kept_dumps(self.out / base["id"])
+            images = [i for i, entry in enumerate(right) if "PixelWidth" in entry]
+            missed = [entry_name(right[i]) for i in images if (entry_name(right[i]), field) not in [
+                (d["entry"], d["field"]) for d in counting(compare_dumps(left, right[:i] + change(right[i]) + right[i + 1:]))]]
+            return bool(images) and not missed, missed or f"noticed for each of {len(images)} images"
+
+        def wrong_count():
+            whole, found = [len(dump) - 1 for dump in self.kept_dumps(self.out / base["id"])], []
+            for name in (c[0] for c in CLASSES if c[3] in base["devices"]):
+                left, right = self.kept_dumps(self.out / base["id"] / "thinned" / name, "{}.json")
+                wrong = f"<removed {max(whole) + 1}>"          # more than either file ever had
+                right[0]["ThinningParameters"] = REMOVED.sub(wrong, right[0]["ThinningParameters"])
+                found.append(noticed(compare_dumps(left, right, whole), "ThinningParameters, removed"))
+            return all(hit for hit, _ in found), [d for _, ds in found for d in ds]
 
         def one_letter(data):
             name = json.loads((self.out / base["id"] / "actool/assetutil-info.json").read_text(encoding="utf-8"))[1]["Name"]
@@ -280,8 +353,16 @@ class Run:
         def broken_stream(data):
             assert b"bvx-" in data, "winCode's file holds no uncompressed lzfse block to break"
             return data.replace(b"bvx-", b"bvxX", 1)
-        control("same file", "actool's file against itself must be equal",
+        control("same file", "actool's file against itself must be equal, but for its atlases",
                 lambda: equal(self.compare_cars(work / "same-file", theirs, theirs)))
+        control("an atlas in winCode's file", "actool's file, which has one, in place of winCode's",
+                lambda: noticed(compare_dumps(*self.kept_dumps(work / "same-file")), "(atlas)"))
+        control("an image missing", "each image in turn left out of winCode's dump, those of actool's atlases too",
+                lambda: each_image(lambda entry: [], "(entry)"))
+        control("an image that differs", "each image in turn one pixel wider in winCode's dump",
+                lambda: each_image(lambda entry: [{**entry, "PixelWidth": entry["PixelWidth"] + 1}], "PixelWidth"))
+        control("a wrong count of removed renditions", "more than the file ever had, in winCode's thinned dumps",
+                wrong_count)
         for changed in self.plan["controls"]["changed"]:
             car = self.prepared / "wincode" / changed["id"] / "Assets.car"
             control(changed["id"], changed["what"],
@@ -293,7 +374,7 @@ class Run:
         for name, idiom, scale, device in CLASSES:
             if device not in base["devices"]:
                 continue
-            control(f"same file, thinned for {name}", "actool's file, thinned twice, must be equal", lambda: equal(
+            control(f"same file, thinned for {name}", "actool's file, thinned twice, must be equal, but for its atlases", lambda: equal(
                 self.compare_thinned(work / "thinned", theirs, theirs, [(name, idiom, scale, device)])))
 
             def not_thinned():
@@ -356,6 +437,45 @@ class Run:
         write_text(self.out / "report.txt", report(self.results))
 
 
+class Again(Run):
+    """The same judgement of what a run saved: what Run asks of Apple's tools is read from the kept answers instead. It works
+    in a copy of the saved folder, which is left as it is."""
+
+    def __init__(self, prepared, saved, out):
+        super().__init__(prepared, out, None, None, None, None, None)
+        shutil.copytree(saved, out)
+        self.saved = json.loads((self.out / "results.json").read_text(encoding="utf-8"))
+        self.results["judged_again"] = True
+        self.statuses, said, controls = {}, self.saved["validate_file"], self.out / "controls"
+        for record in self.saved["catalogs"]:
+            if "validate_file" in record:
+                self.statuses.update(zip(self.cars(record), (record["validate_file"][side] for side in ("actool", "wincode"))))
+        if "damaged" in said:
+            self.statuses.update({self.cars({"id": self.plan["controls"]["base"]})[0]: said["on_actools_file"],
+                                  controls / "cut.car": said["damaged"]["cut in half"],
+                                  controls / "stream.car": said["damaged"]["broken stream"],
+                                  controls / "letter.car": said["one letter changed"]})
+
+    def versions(self):
+        self.results["versions"] = self.saved["versions"]
+        return True
+
+    def compile(self, catalog):
+        record = next(r for r in self.saved["catalogs"] if r["id"] == catalog["id"])
+        folder = self.out / catalog["id"] / "actool"
+        (folder / "compiled").mkdir(parents=True, exist_ok=True)        # an artifact leaves an empty folder out
+        return folder, record["actool_status"], record["message"]
+
+    def dump(self, car, keep):
+        return self.read_dump(Path(keep).read_text(encoding="utf-8")) if Path(keep).is_file() else (None, "the run kept no dump")
+
+    def thin(self, car, target, idiom, scale):
+        return self.dump(target, target.with_suffix(".json"))
+
+    def validate(self, car):
+        return self.statuses[car]
+
+
 def scope(result):
     """winCode's answer to one catalog (the driver's result.json), as the spec's word for it and as the report's text."""
     outcome = result["outcome"]
@@ -374,7 +494,7 @@ def short(value):
 
 
 VERDICTS = {
-    "passed": "PASSED: Apple's assetutil sees the same assets in winCode's files as in actool's, thinned or not",
+    "passed": "PASSED: Apple's assetutil sees the same assets in winCode's files as in actool's, thinned or not (what is allowed is listed)",
     "different": "DIFFERENT: at least one of winCode's files is not what actool's is (the differences are below)",
     "broken": "BROKEN: a control was not noticed, so the comparisons of this run prove nothing",
     "not finished": "NOT FINISHED: the run was stopped before its last catalog, so nothing is proven",
@@ -382,13 +502,19 @@ VERDICTS = {
 
 
 def report(results):
-    lines = [f"Verdict: {VERDICTS[results['verdict']]}", "", "Controls (each must be noticed):"]
+    lines = [f"Verdict: {VERDICTS[results['verdict']]}"]
+    lines += ["Judged again from what a run had saved: none of Apple's tools ran for this report."] if "judged_again" in results else []
+    lines += ["", "Controls (each must be noticed):"]
     lines += [f"  {'noticed      ' if c['noticed'] else 'NOT NOTICED  '}{c['id']}: {c['what']}"
               + ("" if c["noticed"] else f" | found: {short(c['found'])}") for c in results["controls"]] or ["  none ran"]
     lines += ["", "assetutil --validate-file:", f"  {validate_line(results['validate_file'])}"]
     lines += ["", "Differences (catalog | entry | field | actool's value | winCode's value):"]
     lines += [f"  {c['id']} | {d['entry']} | {d['field']} | actool {short(d['actool'])} | winCode {short(d['wincode'])}"
               for c in results["catalogs"] for d in c["differences"]] or ["  none"]
+    allowed = [(c["id"], d) for c in results["catalogs"] for d in c.get("allowed", [])]
+    lines += ["", "Differences that are allowed, because actool packs images into atlases (the same columns, without an atlas's fields):"]
+    lines += [f"  {id} | {d['entry']} | {d['field']} | actool {'has it' if d['field'] == '(atlas)' else d['actool']} | "
+              f"winCode {'has none' if d['field'] == '(atlas)' else d['wincode']}" for id, d in allowed] or ["  none"]
     lines += ["", "Bitmaps whose encoding differs, which is allowed (catalog | actool's | winCode's):"]
     lines += [f"  {c['id']} | actool {', '.join(c['stored_as']['actool'])} | winCode {', '.join(c['stored_as']['wincode'])}"
               for c in results["catalogs"] if "stored_as" in c and len({tuple(sorted({s.split()[0] for s in side}))
@@ -428,14 +554,25 @@ def seal(prepared):
     write_text(Path(prepared) / "sealed.json", json.dumps(files_of(prepared), indent=1) + "\n")
 
 
+def as_sealed(prepared):
+    sealed, there = json.loads((Path(prepared) / "sealed.json").read_text(encoding="utf-8")), files_of(prepared)
+    wrong = sorted(name for name in sealed.keys() | there.keys() if sealed.get(name) != there.get(name))
+    if wrong:
+        print(f"the prepared folder is not as it was sealed ({len(wrong)} files, such as {wrong[0]}): nothing compared",
+              file=sys.stderr)
+    return not wrong
+
+
+def judge(prepared, saved, out):
+    """Judge what run() saved in the folder `saved` by the rules as they are now, into the new folder `out`. Returns the exit
+    status."""
+    return Again(prepared, saved, out).go() if as_sealed(prepared) else 3
+
+
 def run(prepared, out, actool, assetutil, recipe_path=ac.DEFAULT_RECIPE, limit=60, start=call):
     """Compare every catalog of the folder `prepared`. `actool` and `assetutil` are command lists, and `start` runs one
     (call(), or the tests' in-process stand-in). Returns the exit status."""
-    sealed, there = json.loads((Path(prepared) / "sealed.json").read_text(encoding="utf-8")), files_of(prepared)
-    if sealed != there:
-        wrong = sorted(name for name in sealed.keys() | there.keys() if sealed.get(name) != there.get(name))
-        print(f"the prepared folder is not as it was sealed ({len(wrong)} files, such as {wrong[0]}): nothing compiled",
-              file=sys.stderr)
+    if not as_sealed(prepared):
         return 3
     Path(out).mkdir(parents=True, exist_ok=True)
     return Run(prepared, out, actool, assetutil, ac.load_recipe(recipe_path), limit, start).go()
@@ -464,6 +601,9 @@ IMAGE = {"AssetType": "Image", "BitsPerComponent": 8, "ColorModel": "RGB", "Colo
          "PixelHeight": 48, "PixelWidth": 48, "RenditionName": "photo.png", "Scale": 1, "SHA1Digest": "BB",
          "SizeOnDisk": 947, "Template Mode": "automatic"}
 IMAGE_2X = {**IMAGE, "PixelHeight": 96, "PixelWidth": 96, "RenditionName": "photo@2x.png", "Scale": 2}
+ATLAS = {**{field: value for field, value in IMAGE.items() if field not in ("NameIdentifier", "Template Mode")},
+         "AssetType": "PackedImage", "Name": "ZZZZPackedAsset-1.0.1-gamut0", "RenditionName": "ZZZZPackedAsset-1.0.1-gamut0"}
+ATLASES = [{**ATLAS, "Name": f"ZZZZPackedAsset-{scale}.0.1-gamut0", "Scale": scale} for scale in (1, 2, 3)]
 
 
 def test_only_the_named_fields_may_differ():
@@ -500,6 +640,37 @@ def test_a_missing_or_an_extra_entry_is_named():
     got = compare_dumps([HEADER, IMAGE], [HEADER, IMAGE, IMAGE])
     expect("an entry that is there twice", [(d["entry"], d["field"], d["actool"]) for d in got]
            == [("Image Photo, universal, 1x", "(entry)", None)], got)
+
+
+def test_an_atlas_that_only_actool_has_is_allowed_and_listed():
+    got = compare_dumps([HEADER, IMAGE, ATLAS], [HEADER, IMAGE])
+    expect("an atlas that only actool has is listed as allowed, with the reason", [(d["entry"], d["field"], d["actool"],
+           d["wincode"], bool(d.get("allowed"))) for d in got] == [(f"PackedImage {ATLAS['Name']}, universal, 1x", "(atlas)",
+           ATLAS, None, True)], got)
+    for name, theirs in (("that only winCode has", [HEADER, IMAGE]), ("that actool has too", [HEADER, IMAGE, ATLAS])):
+        got = counting(compare_dumps(theirs, [HEADER, IMAGE, ATLAS]))
+        expect(f"an atlas in winCode's file {name} is a difference", [(d["field"], d["actool"], d["wincode"]) for d in got]
+               == [("(atlas)", None, ATLAS)], got)
+    got = counting(compare_dumps([HEADER, IMAGE, IMAGE_2X, ATLAS], [HEADER, IMAGE]))
+    expect("a missing image is a difference beside an atlas", [(d["entry"], d["field"]) for d in got]
+           == [("Image Photo, universal, 2x", "(entry)")], got)
+    got = counting(compare_dumps([HEADER, IMAGE, ATLAS], [HEADER, {**IMAGE, "Opaque": False}]))
+    expect("an image that differs is a difference beside an atlas", [(d["entry"], d["field"], d["actool"], d["wincode"])
+           for d in got] == [("Image Photo, universal, 1x", "Opaque", True, False)], got)
+
+
+def test_the_count_of_removed_renditions_is_allowed_only_when_it_is_true_of_each_file():
+    def thinned(removed, scale=2):
+        return {**HEADER, "ThinningParameters": f"carutil 975.2, thinned <idiom 1> <scale {scale}> <removed {removed}>"}
+    got = compare_dumps([thinned(2), IMAGE], [thinned("none"), IMAGE], whole=(3, 1))
+    expect("counts that differ and are true are listed as allowed", [(d["entry"], d["field"], d["actool"], d["wincode"],
+           bool(d.get("allowed"))) for d in got] == [("header", "ThinningParameters, removed", 2, 0, True)], got)
+    for name, wrong in (("a count that is false of winCode's file", compare_dumps([thinned(2), IMAGE], [thinned(1), IMAGE], (3, 1))),
+                        ("a count that is false of actool's", compare_dumps([thinned(3), IMAGE], [thinned("none"), IMAGE], (3, 1))),
+                        ("counts with nothing to check them by", compare_dumps([thinned(2), IMAGE], [thinned("none"), IMAGE]))):
+        expect(f"{name} is a difference", [d["field"] for d in counting(wrong)] == ["ThinningParameters, removed"], wrong)
+    got = counting(compare_dumps([thinned(2), IMAGE], [thinned("none", scale=3), IMAGE], (3, 1)))
+    expect("another thinning parameter is a difference", [d["field"] for d in got] == ["ThinningParameters"], got)
 
 
 # Stand-ins for Apple's tools, run as [python, script] so that they need no shell and run on Windows too. A made-up catalog
@@ -557,8 +728,12 @@ if car.get("unthinnable"):
     sys.exit("stub assetutil: cannot thin this file")
 if mode != "thins nothing":
     kept = [e for e in car["entries"] if e["Idiom"] in ("universal", idiom)]
-    same = lambda a, b: all(a.get(k) == b.get(k) for k in ("AssetType", "Name", "Idiom"))
+    name = lambda e: "an atlas" if e["AssetType"] == "PackedImage" else e["Name"]
+    same = lambda a, b: all(a.get(k) == b.get(k) for k in ("AssetType", "Idiom")) and name(a) == name(b)
+    before = len(car["entries"])
     car["entries"] = [e for e in kept if e["Scale"] == scale or not any(same(e, o) and o["Scale"] == scale for o in kept)]
+    removed = before - len(car["entries"]) + (mode == "miscounts" and "winCode" in car["header"]["MainVersion"])
+    car["header"]["ThinningParameters"] = "carutil 975.2, thinned <idiom %s> <scale %d> <removed %s>" % (idiom, scale, removed or "none")
 with open(out, "w") as thinned:
     json.dump(car, thinned)
 '''
@@ -632,7 +807,7 @@ class World:
     def add_base(self):
         """The catalog that the controls change, with winCode's files for its two changed copies."""
         entries = [COLOUR, IMAGE, IMAGE_2X] + ICONS
-        self.add("base", entries, kind="app")
+        self.add("base", entries + ATLASES, wincode=entries, kind="app")
         self.wincode("wrong-colour", [{**COLOUR, "Color components": [0.204, 0.4, 0.6, 1]}] + entries[1:], PNGS, PLIST)
         self.wincode("missing", [COLOUR, IMAGE] + ICONS, PNGS, PLIST)
         self.controls = {"base": "base", "changed": [
@@ -680,6 +855,26 @@ def test_a_run_whose_catalogs_are_equal_passes_and_keeps_actools_files(w):
     line = (w.out / "base/actool/command.txt").read_text(encoding="utf-8")
     expect("actool ran with the recipe of the app kind", "--app-icon AppIcon" in line
            and "--enable-on-demand-resources YES" in line and "--development-region en" in line)
+
+
+@world
+def test_what_the_atlases_explain_is_listed_and_is_no_failure(w):
+    w.go()
+    got = [(d["entry"], d["field"], d["actool"] if "removed" in d["field"] else None, d["wincode"]) for d in w.by_id["base"]["allowed"]]
+    expect("the run passes, and lists the atlases and the counts of removed renditions", w.status == 0 and got == [
+        *((f"PackedImage ZZZZPackedAsset-{s}.0.1-gamut0, universal, {s}x", "(atlas)", None, None) for s in (1, 2, 3)),
+        ("thinned for iPhone 2x: header", "ThinningParameters, removed", 4, 2),
+        ("thinned for iPhone 3x: header", "ThinningParameters, removed", 3, 1),
+        ("thinned for iPad 2x: header", "ThinningParameters, removed", 4, 2)], w.report)
+    after = w.report.split("Differences that are allowed")[1].split("\n\n")[0]
+    expect("report.txt lists them, with the reason", after.count("base |") == 6 and "atlas" in after and "| actool 4 | winCode 2" in after,
+           w.report)
+    w.go(mode="miscounts")
+    got = [(d["entry"], d["field"], d["actool"], d["wincode"]) for d in w.by_id["base"]["differences"]]
+    expect("a count that is not what the file lost is a failure", w.status == 1 and got == [
+        ("thinned for iPhone 2x: header", "ThinningParameters, removed", 4, 3),
+        ("thinned for iPhone 3x: header", "ThinningParameters, removed", 3, 2),
+        ("thinned for iPad 2x: header", "ThinningParameters, removed", 4, 3)], w.report)
 
 
 @world
@@ -750,7 +945,8 @@ def test_every_control_is_noticed_and_reported(w):
     w.go()
     got = {c["id"]: c["noticed"] for c in w.results["controls"]}
     expect("each control ran and was noticed", got == {
-        "same file": True, "wrong-colour": True, "missing": True, "cut in half": True, "one letter changed": True,
+        "same file": True, "an atlas in winCode's file": True, "an image missing": True, "an image that differs": True,
+        "a wrong count of removed renditions": True, "wrong-colour": True, "missing": True, "cut in half": True, "one letter changed": True,
         "same file, thinned for iPhone 2x": True, "same file, thinned for iPhone 3x": True, "same file, thinned for iPad 2x": True,
         "not thinned for iPhone 2x": True, "not thinned for iPhone 3x": True, "not thinned for iPad 2x": True}, got)
     lines = [l for l in w.report.splitlines() if l.startswith("  noticed")]
@@ -928,6 +1124,46 @@ def test_a_scope_that_is_not_the_specs_is_reported(w):
 
 
 @world
+def test_a_base_without_an_atlas_makes_the_run_broken(w):
+    w.add_base()
+    stub = w.prepared / "catalogs/base/Assets.xcassets/stub.json"
+    made = json.loads(stub.read_text(encoding="utf-8"))
+    stub.write_text(json.dumps({**made, "entries": [e for e in made["entries"] if not is_atlas(e)]}), encoding="utf-8")
+    w.go()
+    expect("without one, the rule for atlases is not proven: broken, and the control named", w.status == 4
+           and "NOT NOTICED  an atlas in winCode's file" in w.report and w.report.count("NOT NOTICED") == 1, w.report)
+
+
+@world
+def test_saved_results_are_judged_again_without_apples_tools(w):
+    w.add_base()
+    w.add("off", [COLOUR, IMAGE, ATLAS], wincode=[COLOUR, {**IMAGE, "PixelWidth": 47}])
+    w.add("refused", [COLOUR], stub={"status": 3, "message": "error: refused"})
+    w.add("nothing", [])
+    w.add("grey", [IMAGE], base="off", outcome={"outcome": "out_of_scope", "reason": "why", "probable_mistakes": []},
+          expect="out_of_scope")
+    w.go()
+    first, before = w.results, files_of(w.out)
+    saved = w.out / "results.json"          # as a run with another rule would have left them
+    saved.write_text(json.dumps({**first, "verdict": "passed", "controls": [],
+                                 "catalogs": [{**c, "differences": [], "allowed": []} for c in first["catalogs"]]}), encoding="utf-8")
+    kept = files_of(w.out)
+    (w.out / "nothing/actool/compiled").rmdir()          # an artifact of GitHub's holds no empty folder
+    status = judge(w.prepared, w.out, w.tmp / "again")
+    again = json.loads((w.tmp / "again/results.json").read_text(encoding="utf-8"))
+    report_again = (w.tmp / "again/report.txt").read_text(encoding="utf-8")
+    expect("the same catalogs, differences, allowed ones, --validate-file answers, versions and verdict", status == 1 and all(
+        again[key] == first[key] for key in ("catalogs", "verdict", "versions", "validate_file")), report_again)
+    expect("every control is judged again too", [(c["id"], c["noticed"]) for c in again["controls"]]
+           == [(c["id"], c["noticed"]) for c in first["controls"]], again["controls"])
+    expect("the report says that no tool ran", "Judged again" in report_again and "Judged again" not in w.report)
+    expect("the saved results are left as they were", files_of(w.out) == kept and before.keys() == kept.keys())
+    (w.prepared / "wincode/off/Assets.car").write_bytes(b"other")
+    expect("a prepared folder that is not as it was sealed: exit 3, and nothing is judged", judge(
+        w.prepared, w.out, w.tmp / "third") == 3 and not (w.tmp / "third").exists())
+
+
+@world
 def test_the_command_line(w):
     w.go()
     quote = lambda command: shlex.join([part.replace(os.sep, "/") for part in command])
@@ -936,13 +1172,17 @@ def test_the_command_line(w):
     status, text, error = call(me + ["run", "--prepared", str(w.prepared), "--out", str(w.out), "--actool",
                                      quote(w.tools["actool"] + [""]), "--assetutil", quote(w.tools["assetutil"] + [""])], 60)
     expect("run: the exit status, and the report on the screen", status == 0 and "Verdict: PASSED" in text, text + error)
+    status, text, error = call(me + ["judge", "--prepared", str(w.prepared), "--saved", str(w.out), "--out", str(w.tmp / "again")], 60)
+    expect("judge: the exit status, and the report on the screen", status == 0 and "Verdict: PASSED" in text, text + error)
     (w.prepared / "sealed.json").unlink()
     status, text, error = call(me + ["seal", str(w.prepared)], 60)
     expect("seal writes the list of files", status == 0 and (w.prepared / "sealed.json").is_file(), text + error)
 
 
-TESTS = [test_only_the_named_fields_may_differ, test_every_other_field_counts_and_is_reported_with_both_values,
+TESTS = [test_an_atlas_that_only_actool_has_is_allowed_and_listed,
+         test_the_count_of_removed_renditions_is_allowed_only_when_it_is_true_of_each_file, test_only_the_named_fields_may_differ, test_every_other_field_counts_and_is_reported_with_both_values,
          test_a_missing_or_an_extra_entry_is_named, test_a_run_whose_catalogs_are_equal_passes_and_keeps_actools_files,
+         test_what_the_atlases_explain_is_listed_and_is_no_failure,
          test_a_difference_is_reported_with_the_catalog_the_entry_the_field_and_both_values,
          test_one_number_written_in_two_ways_is_one_number,
          test_other_files_and_the_partial_plist_count, test_one_failing_catalog_never_hides_the_others,
@@ -954,6 +1194,7 @@ TESTS = [test_only_the_named_fields_may_differ, test_every_other_field_counts_an
          test_the_results_name_the_runner_and_the_tools, test_another_actool_stops_the_run_before_anything_is_compiled,
          test_a_folder_that_is_not_as_it_was_sealed_stops_the_run, test_the_results_are_saved_after_each_catalog,
          test_a_catalog_out_of_scope_is_observed_and_not_compared, test_a_scope_that_is_not_the_specs_is_reported,
+         test_a_base_without_an_atlas_makes_the_run_broken, test_saved_results_are_judged_again_without_apples_tools,
          test_the_command_line]
 
 
@@ -981,12 +1222,15 @@ def main(argv):
     compare_all.add_argument("--out", required=True)
     compare_all.add_argument("--actool", help="default: the selected Xcode's actool")
     compare_all.add_argument("--assetutil", default="xcrun assetutil")
+    judge_saved = commands.add_parser("judge")
+    for name in ("--prepared", "--saved", "--out"):
+        judge_saved.add_argument(name, required=True)
     opts = parser.parse_args(argv)
     if opts.command == "seal":
         seal(opts.prepared)
         return 0
-    status = run(opts.prepared, opts.out, shlex.split(opts.actool) if opts.actool else [ac.default_actool()],
-                 shlex.split(opts.assetutil))
+    status = judge(opts.prepared, opts.saved, opts.out) if opts.command == "judge" else run(
+        opts.prepared, opts.out, shlex.split(opts.actool) if opts.actool else [ac.default_actool()], shlex.split(opts.assetutil))
     if (Path(opts.out) / "report.txt").is_file():
         print((Path(opts.out) / "report.txt").read_text(encoding="utf-8"))
     return status

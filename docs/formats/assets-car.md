@@ -1015,7 +1015,7 @@ Inputs that the closed list does not include are in the same run as X1 (16 bits 
 
 ### To carry in the first compare-mode run
 
-So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with A, C, H, K, N and T1 as controls. D, L and Q are compared as R5 recorded them. The run keeps `actool`'s files, its exit code and message, and the `assetutil` dumps for all of them. A case then moves into scope by the rule of section 14, "The decision after R6". The run is prepared (ADR-0018, section 3, "As built"), and has not been made.
+So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with A, C, H, K, N and T1 as controls. D, L and Q are compared as R5 recorded them. The run keeps `actool`'s files, its exit code and message, and the `assetutil` dumps for all of them. A case then moves into scope by the rule of section 14, "The decision after R6". No run is prepared yet.
 
 **Out of scope today,** so winCode refuses them and nothing of its own is compared. The numbers are those that section 14 uses, so they skip some:
 

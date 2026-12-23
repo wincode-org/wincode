@@ -34,9 +34,16 @@ python3 tools/asset-recipe/compare.py seal PREPARED
 python3 tools/asset-recipe/compare.py run --prepared PREPARED --out OUT
 ```
 
+After a change of the rules, saved results can be judged again anywhere, without Apple's tools:
+
+```
+python3 tools/asset-recipe/compare.py judge --prepared PREPARED --saved OUT --out AGAIN
+```
+
 - **`seal`** lists every file with its SHA-256, and `run` compiles nothing if one of them differs.
 - **A difference** is reported with the catalog, the entry, the field and both values, in `report.txt` and `results.json`. A field of an `assetutil` entry that is not on the list of what may differ (`MAY_DIFFER`) counts, also one that nobody has seen yet.
-- **The controls** are comparisons whose answer is known: `actool`'s file against itself, and changed or damaged copies of winCode's file. If one goes unnoticed, the run is reported as broken, whatever else it found.
+- **Allowed, and listed in the report:** an atlas (`PackedImage`) that only `actool`'s file has, and the number of removed renditions in a thinned file, when it is true of its own file. An atlas in winCode's file is a difference.
+- **The controls** are comparisons whose answer is known: `actool`'s file against itself, and changed or damaged copies of winCode's file. The base catalog must be one for which `actool` makes an atlas. If one goes unnoticed, the run is reported as broken, whatever else it found.
 - **Exit status:** 0 no difference, 1 at least one, 3 nothing compiled (another `actool`, or a folder that is not as it was sealed), 4 broken.
 - `actool`'s files are Apple's output. Run it in a private repository, and keep the results there.
 
