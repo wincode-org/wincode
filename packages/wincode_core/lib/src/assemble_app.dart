@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 
 import 'asset_inputs.dart' show AssetInputsException;
 import 'asset_resources.dart';
+import 'path_leak.dart';
 import 'zip.dart';
 import 'zip_writer.dart';
 
@@ -408,6 +409,40 @@ ManifestCheck verifyIpaAgainstManifest(ZipArchive zip, BuildManifest manifest) {
         if (!seen.contains(f.path)) f.path,
     ]..sort(),
     changed..sort(),
+  );
+}
+
+/// The path-leak check ([checkPathLeaks]) on every file of [parts], for [words].
+///
+/// The catalog compiler's files name winCode, which made them (ADR-0018, section 2). So in those files, and in no other, a
+/// project folder or a git remote called `wincode` is no leak: that is winCode's own repository, or a copy of it.
+PathLeakReport checkPartLeaks(List<AppPart> parts, List<LeakWord> words) {
+  PathLeakReport check(Iterable<AppPart> parts, List<LeakWord> words) {
+    final files = {
+      for (final p in parts)
+        for (final file in p.files) file.path: file,
+    };
+    return checkPathLeaks(
+      files.keys,
+      (path) => files[path]!.read(),
+      words: words,
+    );
+  }
+
+  bool compiled(AppPart p) => p.producer == Producer.catalogCompiler;
+  final others = check(parts.where((p) => !compiled(p)), words);
+  final own = check(parts.where(compiled), [
+    for (final word in words)
+      if (word.text.trim().toLowerCase() != 'wincode' ||
+          !const {
+            LeakKind.projectName,
+            LeakKind.remoteName,
+          }.contains(word.kind))
+        word,
+  ]);
+  return PathLeakReport(
+    [...others.findings, ...own.findings],
+    {...others.inBuildFolder, ...own.inBuildFolder},
   );
 }
 

@@ -779,15 +779,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     }
     parts.addAll([?compiled, ?catalogs]);
 
-    final byPath = {
-      for (final p in parts)
-        for (final file in p.files) file.path: file,
-    };
-    final report = checkPathLeaks(
-      byPath.keys,
-      (name) => byPath[name]!.read(),
-      words: r.leakWords,
-    );
+    final report = checkPartLeaks(parts, r.leakWords);
     requireNoPathLeaks(report);
 
     final ipa = File('${f.out.path}/unsigned.ipa');

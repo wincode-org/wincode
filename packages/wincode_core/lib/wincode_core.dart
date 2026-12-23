@@ -17,6 +17,7 @@ export 'src/assemble_app.dart'
         ManifestFile,
         Producer,
         assembleApp,
+        checkPartLeaks,
         verifyIpaAgainstManifest,
         writeBuildOutput;
 export 'src/asset_inputs.dart'

@@ -473,6 +473,42 @@ void main() {
       compileSample(compiled);
     });
 
+    test('names winCode in its files, which is no leak of a repository called wincode', () async {
+      final part = await AppPart.compiledCatalog(compiled);
+      List<String> found(List<AppPart> parts, LeakKind kind, String word) => [
+        for (final f in checkPartLeaks(parts, [LeakWord(kind, word)]).findings)
+          '${f.file} ${f.kind.name}',
+      ];
+      for (final kind in [LeakKind.remoteName, LeakKind.projectName]) {
+        expect(found([part], kind, 'wincode'), isEmpty);
+        // The same name in another producer's file is the project's.
+        expect(
+          found(
+            [
+              part,
+              AppPart.bytes(
+                'other',
+                utf8.encode('from winCode'),
+                producer: Producer.rootFile,
+                from: 'test',
+              ),
+            ],
+            kind,
+            'wincode',
+          ),
+          ['other ${kind.name}'],
+        );
+        // Any other name is looked for in the compiler's files too: this one is in its tool strings.
+        expect(found([part], kind, 'catalog compiler'), [
+          'Assets.car ${kind.name}',
+        ]);
+      }
+      // A person or a listed word of that name still counts.
+      for (final kind in [LeakKind.userName, LeakKind.listedWord]) {
+        expect(found([part], kind, 'wincode'), ['Assets.car ${kind.name}']);
+      }
+    });
+
     test('places the app\'s catalog and its loose icons, each with the compiler\'s version and the hash of its '
         'manifest', () async {
       final part = await AppPart.compiledCatalog(compiled);
