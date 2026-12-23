@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
 
@@ -68,6 +69,10 @@ Future<Directory> _project({
     'GeneratedPluginRegistrant.m',
   ],
   bool inputsFile = true,
+  List<String> kinds = const ['app'],
+  Map<String, Object> catalog = const {},
+  Map<String, String> settings = const {},
+  String? region,
 }) async {
   final dir = _temp('pc_project_');
   final ios = Directory('${dir.path}/ios');
@@ -81,9 +86,23 @@ Future<Directory> _project({
       ..createSync(recursive: true)
       ..writeAsBytesSync(f.readAsBytesSync());
   }
-  File('${ios.path}/Runner.xcodeproj/project.pbxproj').writeAsStringSync(
-    _projectWithPhases(resources: resources, sources: sources),
+  var text = _projectWithPhases(resources: resources, sources: sources);
+  settings.forEach(
+    (configuration, lines) => text = text.replaceFirstMapped(
+      RegExp(
+        '/\\* ${RegExp.escape(configuration)} \\*/ = \\{\\s+isa = XCBuildConfiguration;'
+        r'[^{]*buildSettings = \{',
+      ),
+      (m) => '${m[0]}\n$lines',
+    ),
   );
+  if (region != null) {
+    text = text.replace(
+      'isa = PBXProject;',
+      'isa = PBXProject;\n\t\t\tdevelopmentRegion = $region;',
+    );
+  }
+  File('${ios.path}/Runner.xcodeproj/project.pbxproj').writeAsStringSync(text);
   for (final name in [...resources, ...sources]) {
     if (name.endsWith('.xcassets')) {
       File('${ios.path}/Runner/$name/Contents.json')
@@ -93,6 +112,13 @@ Future<Directory> _project({
       File('${ios.path}/Runner/$name').writeAsStringSync('// $name\n');
     }
   }
+  catalog.forEach(
+    (path, content) => File('${ios.path}/Runner/Assets.xcassets/$path')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(
+        content is String ? utf8.encode(content) : content as List<int>,
+      ),
+  );
   File('${dir.path}/pubspec.yaml')
       .writeAsStringSync('name: demo\nversion: 1.0.0+1\n');
   if (inputsFile) {
@@ -105,13 +131,21 @@ Future<Directory> _project({
         'target_devices': ['iphone', 'ipad'],
         'development_region': 'en',
         'catalogs': [
-          {
-            'name': 'app',
-            'kind': 'app',
-            'app_icon': 'AppIcon',
-            'source': {'repo': 'ios/Runner/Assets.xcassets'},
-            'install': 'Assets.car',
-          },
+          if (kinds.contains('app'))
+            {
+              'name': 'app',
+              'kind': 'app',
+              'app_icon': 'AppIcon',
+              'source': {'repo': 'ios/Runner/Assets.xcassets'},
+              'install': 'Assets.car',
+            },
+          if (kinds.contains('bundle'))
+            {
+              'name': 'pkg',
+              'kind': 'bundle',
+              'source': {'repo': 'ios/Runner/Assets.xcassets'},
+              'install': 'Pkg_Target.bundle/Assets.car',
+            },
         ],
       }),
     );
@@ -179,6 +213,9 @@ PcBuildRequest _request(
   Directory? store,
   Directory? flutter,
   void Function(String line)? log,
+  bool catalogCompiler = false,
+  void Function(String line)? warn,
+  String? recipe,
 }) {
   final base = _temp('pc_folders_');
   return PcBuildRequest(
@@ -199,11 +236,133 @@ PcBuildRequest _request(
     output: Directory('${base.path}/out'),
     wslHome: '/srv/u',
     assetStore: store ?? _temp('pc_store_'),
-    recipeSha256: 'r' * 64,
+    recipeSha256: recipe ?? 'r' * 64,
     hashes: ArtifactHashes(File('${base.path}/hashes.json')),
+    catalogCompiler: catalogCompiler,
     run: wsl.call,
     log: log,
+    warn: warn,
   );
+}
+
+/// The build settings of Flutter's app template (3.47.5) that are about catalogs, where it has them.
+const _templateSettings = {
+  'Release-alpha':
+      'ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;',
+  'Release-alpha (Runner)': 'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;',
+};
+
+/// The files of the public sample's catalog, which is in scope: an app icon set and a colour set.
+final _inScope = {
+  for (final file in Directory(
+    '../../samples/plugins_demo/ios/Runner/Assets.xcassets',
+  ).listSync(recursive: true).whereType<File>())
+    file.path.replaceAll(r'\', '/').split('Runner/Assets.xcassets/').last: file
+        .readAsBytesSync(),
+};
+
+/// What a build with the catalog compiler on said, up to where it stopped.
+class _Stop {
+  _Stop(this.error, this.warnings, this.log);
+
+  final Object error;
+
+  /// What was said before the stop.
+  final List<String> warnings;
+  final String log;
+
+  String get message => (error as PcBuildException).message;
+  String get next => (error as PcBuildException).next ?? '';
+
+  /// Whether the build went on after its catalogs: the fake WSL2 fails at the next step, the engine's artifacts.
+  bool get pastTheCatalogs => message.contains('dart-sdk-linux-x64.zip');
+}
+
+/// The `inputs_sha256` of the catalogs of [project], whose folders are all the app's own catalog.
+Future<String> _inputsHash(Directory project, String recipe) async {
+  final tree = await Process.run('git', [
+    '-C',
+    project.path,
+    'rev-parse',
+    'HEAD:ios/Runner/Assets.xcassets',
+  ]);
+  final inputs = AssetInputs.parse(
+    File('${project.path}/wincode-assets.json').readAsStringSync(),
+  );
+  return assetInputsSha256(
+    canonicalInputsText(
+      inputs,
+      recipeSha256: recipe,
+      treeIds: {
+        for (final c in inputs.catalogs) c.name: '${tree.stdout}'.trim(),
+      },
+    ),
+  );
+}
+
+/// A store that holds the asset job's result for [project]: the files of the fixture, made by stand-ins for Apple's tools.
+Future<Directory> _storeWithResult(Directory project, String recipe) async {
+  final store = _temp('pc_store_');
+  final hash = await _inputsHash(project, recipe);
+  const fixture = 'test/fixtures/assets_resources';
+  for (final f in Directory(
+    fixture,
+  ).listSync(recursive: true).whereType<File>()) {
+    final to = File(
+      '${store.path}/$hash/${f.path.substring(fixture.length + 1)}',
+    )..parent.createSync(recursive: true);
+    f.copySync(to.path);
+  }
+  // The fixture's partial Info.plist is not a property list, and the build reads it.
+  final partial = File('${store.path}/$hash/app/partial-Info.plist')
+    ..writeAsStringSync(writePlist(const <String, Object?>{}));
+  final manifest = File('${store.path}/$hash/manifest.json');
+  final json = jsonDecode(manifest.readAsStringSync()) as Map<String, Object?>;
+  manifest.writeAsStringSync(
+    jsonEncode({
+      ...json,
+      'inputs_sha256': hash,
+      'recipe_sha256': recipe,
+      'files': [
+        for (final f in (json['files']! as List).cast<Map<String, Object?>>())
+          if (f['path'] == 'app/partial-Info.plist')
+            {
+              ...f,
+              'size': partial.lengthSync(),
+              'sha256': '${sha256.convert(partial.readAsBytesSync())}',
+            }
+          else
+            f,
+      ],
+    }),
+  );
+  return store;
+}
+
+/// Runs a build with the catalog compiler on. It always stops, at the latest after the catalogs.
+Future<_Stop> _compilerOn(
+  Directory project, {
+  Directory? store,
+  String? recipe,
+}) async {
+  final warnings = <String>[];
+  final log = StringBuffer();
+  try {
+    await buildPcLane(
+      _request(
+        project,
+        _Wsl(),
+        store: store,
+        recipe: recipe,
+        catalogCompiler: true,
+        warn: warnings.add,
+        log: log.writeln,
+      ),
+    );
+  } on Object catch (e) {
+    return _Stop(e, warnings, '$log');
+  }
+  throw StateError('the fake build cannot finish');
 }
 
 void main() {
@@ -351,21 +510,7 @@ void main() {
       final log = <String>[];
       final store = _temp('pc_store_');
       final project = await _project();
-      final tree = await Process.run('git', [
-        '-C',
-        project.path,
-        'rev-parse',
-        'HEAD:ios/Runner/Assets.xcassets',
-      ]);
-      final hash = assetInputsSha256(
-        canonicalInputsText(
-          AssetInputs.parse(
-            File('${project.path}/wincode-assets.json').readAsStringSync(),
-          ),
-          recipeSha256: 'r' * 64,
-          treeIds: {'app': '${tree.stdout}'.trim()},
-        ),
-      );
+      final hash = await _inputsHash(project, 'r' * 64);
       await expectLater(
         buildPcLane(_request(project, _Wsl(), store: store, log: log.add)),
         throwsA(
@@ -394,6 +539,417 @@ void main() {
         ],
       );
     });
+  });
+
+  group('with the catalog compiler on, buildPcLane', () {
+    test('makes the app\'s catalog itself when it is in scope, with no wincode-assets.json', () async {
+      final stop = await _compilerOn(
+        await _project(
+          inputsFile: false,
+          catalog: _inScope,
+          settings: _templateSettings,
+          region: 'en',
+        ),
+      );
+      expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+      expect(stop.log, contains("the catalog compiler made the app's catalog"));
+      expect(stop.log, isNot(contains('hashing the inputs')));
+      expect(stop.warnings, isEmpty);
+    });
+
+    test('needs no result of the asset job when that would make only the app\'s catalog', () async {
+      final stop = await _compilerOn(
+        await _project(
+          catalog: _inScope,
+          settings: _templateSettings,
+          region: 'en',
+        ),
+      );
+      expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+      expect(stop.log, isNot(contains('hashing the inputs')));
+    });
+
+    test('still needs the asset job for a package catalog', () async {
+      final store = _temp('pc_store_');
+      final project = await _project(
+        kinds: ['app', 'bundle'],
+        catalog: _inScope,
+        settings: _templateSettings,
+        region: 'en',
+      );
+      final hash = await _inputsHash(project, 'r' * 64);
+      final stop = await _compilerOn(project, store: store);
+      expect(stop.log, contains("the catalog compiler made the app's catalog"));
+      expect(
+        stop.message,
+        'the store has no result of the asset job for these catalogs: inputs_sha256 $hash is not in ${store.path}',
+      );
+      expect(
+        stop.next,
+        allOf(
+          contains('RUN'),
+          contains('${store.path}/$hash'),
+          contains('take its "app" entry out of wincode-assets.json'),
+        ),
+      );
+
+      // Without that entry there is nothing to say about it.
+      final packages = await _compilerOn(
+        await _project(
+          kinds: ['bundle'],
+          catalog: _inScope,
+          settings: _templateSettings,
+        ),
+      );
+      expect(packages.message, contains('no result of the asset job'));
+      expect(packages.next, isNot(contains('"app" entry')));
+
+      // With the job's result, the build goes on.
+      final recipe = 'b' * 64;
+      final stored = await _compilerOn(
+        project,
+        store: await _storeWithResult(project, recipe),
+        recipe: recipe,
+      );
+      expect(stored.pastTheCatalogs, isTrue, reason: stored.message);
+    });
+
+    group('gives an out-of-scope catalog to the asset job,', () {
+      final dark = {
+        ..._inScope,
+        'Dark.colorset/Contents.json': '{"colors":[{"idiom":"universal","appearances":[]}],"info":{"author":"xcode","version":1}}',
+      };
+
+      test('whole, when the store has its result', () async {
+        final recipe = 'b' * 64;
+        final project = await _project(
+          catalog: dark,
+          settings: _templateSettings,
+        );
+        final stop = await _compilerOn(
+          project,
+          store: await _storeWithResult(project, recipe),
+          recipe: recipe,
+        );
+        expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+        expect(
+          stop.log,
+          allOf(
+            contains("the asset job makes the app's catalog"),
+            contains('Dark.colorset'),
+            isNot(contains('the catalog compiler made')),
+          ),
+        );
+      });
+
+      test('and says which run is needed when the store has no result', () async {
+        final store = _temp('pc_store_');
+        final project = await _project(
+          catalog: dark,
+          settings: _templateSettings,
+        );
+        final hash = await _inputsHash(project, 'r' * 64);
+        final stop = await _compilerOn(project, store: store);
+        expect(
+          stop.message,
+          stringContainsInOrder([
+            "the app's asset catalog is out of scope for the catalog compiler",
+            'Dark.colorset',
+            'the store has no result of the asset job',
+            hash,
+            store.path,
+          ]),
+        );
+        expect(
+          stop.next,
+          allOf(
+            startsWith('run the asset job for this commit'),
+            contains('RUN'),
+            contains('${store.path}/$hash'),
+          ),
+        );
+      });
+
+      for (final (what, inputsFile, kinds, why) in [
+        (
+          'no wincode-assets.json',
+          false,
+          <String>[],
+          'has no wincode-assets.json',
+        ),
+        (
+          'only packages in it',
+          true,
+          ['bundle'],
+          'wincode-assets.json lists no catalog of kind "app"',
+        ),
+      ]) {
+        test('and says what to change when the app has $what', () async {
+          final stop = await _compilerOn(
+            await _project(
+              inputsFile: inputsFile,
+              kinds: kinds,
+              catalog: dark,
+              settings: _templateSettings,
+            ),
+          );
+          expect(
+            stop.message,
+            stringContainsInOrder([
+              "the app's asset catalog is out of scope for the catalog compiler",
+              'Dark.colorset',
+              'no asset job',
+              why,
+            ]),
+          );
+          expect(
+            stop.next,
+            stringContainsInOrder([
+              'change what the reason names',
+              'docs/formats/assets-car.md',
+              'or add the catalog to wincode-assets.json',
+              'RUN',
+            ]),
+          );
+        });
+      }
+    });
+
+    test(
+      'says each probable mistake and warning before anything suggests a run',
+      () async {
+        final broken = {
+          ..._inScope,
+          'AppIcon.appiconset/Contents.json': jsonEncode({
+            'images': [
+              {'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'},
+            ],
+            'info': {'author': 'xcode', 'version': 1},
+          }),
+          'Broken.imageset/Contents.json': '{"images": [',
+          'Logo.imageset/Contents.json': jsonEncode({
+            'images': [
+              {'idiom': 'universal', 'scale': '1x', 'filename': 'gone.png'},
+            ],
+            'info': {'author': 'xcode', 'version': 1},
+          }),
+        }..remove('AppIcon.appiconset/icon-1024.png');
+        final said = [
+          allOf(
+            startsWith("the app's asset catalog: "),
+            contains('AppIcon.appiconset'),
+          ),
+          allOf(startsWith('probably a mistake'), contains('Broken.imageset')),
+          allOf(startsWith('probably a mistake'), contains('gone.png')),
+        ];
+        for (final inputsFile in [true, false]) {
+          final stop = await _compilerOn(
+            await _project(
+              inputsFile: inputsFile,
+              catalog: broken,
+              settings: _templateSettings,
+            ),
+          );
+          // The stop is the first to speak of a run, and the last thing said.
+          expect(stop.next, contains('RUN'));
+          expect(stop.warnings, unorderedMatches(said));
+          expect('${stop.warnings} ${stop.log}', isNot(contains('RUN')));
+        }
+      },
+    );
+
+    test('warns of an app with no icon, and goes on', () async {
+      final stop = await _compilerOn(
+        await _project(
+          inputsFile: false,
+          catalog: {
+            'AppIcon.appiconset/Contents.json': jsonEncode({
+              'images': [
+                {'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'},
+              ],
+              'info': {'author': 'xcode', 'version': 1},
+            }),
+          },
+          settings: _templateSettings,
+        ),
+      );
+      expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+      expect(stop.warnings.single, contains('no icon'));
+      expect(stop.log, contains("made the app's catalog: no file"));
+    });
+
+    group(
+      'reads the settings that apply to the app and its configuration:',
+      () {
+        const accent =
+            'ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;';
+        Future<_Stop> build(
+          Map<String, String> settings, {
+          String? region = 'en',
+          List<String> resources = const ['Assets.xcassets'],
+        }) async => _compilerOn(
+          await _project(
+            inputsFile: false,
+            resources: resources,
+            catalog: _inScope,
+            settings: settings,
+            region: region,
+          ),
+        );
+        Map<String, String> beside(String configuration, String line) => {
+          ..._templateSettings,
+          configuration: '${_templateSettings[configuration] ?? ''}\n$line',
+        };
+
+        for (final (what, settings, region) in [
+          ("those of Flutter's template", _templateSettings, 'en'),
+          ('no development region', _templateSettings, null),
+          (
+            'a catalog setting of another configuration',
+            beside('Release-beta (Runner)', accent),
+            'en',
+          ),
+          (
+            'a catalog setting for the Mac',
+            beside(
+              'Release-alpha (Runner)',
+              '"ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME[sdk=macosx*]" = AccentColor;',
+            ),
+            'en',
+          ),
+          (
+            'every setting about the names of assets in code',
+            beside(
+              'Release-alpha (Runner)',
+              'ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = YES;\n'
+                  'ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOL_FRAMEWORKS = "SwiftUI UIKit";',
+            ),
+            'en',
+          ),
+        ]) {
+          test('in scope with $what', () async {
+            final stop = await build(settings, region: region);
+            expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+          });
+        }
+
+        for (final (what, settings, region, reason) in [
+          (
+            "a catalog setting of the app's target",
+            beside('Release-alpha (Runner)', accent),
+            'en',
+            ['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME', '"AccentColor"'],
+          ),
+          (
+            'a catalog setting of the whole project',
+            beside('Release-alpha', accent),
+            'en',
+            ['ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME', '"AccentColor"'],
+          ),
+          (
+            'no app icon name',
+            {'Release-alpha': _templateSettings['Release-alpha']!},
+            'en',
+            ['ASSETCATALOG_COMPILER_APPICON_NAME'],
+          ),
+          (
+            'another development region',
+            _templateSettings,
+            'fr',
+            ['development region', '"fr"'],
+          ),
+          (
+            'a development region set by the configuration',
+            beside('Release-alpha', 'DEVELOPMENT_LANGUAGE = de;'),
+            'en',
+            ['development region', '"de"'],
+          ),
+          (
+            'a device beside the iPhone and the iPad',
+            beside(
+              'Release-alpha (Runner)',
+              'TARGETED_DEVICE_FAMILY = "1,2,7";',
+            ),
+            'en',
+            ['target devices', '7'],
+          ),
+        ]) {
+          test('out of scope with $what', () async {
+            final stop = await build(settings, region: region);
+            expect(
+              stop.message,
+              stringContainsInOrder([
+                'out of scope',
+                ...reason,
+                'no asset job',
+              ]),
+            );
+          });
+        }
+
+        test('out of scope with two catalogs', () async {
+          final stop = await build(
+            _templateSettings,
+            resources: ['Assets.xcassets', 'More.xcassets'],
+          );
+          expect(
+            stop.message,
+            stringContainsInOrder([
+              'out of scope',
+              'Runner/Assets.xcassets',
+              'Runner/More.xcassets',
+            ]),
+          );
+        });
+      },
+    );
+
+    test('stops when the catalog is not in the commit', () async {
+      final project = await _project(
+        inputsFile: false,
+        resources: ['Assets.xcassets', 'AppFrameworkInfo.plist'],
+        settings: _templateSettings,
+      );
+      for (final args in [
+        ['rm', '-rq', 'ios/Runner/Assets.xcassets'],
+        [
+          ...['-c', 'user.name=Test', '-c', 'user.email=test@example.org'],
+          ...['-c', 'commit.gpgsign=false', 'commit', '-qm', 'no catalog'],
+        ],
+      ]) {
+        final r = await Process.run('git', ['-C', project.path, ...args]);
+        expect(r.exitCode, 0, reason: '${r.stderr}');
+      }
+      final stop = await _compilerOn(project);
+      expect(
+        stop.message,
+        allOf(contains("the app's asset catalog"), contains('cannot be read')),
+      );
+    });
+
+    test(
+      'stops on a catalog that actool refuses too, and suggests no run',
+      () async {
+        for (final kinds in [
+          <String>[],
+          ['app'],
+        ]) {
+          final stop = await _compilerOn(
+            await _project(
+              inputsFile: kinds.isNotEmpty,
+              kinds: kinds,
+              settings: _templateSettings,
+            ),
+          );
+          expect(
+            stop.message,
+            stringContainsInOrder(["the app's asset catalog", '"AppIcon"']),
+          );
+          expect(stop.next, contains('AppIcon.appiconset'));
+          expect('${stop.message} ${stop.next}', isNot(contains('RUN')));
+        }
+      },
+    );
   });
 
   test('buildPcLane stops when the store has no result of the asset job for the catalogs\' hash', () async {
