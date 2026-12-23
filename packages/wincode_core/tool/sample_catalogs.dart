@@ -1,5 +1,8 @@
-// Generated catalogs with their source images (ADR-0018, step 4): tool/write_sample_catalogs.dart writes them to a
-// folder, and tool/cross_platform_hash.dart hashes their Assets.car. Every pixel comes from a formula, and none is art.
+// Sample catalogs with their source images (ADR-0018, step 5): tool/write_sample_catalogs.dart writes them to a folder with
+// what compileCatalog makes of them, and tool/cross_platform_hash.dart hashes those files. Every pixel comes from a formula,
+// and none is art, but for the catalog of the public sample, which is read from the repository.
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:wincode_core/wincode_core.dart';
@@ -9,93 +12,128 @@ import '../test/png_builder.dart';
 class SampleCatalog {
   SampleCatalog(
     this.name,
-    this.sets, {
+    List<SampleSet> sets, {
     required this.about,
     required this.holds,
     this.ipad = true,
-  });
+    bool hasContents = true,
+  }) : inputs = {
+         if (hasContents) 'Contents.json': _json(const {}),
+         for (final set in sets) ...set,
+       };
+
+  /// The catalog in the folder [path] of this repository, from this package's folder.
+  SampleCatalog.at(
+    this.name,
+    String path, {
+    required this.about,
+    required this.holds,
+  }) : ipad = true,
+       inputs = {
+         for (final entry in Directory(path).listSync(recursive: true))
+           if (entry is File)
+             entry.path
+                 .substring(path.length + 1)
+                 .replaceAll(Platform.pathSeparator, '/'): entry
+                 .readAsBytesSync(),
+       };
 
   /// The name of its folder.
   final String name;
-  final List<SampleSet> sets;
+
+  /// The files of its `Assets.xcassets`, by their path in it.
+  final Map<String, Uint8List> inputs;
   final bool ipad;
 
   /// What it is, and what its `Assets.car` should hold. Both are written by hand, for whoever checks the file.
   final String about;
   final String holds;
 
-  Uint8List assetsCar() => writeAssetsCar(
-    [for (final sample in sets) sample.set],
-    deploymentTarget: '15.0',
-    ipad: ipad,
-    version: 'sample',
+  /// Whether it is compiled as the app's catalog, or else as a package's.
+  late final bool isApp = inputs.keys.any(
+    (path) => path.contains('.appiconset/'),
   );
+
+  /// Writes its inputs to `Assets.xcassets` in [folder], compiles that, and returns the files it gives by name.
+  Map<String, Uint8List> compileIn(Directory folder) {
+    final catalog = Directory('${folder.path}/Assets.xcassets');
+    inputs.forEach(
+      (path, bytes) => File('${catalog.path}/$path')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(bytes),
+    );
+    final result = compileCatalog(
+      catalog,
+      deploymentTarget: '15.0',
+      devices: {'iphone', if (ipad) 'ipad'},
+      appIcon: isApp ? 'AppIcon' : null,
+      version: 'sample',
+    );
+    return switch (result) {
+      CompiledCatalog(
+        :final assetsCar,
+        :final iconPngs,
+        :final partialInfoPlist,
+      ) =>
+        {
+          'Assets.car': ?assetsCar,
+          ...iconPngs,
+          'partial-Info.plist': partialInfoPlist,
+        },
+      CatalogOutOfScope(:final reason) => throw StateError('$name: $reason'),
+      CatalogMistake(:final problem) => throw StateError('$name: $problem'),
+    };
+  }
 }
 
-/// A set, and its source: the name of its folder, its `Contents.json` without `info`, and its images by file name.
-typedef SampleSet = ({
-  CatalogSet set,
-  String folder,
-  Map<String, Object> contents,
-  Map<String, Uint8List> images,
-});
+/// The files of a set, by their path in the catalog.
+typedef SampleSet = Map<String, Uint8List>;
 
-SampleSet _appIcon(Uint8List png) => (
-  set: AppIconSet('AppIcon', (
-    fileName: 'icon-1024.png',
-    image: decodePng(png),
-  )),
-  folder: 'AppIcon.appiconset',
-  contents: {
+/// A `Contents.json` that holds [contents] and the `info` of the closed list.
+Uint8List _json(Map<String, Object> contents) => utf8.encode(
+  '${const JsonEncoder.withIndent('  ').convert({
+    ...contents,
+    'info': {'author': 'xcode', 'version': 1},
+  })}\n',
+);
+
+/// The app icon set, or one that names no file.
+SampleSet _appIcon(Uint8List? png) => {
+  'AppIcon.appiconset/Contents.json': _json({
     'images': [
       {
-        'filename': 'icon-1024.png',
+        if (png != null) 'filename': 'icon-1024.png',
         'idiom': 'universal',
         'platform': 'ios',
         'size': '1024x1024',
       },
     ],
-  },
-  images: {'icon-1024.png': png},
-);
+  }),
+  'AppIcon.appiconset/icon-1024.png': ?png,
+};
 
-/// The image set [name], whose PNG at each scale is `name.png`, `name@2x.png` or `name@3x.png`.
-SampleSet _images(String name, Map<int, Uint8List> pngs) {
+/// The image set [name], whose PNG at each scale is `name.png`, `name@2x.png` or `name@3x.png`, or null in an empty slot.
+SampleSet _images(String name, Map<int, Uint8List?> pngs) {
   String fileName(int scale) => '$name${scale == 1 ? '' : '@${scale}x'}.png';
-  return (
-    set: ImageSet(name, {
-      for (final MapEntry(key: scale, value: png) in pngs.entries)
-        scale: (fileName: fileName(scale), image: decodePng(png)),
-    }),
-    folder: '$name.imageset',
-    contents: {
+  return {
+    '$name.imageset/Contents.json': _json({
       'images': [
-        for (final scale in pngs.keys)
+        for (final MapEntry(key: scale, value: png) in pngs.entries)
           {
-            'filename': fileName(scale),
+            if (png != null) 'filename': fileName(scale),
             'idiom': 'universal',
             'scale': '${scale}x',
           },
       ],
-    },
-    images: {
-      for (final MapEntry(key: scale, value: png) in pngs.entries)
-        fileName(scale): png,
-    },
-  );
+    }),
+    for (final MapEntry(key: scale, value: png) in pngs.entries)
+      '$name.imageset/${fileName(scale)}': ?png,
+  };
 }
 
 /// The colour set [name], whose components are as its `Contents.json` has them.
-SampleSet _colour(String name, String red, String green, String blue) => (
-  set: ColourSet(
-    name,
-    red: double.parse(red),
-    green: double.parse(green),
-    blue: double.parse(blue),
-    alpha: 1,
-  ),
-  folder: '$name.colorset',
-  contents: {
+SampleSet _colour(String name, String red, String green, String blue) => {
+  '$name.colorset/Contents.json': _json({
     'colors': [
       {
         'idiom': 'universal',
@@ -110,9 +148,8 @@ SampleSet _colour(String name, String red, String green, String blue) => (
         },
       },
     ],
-  },
-  images: const {},
-);
+  }),
+};
 
 const _rgb = 2;
 const _greyAlpha = 4;
@@ -201,6 +238,18 @@ AppIcon: app icon, identifier 1
 ''',
   ),
   SampleCatalog(
+    'icon-grey',
+    [_appIcon(_png(1024, 1024, _greyAlpha))],
+    about:
+        'An app icon of a single size, from an image in grey with alpha.\n'
+        '4 renditions. $_sizeLists',
+    holds: '''
+AppIcon: app icon, identifier 1
+  phone, 1x: icon-1024.png, 1024 x 1024 pixels, grey, with transparency
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, grey, with transparency
+''',
+  ),
+  SampleCatalog(
     'images-opaque',
     [_photo],
     about: 'An image set at three scales, from RGB images.\n3 renditions.',
@@ -239,10 +288,19 @@ Mist: image set, identifier 1
   ),
   SampleCatalog(
     'flutter-launch-image',
-    [_launchImage],
+    [
+      _launchImage,
+      {
+        'LaunchImage.imageset/README.md': utf8.encode(
+          '# Launch image\n\nReplace the images here with your own.\n',
+        ),
+      },
+    ],
+    hasContents: false,
     about:
         'The launch image of Flutter\'s template, as section 14 of the spec describes it: one clear pixel of grey with '
-        'alpha.\n3 renditions. Each stores one row of 32 zero bytes.',
+        'alpha, a README.md beside it, and no Contents.json in the catalog folder.\n'
+        '3 renditions. Each stores one row of 32 zero bytes.',
     holds: '''
 LaunchImage: image set, identifier 1
   universal, 1x: LaunchImage.png, 1 x 1 pixels, grey, with transparency
@@ -270,8 +328,8 @@ LaunchBackground: colour set, identifier 2
       _images('Badge', {1: _png(40, 40, _rgb)}),
     ],
     about:
-        'Two image sets, where the name of one starts that of the other. The spec does not say which comes first in '
-        'FACETKEYS: here it is the shorter one.\n2 renditions.',
+        'Two image sets, where the name of one starts that of the other. Which one comes first in FACETKEYS was not '
+        'observed: here it is the shorter one.\n2 renditions.',
     holds: '''
 Badge: image set, identifier 1
   universal, 1x: Badge.png, 40 x 40 pixels, colour, opaque
@@ -312,6 +370,31 @@ Photo: image set, identifier 7
   universal, 1x: Photo.png, 100 x 70 pixels, colour, opaque
   universal, 2x: Photo@2x.png, 200 x 140 pixels, colour, opaque
   universal, 3x: Photo@3x.png, 300 x 210 pixels, colour, opaque
+''',
+  ),
+  SampleCatalog(
+    'no-image-files',
+    [
+      _appIcon(null),
+      _images('Photo', {1: null, 2: null, 3: null}),
+    ],
+    about:
+        'An app icon set and an image set that name no file, as in NOIMG-APP (section 2 of the spec). winCode warns that '
+        'the app will have no icon.\nThe partial Info.plist is an empty dictionary.',
+    holds: 'Nothing: there is no Assets.car.\n',
+  ),
+  SampleCatalog.at(
+    'public-sample',
+    '../../samples/plugins_demo/ios/Runner/Assets.xcassets',
+    about:
+        'The app catalog of samples/plugins_demo, unchanged (S1 in the spec).\n'
+        '5 renditions. $_sizeLists',
+    holds: '''
+AppIcon: app icon, identifier 1
+  phone, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+LaunchBackground: colour set, identifier 2
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
 ''',
   ),
 ];

@@ -81,12 +81,21 @@ void main() {
     print('png-$side-file ${sha256.convert(file)}');
   }
 
-  // Assets.car: whole files, for sample catalogs of every kind of set. The package's own reader has to read each one, or
-  // it throws here.
-  for (final sample in sampleCatalogs) {
-    final file = sample.assetsCar();
-    readAssetsCar(file);
-    print('car-${sample.name} ${sha256.convert(file)}');
+  // The catalog compiler: every file that it makes from the folder of each sample catalog. The package's own reader has to
+  // read each Assets.car, or it throws here.
+  final folder = Directory.systemTemp.createTempSync('wincode_hash_');
+  try {
+    for (final sample in sampleCatalogs) {
+      final files = sample.compileIn(
+        Directory('${folder.path}/${sample.name}'),
+      );
+      for (final MapEntry(key: name, value: bytes) in files.entries) {
+        if (name == 'Assets.car') readAssetsCar(bytes);
+        print('catalog-${sample.name}/$name ${sha256.convert(bytes)}');
+      }
+    }
+  } finally {
+    folder.deleteSync(recursive: true);
   }
   if (failed) exit(1);
 }

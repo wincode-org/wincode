@@ -88,6 +88,13 @@ export 'src/build_root.dart'
         linuxBuildRoot,
         windowsBuildRoot;
 export 'src/build_settings.dart' show BuildSettings, resolveBuildSettings;
+export 'src/catalog_compiler.dart'
+    show
+        CatalogMistake,
+        CatalogOutOfScope,
+        CatalogResult,
+        CompiledCatalog,
+        compileCatalog;
 export 'src/certificate.dart'
     show
         Certificate,

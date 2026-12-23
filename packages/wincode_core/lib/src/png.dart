@@ -28,6 +28,14 @@ class RgbaImage {
     }
     return true;
   }
+
+  /// Whether every pixel's red, green and blue are equal, those of clear pixels included.
+  bool get onlyGrey {
+    for (var i = 0; i < rgba.length; i += 4) {
+      if (rgba[i] != rgba[i + 1] || rgba[i] != rgba[i + 2]) return false;
+    }
+    return true;
+  }
 }
 
 /// What a PNG file holds.
@@ -144,6 +152,9 @@ Uint8List? _bodyOf(List<_Chunk> chunks, String type) =>
 /// Reads a PNG file that is on the closed list. Throws a [FormatException] for a damaged file, and a
 /// [PngOutOfScopeException] for one that is not on the list. The image data of a file out of scope is not inflated, so
 /// damage inside it is not found.
+///
+/// Two rules of the list are left to writeAssetsCar, because winCode's own loose icons can be past them: opaque grey, and
+/// a colour image with only grey pixels.
 PngImage decodePng(Uint8List bytes) {
   final chunks = _chunks(bytes);
   final header = _checkStructure(chunks);

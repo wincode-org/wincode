@@ -8,6 +8,7 @@ import 'package:wincode_core/testing.dart' show sha256Hex;
 import 'package:wincode_core/wincode_core.dart';
 
 import 'car_builder.dart';
+import 'png_builder.dart' as png;
 
 /// The sets of a catalog as the tests write them: for the phone and the pad, with the version 1.2.3.
 CarParts written(List<CatalogSet> sets, {bool ipad = true}) => CarParts(
@@ -332,10 +333,10 @@ void main() {
     });
 
     test('is opaque only when every pixel is, whatever the file has', () {
-      expect(bitmap(image(3, 1, (x, y) => [0, 0, 0, 255])).payload, (3, 4));
+      expect(bitmap(image(3, 1, (x, y) => [0, 0, 9, 255])).payload, (3, 4));
       for (var clear = 0; clear < 3; clear++) {
         final parts = bitmap(
-          image(3, 1, (x, y) => [0, 0, 0, x == clear ? 254 : 255]),
+          image(3, 1, (x, y) => [0, 0, 9, x == clear ? 254 : 255]),
         );
         expect(parts.payload, (1, 4), reason: 'pixel $clear');
       }
@@ -384,7 +385,7 @@ void main() {
         (1, [1]),
       ]) {
         final parts = bitmap(
-          image(1, height, (x, y) => [y & 255, y >> 8, 0, 255]),
+          image(1, height, (x, y) => [y & 255, y >> 8, 9, 255]),
         );
         expect(
           [for (final (count, _) in parts.chunks) count],
@@ -396,7 +397,7 @@ void main() {
           [for (final (_, bytes) in parts.chunks) ...bytes],
           [
             for (var y = 0; y < height; y++) ...[
-              ...[0, y >> 8, y & 255, 255],
+              ...[9, y >> 8, y & 255, 255],
               ...zeros(28),
             ],
           ],
@@ -719,14 +720,14 @@ void main() {
       (
         'an app icon that is not 1,024 pixels wide',
         [
-          appIcon('AppIcon', image(1023, 1024, (x, y) => const [0, 0, 0, 255])),
+          appIcon('AppIcon', image(1023, 1024, (x, y) => const [1, 0, 0, 255])),
         ],
         ['AppIcon', 'icon.png', '1023 x 1024'],
       ),
       (
         'an app icon that is not 1,024 pixels high',
         [
-          appIcon('AppIcon', image(1024, 1023, (x, y) => const [0, 0, 0, 255])),
+          appIcon('AppIcon', image(1024, 1023, (x, y) => const [1, 0, 0, 255])),
         ],
         ['AppIcon', 'icon.png', '1024 x 1023'],
       ),
@@ -734,6 +735,11 @@ void main() {
         'two app icon sets',
         [appIcon('AppIcon', icon()), appIcon('AppIconDev', icon())],
         ['AppIconDev', 'AppIcon'],
+      ),
+      (
+        'an app icon set that is not named AppIcon',
+        [appIcon('BrandIcon', icon())],
+        ['BrandIcon', 'AppIcon'],
       ),
       (
         'two sets with one name',
@@ -806,6 +812,61 @@ void main() {
       });
     }
 
+    // Section 1: colour type 2, 3 or 6 with red, green and blue equal in every pixel, by the values that the file stores.
+    test('a colour PNG with only grey pixels, whatever its form', () {
+      const rgb = 2, palette = 3, rgba = 6;
+      final forms = {
+        'RGB': png.buildPng(2, 1, rgb, const [7, 7, 7, 200, 200, 200]),
+        'RGB of 16 bits': png.pngFile([
+          png.ihdr(1, 1, rgb, bitDepth: 16),
+          png.idat(const [0, 9, 9, 9, 9, 9, 9]),
+          png.chunk('IEND'),
+        ]),
+        'a palette whose colour is not used': png.buildPng(
+          2,
+          1,
+          palette,
+          const [0, 2],
+          bitDepth: 2,
+          before: [
+            png.chunk('PLTE', const [0, 0, 0, 255, 0, 0, 90, 90, 90]),
+          ],
+        ),
+        'RGBA, clear everywhere': png.buildPng(1, 1, rgba, const [0, 0, 0, 0]),
+        'RGBA, black on a clear ground': png.buildPng(2, 1, rgba, const [
+          0, 0, 0, 255, 0, 0, 0, 0, //
+        ]),
+      };
+      for (final MapEntry(key: form, value: file) in forms.entries) {
+        expect(
+          () => written([
+            images('Logo', {3: decodePng(file)}),
+          ]),
+          throwsA(
+            isA<CatalogOutOfScopeException>().having(
+              (e) => e.reason,
+              'reason',
+              stringContainsInOrder(['Logo', 'Logo@3x.png', 'only grey']),
+            ),
+          ),
+          reason: form,
+        );
+      }
+    });
+
+    test('but one pixel that is not grey is enough, even a clear one', () {
+      for (final odd in const [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+      ]) {
+        final file = png.buildPng(2, 1, 6, [0, 0, 0, 255, ...odd]);
+        written([
+          images('Logo', {1: decodePng(file)}),
+        ]);
+      }
+    });
+
     test('any deployment target but 15.0', () {
       for (final target in ['14.0', '15', '15.0.0', '15.1', '16.0', '']) {
         expect(
@@ -826,21 +887,21 @@ void main() {
       }
     });
 
-    test('more sets than one block table holds, saying how many fit', () {
+    test('more sets than one block table holds, saying how many blocks', () {
       List<CatalogSet> colours(int count) => [
         for (var i = 0; i < count; i++) colour('c${'$i'.padLeft(3, '0')}'),
       ];
-      Matcher fits(int fit, int of) => throwsA(
+      Matcher takes(int blocks) => throwsA(
         isA<CatalogOutOfScopeException>().having(
           (e) => e.reason,
           'reason',
-          contains('$fit of its $of sets'),
+          stringContainsInOrder(['$blocks blocks', '255']),
         ),
       );
       // 13 blocks, 2 for each rendition and 3 for each name, of at most 255 (section 3).
       expect(written(colours(48)).blockCount, 13 + 48 * 5);
-      expect(() => written(colours(49)), fits(48, 49));
-      expect(() => written(colours(600)), fits(48, 600));
+      expect(() => written(colours(49)), takes(258));
+      expect(() => written(colours(600)), takes(13 + 600 * 5));
       ImageSet photo(int i) => images('i$i', {1: dot, 2: dot, 3: dot});
       expect(
         written([for (var i = 10; i < 36; i++) photo(i)]).blockCount,
@@ -848,7 +909,7 @@ void main() {
       );
       expect(
         () => written([for (var i = 10; i < 37; i++) photo(i)]),
-        fits(26, 27),
+        takes(13 + 27 * 9),
       );
       // The most: 47 colours and an image at two scales, which make 255.
       final full = [
@@ -856,22 +917,22 @@ void main() {
         images('i', {1: dot, 2: dot}),
       ];
       expect(written(full).blockCount, 255);
-      expect(() => written([...full, colour('last')]), fits(48, 49));
+      expect(() => written([...full, colour('last')]), takes(260));
       // An app icon has two renditions for each device.
-      final appIcon = AppIconSet('a', (fileName: 'icon.png', image: icon()));
+      final appIcon = AppIconSet('AppIcon', (
+        fileName: 'icon.png',
+        image: icon(),
+      ));
       expect(
         written([appIcon, ...colours(46)]).blockCount,
         13 + 3 + 4 * 2 + 46 * 5,
       );
-      expect(() => written([appIcon, ...colours(47)]), fits(47, 48));
+      expect(() => written([appIcon, ...colours(47)]), takes(259));
       expect(
         written([appIcon, ...colours(47)], ipad: false).blockCount,
         13 + 3 + 2 * 2 + 47 * 5,
       );
-      expect(
-        () => written([appIcon, ...colours(48)], ipad: false),
-        fits(48, 49),
-      );
+      expect(() => written([appIcon, ...colours(48)], ipad: false), takes(260));
     });
 
     test('images that would make a file of 4 GiB', () {
@@ -879,7 +940,7 @@ void main() {
       final large = PngImage(
         3800,
         3800,
-        Uint8List(3800 * 3800 * 4),
+        Uint8List(3800 * 3800 * 4)..[0] = 1, // not only grey pixels
         grey: false,
         hasAlpha: true,
       );
@@ -918,14 +979,14 @@ void main() {
           for (final scale in [1, 2, 3])
             scale: (
               fileName: 'photo@${scale}x.png',
-              image: image(scale, 1, (x, y) => [x, 0, 0, 255]),
+              image: image(scale, 1, (x, y) => [x, 0, 9, 255]),
             ),
         }),
         ImageSet('Dot', {
           for (final scale in [3, 1])
             scale: (
               fileName: 'dot@${scale}x.png',
-              image: image(1, scale, (x, y) => [0, y, 0, 100]),
+              image: image(1, scale, (x, y) => [0, y, 9, 100]),
             ),
         }),
       ];
@@ -940,7 +1001,7 @@ void main() {
     });
 
     test('puts the shorter first when one name starts the other', () {
-      // Not in the spec: the maintainer's choice of 2026-12-23, until it is observed.
+      // Section 1, "Until observed": no file that was observed holds such a pair.
       final car = written([
         for (final name in ['Logo2', 'LogoDark', 'Logo', 'A'])
           ColourSet(name, red: 0, green: 0, blue: 0, alpha: 1),

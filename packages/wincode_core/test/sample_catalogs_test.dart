@@ -1,4 +1,4 @@
-// The sample catalogs of ADR-0018's step 4 (tool/write_sample_catalogs.dart), written to a temporary folder. The text
+// The sample catalogs of ADR-0018's step 5 (tool/write_sample_catalogs.dart), written to a temporary folder. The text
 // beside each one is written by hand in the tool: here it has to be what the reader finds in the Assets.car.
 import 'dart:convert';
 import 'dart:io';
@@ -44,6 +44,7 @@ void main() {
     'icon-opaque',
     'icon-transparent',
     'icon-iphone-only',
+    'icon-grey',
     'images-opaque',
     'images-transparent',
     'grey-with-alpha',
@@ -51,9 +52,11 @@ void main() {
     'two-colours',
     'one-name-starts-another',
     'all-together',
+    'no-image-files',
+    'public-sample',
   };
 
-  test('are ten folders', () {
+  test('are thirteen folders', () {
     expect(
       {for (final entry in folder.listSync()) below(folder, entry)},
       {for (final sample in samples) '$sample/'},
@@ -63,10 +66,48 @@ void main() {
   for (final sample in samples) {
     test('$sample holds what its text says, from the sources beside it', () {
       File file(String path) => File('${folder.path}/$sample/$path');
+      final text = file('what-it-should-hold.txt').readAsLinesSync();
+      final hasIcon =
+          sample.contains('icon') ||
+          sample == 'all-together' ||
+          sample == 'public-sample';
+      expect(
+        {
+          for (final entry in file('.').parent.listSync())
+            below(Directory('${folder.path}/$sample'), entry),
+        },
+        {
+          'Assets.xcassets/',
+          'what-it-should-hold.txt',
+          'partial-Info.plist',
+          if (sample != 'no-image-files') 'Assets.car',
+          if (hasIcon) ...['AppIcon60x60@2x.png', 'AppIcon76x76@2x~ipad.png'],
+        },
+      );
+      final partial = parsePlistBytes(
+        file('partial-Info.plist').readAsBytesSync(),
+      ) as PlistMap;
+      expect(
+        partial.keys,
+        hasIcon ? ['CFBundleIcons', 'CFBundleIcons~ipad'] : isEmpty,
+      );
+      for (final (name, side) in [
+        if (hasIcon) ...[
+          ('AppIcon60x60@2x.png', 120),
+          ('AppIcon76x76@2x~ipad.png', 152),
+        ],
+      ]) {
+        final image = decodePng(file(name).readAsBytesSync());
+        expect((image.width, image.height), (side, side));
+        expect(text.join(' '), contains('$name, $side x $side pixels'));
+      }
+      if (sample == 'no-image-files') {
+        expect(text.last, 'Nothing: there is no Assets.car.');
+        expect(text.join(' '), isNot(contains('in Assets.car')));
+        return;
+      }
       final bytes = file('Assets.car').readAsBytesSync();
       final car = readAssetsCar(bytes);
-
-      final text = file('what-it-should-hold.txt').readAsLinesSync();
       final from = text.indexWhere((line) => line.contains(', identifier '));
       expect(text.sublist(from), reported(car));
       expect(car.authoringTool, 'winCode sample');
@@ -75,12 +116,16 @@ void main() {
       expect(text.join(' '), contains(' $count renditions.'));
 
       // The sources: the catalog and each set have a Contents.json, and no other file is there but the images it names.
+      // Flutter's launch image has a README.md, and no Contents.json in the catalog folder (section 14 of the spec).
+      final flutters = sample == 'flutter-launch-image';
       final catalog = Directory('${folder.path}/$sample/Assets.xcassets');
       final files = {
         for (final entry in catalog.listSync(recursive: true))
           if (entry is File) below(catalog, entry),
       };
-      final expected = {'Contents.json'};
+      final expected = {
+        if (flutters) 'LaunchImage.imageset/README.md' else 'Contents.json',
+      };
       for (final CarAsset(:name, :kind, :renditions) in car.assets) {
         final set =
             '$name.${switch (kind) {
@@ -92,7 +137,7 @@ void main() {
         final contents = jsonDecode(
           File('${catalog.path}/$set/Contents.json').readAsStringSync(),
         ) as Map<String, Object?>;
-        expect(contents['info'], {'author': 'wincode', 'version': 1});
+        expect(contents['info'], {'author': 'xcode', 'version': 1});
         for (final rendition in renditions) {
           switch (rendition) {
             case CarBitmap(:final fileName, :final scale):
