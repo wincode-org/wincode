@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 3, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. This draft adds no run. It answers the questions that work order step 4 raised, from the files already observed, corrects the chunk cut (section 10), and records the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). The answers and the decisions are in section 14. Nothing blocks work order steps 4 and 5, and nothing is left for the maintainer to decide before them (section 14, "What still blocks the B side").
+Status: draft 4, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. Draft 3 (2026-12-23) added no run. It answered the questions that work order step 4 raised, corrected the chunk cut (section 10), and recorded the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). This draft adds no run either. It records what is out of scope for good and when the compiler stops the user (section 1), says what the observed files show about the development region and about icons of another size (section 14, questions 36 to 38), corrects section 11 on premultiplied icons, and adds twelve entries to the first compare-mode run (section 15). Nothing blocks work order steps 4 and 5. One question is left for the maintainer, and it does not stop them (section 14).
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -57,7 +57,7 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 | App icon, single size | `images`: one entry with `filename`, `idiom` `universal`, `platform` `ios`, `size` `1024x1024`; `info` | S1 input, R1 |
 | App icon, per size | `images`: the 19 entries of Flutter's template (Flutter 3.47.5), each with `filename`, `idiom` (`iphone` 9 times, `ipad` 9 times, `ios-marketing` once), `scale` (`1x`, `2x`, `3x`) and `size` (`20x20`, `29x29`, `40x40`, `60x60`, `76x76`, `83.5x83.5`, `1024x1024`), over 15 distinct files; `info`. `actool` compiled it with one notice: that the 76 × 76 1x icon applies only to iPad apps for iOS before 10.0. **In milestone 1, as its second step, and only this list:** the same 19 entries, sizes, idioms and scales, with any file names. Any other per-size list is out of scope | R5 input M |
 | Image set | `images`: entries with `filename`, `idiom` `universal`, `scale` `1x`, `2x` or `3x`; `info` | S1 input (2x), R2 (1x, 2x, 3x) |
-| Colour set | `colors`: one entry with `idiom` `universal` and `color`, holding `color-space` `srgb` and `components` (`red`, `green`, `blue`, `alpha`) as decimal strings such as `"0.200"`; `info` | S1 input, R2 |
+| Colour set | `colors`: one entry with `idiom` `universal` and `color`, holding `color-space` `srgb` and `components` (`red`, `green`, `blue`, `alpha`) as decimal strings of one form, a digit, a point and three digits, such as `"0.200"`; `info` | S1 input, R2, R5 |
 
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
@@ -75,6 +75,29 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 | A file has at most 255 blocks | 18 to 85 blocks, and 3,025 in Q (section 3) |
 
 One rule of the writer also holds until observed: when one name starts another, the shorter one comes first in `FACETKEYS`. No file holds such a pair (section 3).
+
+**Never observed, so not on the closed list.** No input of S1, S2 or R1 to R6 had one of these. Each is out of scope until observed. The number is that of its catalog in section 15:
+- a file named `.png` that is a JPEG (27);
+- a colour component in any other form than `"0.200"`: `"0xFF"`, `"255"`, `"0.2"` or `"1"`, for example (28);
+- two entries of one image set at the same scale (29);
+- two entries of one image set that name the same file (30). In Flutter's per-size icon set 19 entries name 15 files, and that list stays as section 9 says;
+- a `filename` that differs from the file's own name only in upper and lower case (31). Names are compared letter for letter, so that a disk that ignores case gives the same answer as one that does not;
+- a file whose name ends in `.PNG` (32);
+- an app icon set in a catalog that is not compiled as the app's (33);
+- a single-size icon whose PNG is not 1,024 × 1,024 pixels (34).
+
+**Out of scope for good** (decision 1 before the first compare-mode run, section 14). These wait for no observation, and no catalog is made for them:
+- a set's `Contents.json` whose `images` or `colors` list is missing or empty. A list whose entries name no file is another case (section 2);
+- a `Contents.json` in which one object holds the same key twice;
+- a `Contents.json` that starts with a byte order mark;
+- a `filename`, or a symbolic link, that leads outside the set folder.
+
+**When the compiler stops the user** (decision 2 before the first compare-mode run, section 14): only where `actool` was observed to stop. That is one case so far, an app catalog without an app icon set of the name asked for (EMPTY-APP, section 2). Any other input that the compiler cannot take is out of scope, and goes the way of every out-of-scope catalog (ADR-0018, section 1). Three of them are also reported as **probable mistakes**, because the user most likely did not mean them. The report names the file:
+- a `Contents.json` that is not valid JSON (25);
+- a named file that is not there (24);
+- a damaged PNG (26).
+
+Whether `actool` stops at any of the three was not observed.
 
 **PNG files** (ADR-0018, section 1, as amended on 2026-12-22 and 2026-12-23):
 - **8 bits per channel:** any colour type, interlaced or not, with no colour chunk, or only an `sRGB` chunk. Not opaque grey, though, and not a colour PNG with only grey pixels (both below).
@@ -156,7 +179,7 @@ So the pixels decide whether a rendition is opaque. That the file has an alpha c
 
 **A colour PNG whose pixels are all grey** (colour type 2, 3 or 6 with red, green and blue equal everywhere) was not observed: none of the 58 distinct PNG inputs of S1, R1, R2, R5 and R6 is one, and none of the template's 15 icons. So whether `actool` stores it as `ARGB` or as `GA8 ` is **open**, and such a PNG is out of scope until observed (above). The template's launch image has colour type 4, so that rule does not concern it.
 
-**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the target 15.0; both devices, or `iphone` alone (L); the app icon name `AppIcon`. Any other value of these three is past a limit of "Until observed", above.
+**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the target 15.0; both devices, or `iphone` alone (L); the app icon name `AppIcon`. Any other value of these three is past a limit of "Until observed", above. The only development region observed is `en` (section 14, questions 36 and 37).
 
 ## 2. What the compiler writes
 
@@ -187,7 +210,7 @@ So `actool` checks that the set of the app icon's name exists, not that it holds
 
 **What winCode does** (decision 3 of 2026-12-23, section 14):
 - **Nothing to store** (no image and no colour): no `Assets.car`, no loose PNG and an empty partial `Info.plist`, as `actool` does in EMPTY, NOIMG and NOIMG-APP. A colour is something to store: a catalog of colour sets alone gets an `Assets.car` (A).
-- **An app catalog with no app icon set** of the name asked for: an error, whose message names that name. Observed with EMPTY-APP only.
+- **An app catalog with no app icon set** of the name asked for: an error, whose message names that name. Observed with EMPTY-APP only. It is the one input at which `actool` was seen to stop, so it is the one at which the compiler stops the user (section 1).
 - **An app icon set that names no file:** a warning that the app will have no icon, whether or not the catalog is in scope.
 - **Not observed:** a set that names no file beside sets that have something to store (an empty app icon set beside a launch colour, for example). Until it is, such a catalog is out of scope, by the closed list's rule, and the reason names the set.
 
@@ -652,13 +675,13 @@ Observed in both S1 files (120 × 120 and 152 × 152). The chunks, in order:
 - **`iDOT`, inferred:** a u32 count of parts (2), then per part three u32: its first row, its number of rows, and the offset of its `IDAT` chunk counted from the start of the `iDOT` chunk. Checked in both files: (0, 60, 40) and (60, 60, 17,721) in the 120 px file, where `iDOT` starts at 202 and the `IDAT` chunks at 242 = 202 + 40 and 17,923 = 202 + 17,721; (0, 76, 40) and (76, 76, 28,686) in the 152 px file, with 28,888 = 202 + 28,686.
 - **Filters:** every row has filter type 0 (None): 120 of 120 rows and 152 of 152.
 - **Byte order:** B, G, R, A. The source icon's blue channel has a mean of 128.0, and red and green 127.5. In the CgBI files byte 0 has a mean of 128.0, bytes 1 and 2 have 127.5, and byte 3 is 255 everywhere.
-- **Premultiplication:** not observable here, because alpha is 255 everywhere. **Open**, but it matters only if winCode writes CgBI later, and then only for an icon with transparency.
+- **Premultiplication:** not observable in these two files, because alpha is 255 everywhere. K2 and T9 show it (below).
 
 **What Apple's own public documents say** [A3, A4]. Each point agrees with the observations above, or is not observable in them:
 - A critical chunk named `CgBI` comes before `IHDR`. Observed.
 - `IDAT` carries no compression header and no check value. Observed: raw deflate.
 - The components are in another order, B, G, R, A in the patent's example. Observed.
-- The colours are premultiplied by alpha. Not observable here.
+- The colours are premultiplied by alpha. Not observable in S1. Observed in K2 and T9 (below).
 - An opaque image is stored with four channels, its alpha ignored. Observed: colour type 6, alpha 255.
 - Every row uses the same filter type. Observed: None.
 - Apple's engineer, in A4: the chunk is "deprecated", "ideally no new files should be created", and values other than those seen "may work, it's not guaranteed".
@@ -677,7 +700,10 @@ None of them qualifies as a hint source, because none states that it was made fr
 - `actool` writes the `CgBI` bytes `50 00 20 02` (confirmed, both loose PNGs).
 - The opaque icons write `50 00 20 06`: K, L, M and N.
 - A grey icon with transparency (T9, R6) gives the same form as K2: `50 00 20 02`, colour type 6 (RGBA), the same chunks.
-- The pixels of these loose PNGs are downscaled from the 1,024 px source, so whether they are premultiplied cannot be read from them (the renditions inside `Assets.car` are, section 10).
+- **Their colours are premultiplied by alpha** (confirmed for K2 and T9, all four loose PNGs). Corrected in draft 4: earlier drafts said that this cannot be read from downscaled pixels. It can, in two ways:
+  - No colour value in the four files is above its pixel's alpha. In the same downscale without premultiplication, 14,221 to 33,975 values per file are.
+  - Section 13's downscale of the source, premultiplied, is within 3 of `actool`'s value everywhere. Not premultiplied, it is up to 253 away.
+- So compare mode has to undo the premultiplication of `actool`'s loose PNGs before it compares them with winCode's, which are not premultiplied (section 13).
 
 **Open:**
 - What the four `CgBI` bytes mean. Their bits are not taken from any source.
@@ -817,6 +843,22 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 | 34 | The version numbers with another Xcode | One Xcode build observed (section 4) | Open | The format-watch run |
 | 35 | The `info` values that `actool` accepts | Author `xcode` with version 1 (section 1) | Confirmed for that pair, open for any other | 23 |
 
+**Questions before the first compare-mode run** (draft 4), from the files already observed. None needed a run:
+
+| | Question | Answer | Status | Answered by |
+| ---: | --- | --- | --- | --- |
+| 36 | Which development regions were observed | `en`, and none given. Every command that names a region names `en`: all 51 of R5 and R6, S1's, S2's, and Xcode's own in R1 to R4. The app icon samples of R1 to R4 called `actool` without the option | Confirmed | |
+| 37 | Whether the region changes any output | Between none given and `en`, nothing (below). Another region was never given | Inferred for none against `en`. Open for any other | 35 |
+| 38 | Whether an icon PNG that is not 1,024 × 1,024 was ever compiled as a single-size icon | No. All 12 single-size compiles (the icon samples of R1 to R4, S1, S2, K, K2, L, N, P and T9) had a PNG of exactly that size. The smaller icons observed all belong to per-size sets | Confirmed that there was none. What `actool` does with one is open | 34 |
+| 39 | A missing named file, broken JSON, a damaged PNG and the inputs of section 1, "Never observed" | None observed | Open | 24 to 34 |
+
+**For question 37,** the icon samples of R1 to R4 (no region) were compared with S1 (`en`), which has the same icon and the same launch colour:
+- **`Assets.car`:** R2, R3 and R4 hold all five of S1's renditions, at the same keys and byte for byte. R1, which has no colour, holds the four of the icon. `KEYFORMAT`, `EXTENDED_METADATA`, `APPEARANCEKEYS`, `CARHEADER` (its number of renditions aside), and the facets and `BITMAPKEYS` entries of the names they share are equal too.
+- **The partial `Info.plist`** is the same 713 bytes.
+- **The loose PNGs** have exactly the same pixels. Their form differs (plain PNG against CgBI). In R4's replays, leaving out `--compress-pngs` alone also changes the loose PNGs.
+- **Other options differ too:** the samples also lack `--compress-pngs`, `--enable-on-demand-resources` and `--export-dependency-info`. The renditions are equal all the same, so none of these changed them either.
+- **The limit:** `en` may simply be what `actool` takes when no region is given. So this says nothing about another region.
+
 **The closed list's edge (section 1), in R5:** an `sRGB` chunk, empty slots, `gAMA` 1/2.2 and exact 16-bit expansions change nothing; an ICC profile does. *Catalogs:* S, O, X3, X1, X2. *Status:* confirmed for those inputs.
 
 **Determinism:** N and P, the same catalog compiled twice, gave byte-identical files. *Status:* confirmed for a catalog without appearances.
@@ -866,9 +908,16 @@ Draft 3 found five kinds of input that no run had shown and no decision named. S
 4. **A PNG of colour type 2, 3 or 6 whose pixels all have red = green = blue:** out of scope until observed. The stored values decide, those of clear pixels included.
 5. **A 2 or 4-bit palette with more than two colours:** stays in scope, for the reason given in section 1. Compare mode still checks it.
 
+### Two decisions before the first compare-mode run (the maintainer, 2026-12-23)
+
+Section 1 holds the rules.
+
+1. **Out of scope for good, with no catalog needed:** a missing or empty `images` or `colors` list; a repeated JSON key; a byte order mark; and a file name or a symbolic link that leads outside the set folder.
+2. **The compiler stops the user only where `actool` was observed to stop.** Broken JSON, a missing named file and a damaged PNG are out of scope, and are reported as probable mistakes.
+
 ### Left for the maintainer
 
-Nothing.
+**A development region other than `en`:** one question, which does not stop steps 4 and 5. Only `en` was observed (question 36), and no limit of section 1 names the region. The A side proposes the same rule as for the other settings: out of scope until observed (catalog 35).
 
 ### Flutter's default launch image
 
@@ -894,7 +943,7 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 
 ### What still blocks the B side
 
-**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8), and nothing is left for the maintainer to decide before them. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
+**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8). The one question left for the maintainer (above) does not stop them. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
 
 **What goes to the cloud job only until it is observed:**
 - opaque grey, and with it case (g);
@@ -902,6 +951,8 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 - a file that no `Contents.json` names (a `README.md` in a set folder aside), and a folder other than the top one without `Contents.json`;
 - a set that names no file beside sets that have something to store;
 - two sets with one name;
+- broken JSON, a missing named file and a damaged PNG, each also reported as a probable mistake;
+- the inputs of section 1, "Never observed";
 - a catalog past one of the limits of section 1, "Until observed".
 
 Section 15's last list holds the catalogs that answer them.
@@ -963,7 +1014,7 @@ Inputs that the closed list does not include are in the same run as X1 (16 bits 
 
 ### To carry in the first compare-mode run
 
-So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with A, C, H, K, N and T1 as controls. L and Q are compared as R5 recorded them. The run keeps `actool`'s files and `assetutil` dumps for all of them. A case then moves into scope by the rule of section 14, "The decision after R6". No run is prepared yet.
+So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with A, C, H, K, N and T1 as controls. D, L and Q are compared as R5 recorded them. The run keeps `actool`'s files, its exit code and message, and the `assetutil` dumps for all of them. A case then moves into scope by the rule of section 14, "The decision after R6". No run is prepared yet.
 
 **Out of scope today,** so winCode refuses them and nothing of its own is compared. The numbers are those that section 14 uses, so they skip some:
 
@@ -997,5 +1048,22 @@ So that no separate observation run is needed (the maintainer, 2026-12-23), the 
 | 20 | A with a set name of 127 and of 130 bytes, and C with file names of those lengths | A, C | what happens at the end of the 128-byte field |
 | 21 | Two colour sets, `ColourA` and `c354`. R5 gave both the identifier 5976 | A, Q | what `actool` does when two names of one catalog get the same identifier |
 | 22 | 49 colour sets: Q's `c000` to `c048` | Q | the count of the block table just past 255 blocks. The file has 258, and the rule of section 3 gives 264 pairs |
+
+**Mistakes, near mistakes and another region** (added in draft 4). winCode refuses 24 to 34 today (section 1), and nothing of its own is compared. Each is one small catalog, 28 one for each form. **For each, the run records `actool`'s exit code and its message as well as its files,** because the compiler stops the user only where `actool` does. Whether winCode compiles 35 depends on the question left in section 14:
+
+| | Catalog | Compared with | Answers |
+| ---: | --- | --- | --- |
+| 24 | C with a 2x entry whose named file is not there | C | whether `actool` stops, and whether it still stores the 1x image |
+| 25 | A and C in one catalog, the image set's `Contents.json` cut off before its last brace | A | whether `actool` stops, and whether it still stores the colour |
+| 26 | C with a 2x entry whose PNG is cut off in the middle of its `IDAT` | C | the same as 24, for a damaged PNG |
+| 27 | C with its PNG replaced by a JPEG of the same picture, still named `image.png` | C | whether `actool` goes by the name or by the content, and what it stores |
+| 28 | A with its red component given as `"0xFF"`, as `"255"`, as `"0.2"` and as `"1"`: four catalogs, so that a form that stops `actool` does not hide the others | A: byte for byte for `"0.2"`, since A has `"0.200"`; the stored red for the others | how each form is read. `"1"` could mean 1.0 or 1 of 255 |
+| 29 | C with a second 1x entry, which names another PNG of the same size | C | whether `actool` stops, and which of the two it stores |
+| 30 | C with a 2x entry that names the same file as the 1x one | C and D, whose renditions these should be | whether one file can fill two slots |
+| 31 | C with its `Contents.json` naming `Image.png`, while the file is `image.png` | C | whether `actool` finds the file, and which of the two names it stores. The run also records whether the runner's disk ignores case, because the answer holds only for such a disk |
+| 32 | C with its file named `image.PNG`, in the folder and in `Contents.json` | C | whether the suffix's case matters |
+| 33 | K compiled as a package's catalog, with the recipe's package form and so without `--app-icon` | K | whether the icon is stored, and whether there are loose PNGs and keys in the partial `Info.plist` |
+| 34 | K with a PNG of 512 × 512 pixels in its one `1024x1024` entry | K | whether `actool` stops, stores the image as it is or scales it, and what the size list and the loose PNGs hold |
+| 35 | N with `--development-region fr` | N, byte for byte, the loose PNGs and the partial `Info.plist` included | whether the region changes any output |
 
 **No catalog answers these:** a tree without entries, because none is known to give one; and the version numbers of another Xcode, which the format-watch run shows.

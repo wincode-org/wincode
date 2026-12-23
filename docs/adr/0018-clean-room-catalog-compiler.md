@@ -20,6 +20,10 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 When one name starts another, the writer puts the shorter one first. Section 1, "Until observed", holds these. The first compare-mode run also compiles the catalogs that can lift them (section 8, step 7).
 
+**Amended a third time on 2026-12-23** with two decisions before the first compare-mode run (the spec, section 14):
+- Some inputs are out of scope for good, and no observation is awaited for them (section 1).
+- The compiler stops the user only where `actool` was observed to stop. It no longer stops for a missing file, a PNG it cannot decode or an icon of the wrong size: those are out of scope (section 2).
+
 ## Context
 
 - **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
@@ -72,6 +76,10 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - Also out of scope until observed (2026-12-23): opaque grey, a grey image whose pixels are all solid (so the 1, 2 and 4-bit greys above are refused for now), a 2 or 4-bit grey with a level between black and white, and a colour PNG (RGB, RGBA or palette) with only grey pixels, clear pixels included: red = green = blue in the stored values of every pixel. The reason names the file.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
 - **Files and folders** (2026-12-23): the catalog's top folder may lack `Contents.json`, and a `README.md` inside a set folder is ignored. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, makes the catalog out of scope, and the reason names it.
+- **Out of scope for good** (2026-12-23), with no observation awaited:
+  - a set's `Contents.json` whose `images` or `colors` list is missing or empty;
+  - a `Contents.json` with a repeated key in one object, or with a byte order mark;
+  - a file name or a symbolic link that leads outside the set folder.
 - **Until observed** (2026-12-23): `actool`'s output was seen only inside these limits, so a catalog past one of them is out of scope. The reason names the limit, and the set or file that is past it. The spec, section 1, says what was observed for each.
   - The minimum deployment target is 15.0.
   - The target devices are iPhone and iPad, or iPhone alone. An iPad-only app is out.
@@ -130,8 +138,10 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - If compare mode or a Proven build shows that a reader needs Apple's string, this record is amended with that evidence.
 
 **What the compiler refuses, and what `doctor --store` checks:**
-- The compiler stops the build, with the reason, on input it cannot compile faithfully: a missing file, a PNG it cannot decode, an icon whose pixel size does not match its declared size and scale.
-- A catalog with nothing to store (no image and no colour) gives no `Assets.car`, no loose PNG and an empty partial `Info.plist`. An app catalog without the app icon set is an error. An app icon set that names no file gives a warning that the app will have no icon.
+- **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). So far that is one case: an app catalog without the app icon set.
+- Any other input it cannot compile faithfully is out of scope, with the reason. An icon whose pixel size does not match its declared size is one. The catalog goes to the cloud job, or the build ends for want of a producer when the app has no job (section 1).
+- Three of those inputs are also reported as probable mistakes, because the user most likely did not mean them: a `Contents.json` that is not valid JSON, a named file that is missing, and a damaged PNG.
+- A catalog with nothing to store (no image and no colour) gives no `Assets.car`, no loose PNG and an empty partial `Info.plist`. An app icon set whose entries name no file gives a warning that the app will have no icon.
 - App Store rules about the art stay in `doctor --store`, which reads the compiler's file with winCode's reader. One example: a 1,024-pixel icon with an alpha channel.
 - Catalogs made by the cloud job keep being checked through the job's `assetutil` dump.
 
@@ -171,7 +181,7 @@ For each build, in order:
 4. The maintainer's device test: the home-screen icon, the launch colour, and the icon in TestFlight, on one iPhone. iPad is not covered.
 
 **Every day, in public CI (Linux and Windows, no macOS):**
-- the spec's rules (the closed list, the faithfulness errors, the layout rules);
+- the spec's rules (the closed list, the one error, the probable mistakes, the layout rules);
 - winCode's reader on winCode's own file: every rendition is read back and equals what the inputs say;
 - lzfse against the C reference, on Linux only.
 
@@ -267,7 +277,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 4. The container and the catalog blocks: writer and reader.
 5. Reading the catalog: the closed list, the settings, the partial `Info.plist`, the loose icon PNGs.
 6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
-7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own.
+7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own. It records `actool`'s exit code and message as well, because they decide where the compiler may stop the user (section 2).
 8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
 9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
