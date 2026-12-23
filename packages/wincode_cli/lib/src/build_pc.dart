@@ -239,7 +239,7 @@ Future<List<Finding>> pcBuildFindings(
     return [
       ...findings,
       fail(
-        'a file of the app holds private text, so no IPA was written:\n${e.report}',
+        e.message,
         why: 'nothing that names a person, a home folder or the project may go to Apple (ADR-0017, section 4).',
       ),
     ];
