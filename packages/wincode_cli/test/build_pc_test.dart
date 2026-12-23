@@ -5,7 +5,8 @@ import 'package:test/test.dart';
 import 'package:wincode_cli/src/build_pc.dart';
 import 'package:wincode_cli/src/preflight.dart' show Finding;
 import 'package:wincode_cli/wincode_cli.dart';
-import 'package:wincode_core/wincode_core.dart' show assetRecipeSha256;
+import 'package:wincode_core/wincode_core.dart'
+    show PcBuildFolders, assetRecipeSha256;
 
 /// `wincode build --lane pc` (ADR-0017): the `lane` key, and what the command refuses before it builds anything.
 void main() {
@@ -46,6 +47,62 @@ void main() {
         ),
       );
     });
+  });
+
+  group('catalog_compiler in wincode.yaml', () {
+    test('is off when absent, and what is written otherwise', () {
+      expect(load(flat).apps.single.catalogCompiler, isFalse);
+      expect(
+        load('${flat}catalog_compiler: true\n').apps.single.catalogCompiler,
+        isTrue,
+      );
+      expect(
+        load('${flat}catalog_compiler: false\n').apps.single.catalogCompiler,
+        isFalse,
+      );
+    });
+
+    test('may be shared through defaults, and an app may say otherwise', () {
+      final settings = load(
+        'defaults:\n  team_id: TEAM000001\n  credentials: team-one\n  catalog_compiler: true\n'
+        'apps:\n  one:\n    bundle_id: com.example.one\n'
+        '  two:\n    bundle_id: com.example.two\n    catalog_compiler: false\n',
+      );
+      expect(settings.app('one')!.catalogCompiler, isTrue);
+      expect(settings.app('two')!.catalogCompiler, isFalse);
+    });
+
+    test(
+      'anything but true or false is refused, in an app and in defaults',
+      () {
+        for (final written in ['"true"', 'yes', '1', 'on', '', '[true]']) {
+          for (final yaml in [
+            '${flat}catalog_compiler: $written\n',
+            'defaults:\n  catalog_compiler: $written\n'
+                'apps:\n  one:\n    bundle_id: com.example.one\n    team_id: TEAM000001\n    credentials: team-one\n',
+          ]) {
+            expect(
+              () => load(yaml),
+              throwsA(
+                isA<WincodeException>()
+                    .having((e) => e.exitCode, 'exitCode', ExitCode.config)
+                    .having(
+                      (e) => e.what,
+                      'what',
+                      contains('catalog_compiler is not true or false'),
+                    )
+                    .having(
+                      (e) => e.next,
+                      'next',
+                      contains('write catalog_compiler: true'),
+                    ),
+              ),
+              reason: yaml,
+            );
+          }
+        }
+      },
+    );
   });
 
   test("the pinned recipe hash is tools/asset-recipe/recipe.json's", () {
@@ -158,6 +215,118 @@ void main() {
         'WSL2 cannot be reached',
         ExitCode.unavailable,
       );
+    });
+  });
+
+  group('pcBuildFindings with catalog_compiler', () {
+    /// The public sample as a commit of its own, with an image set in its catalog that cannot be read.
+    Future<Directory> sample() async {
+      final project = Directory('${dir.path}${sep}app');
+      final from = Directory('../../samples/plugins_demo');
+      for (final name in [
+        'ios',
+        'packages',
+        'pubspec.yaml',
+        'wincode-assets.json',
+      ]) {
+        final entity = FileSystemEntity.isDirectorySync('${from.path}/$name')
+            ? Directory('${from.path}/$name').listSync(recursive: true)
+            : [File('${from.path}/$name')];
+        for (final f in entity.whereType<File>()) {
+          final path = f.path.substring(from.path.length + 1);
+          f.copySync(
+            (File(
+              '${project.path}$sep$path',
+            )..parent.createSync(recursive: true)).path,
+          );
+        }
+      }
+      // In this repository the sample's paths start at the repository's root, and here the sample is the root.
+      final assets = File('${project.path}/wincode-assets.json');
+      assets.writeAsStringSync(
+        assets.readAsStringSync().replaceAll('samples/plugins_demo/', ''),
+      );
+      final catalog = '${project.path}/ios/Runner/Assets.xcassets';
+      File('$catalog/Broken.imageset/Contents.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"images": [');
+      for (final args in [
+        ['init', '-q'],
+        ['add', '-A'],
+        [
+          ...['-c', 'user.name=Test', '-c', 'user.email=test@example.org'],
+          ...['-c', 'commit.gpgsign=false', 'commit', '-qm', 'a commit'],
+        ],
+      ]) {
+        final r = await Process.run('git', ['-C', project.path, ...args]);
+        expect(r.exitCode, 0, reason: '${r.stderr}');
+      }
+      return project;
+    }
+
+    Future<(List<Finding>, String)> build(String key) async {
+      final project = await sample();
+      final flutter = Directory('${dir.path}${sep}flutter');
+      for (final (path, text) in [
+        ('bin/cache/flutter.version.json', '{"frameworkVersion": "3.47.5"}'),
+        ('bin/internal/engine.version', '${'e' * 40}\n'),
+        ('bin/cache/dart-sdk/version', '3.13.4\n'),
+      ]) {
+        File('${flutter.path}/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(text);
+      }
+      final config = File('${project.path}${sep}wincode.yaml')
+        ..writeAsStringSync('${flat}flutter_version: 3.47.5\n$key');
+      final progress = StringBuffer();
+      final findings = await pcBuildFindings(
+        loadSettings(config.path).apps.single,
+        buildName: '1.0.0',
+        buildNumber: '1',
+        environment: {
+          'FLUTTER_ROOT': flutter.path,
+          'USERPROFILE': '${dir.path}${sep}home',
+        },
+        progress: progress,
+        isWindows: true,
+        folders: PcBuildFolders(
+          windows: Directory('${dir.path}${sep}win'),
+          linux: '${dir.path}${sep}linux',
+          distribution: '',
+        ),
+        wsl: (e, a, {workingDirectory}) async =>
+            ProcessResult(0, 0, '/srv/u\nUbuntu-test\nu\n', ''),
+      );
+      return (findings, '$progress');
+    }
+
+    test(
+      'says a probable mistake at once, and lists it before the stop',
+      () async {
+        final (found, progress) = await build('catalog_compiler: true\n');
+        expect([for (final f in found) f.status], ['INFO', 'WARN', 'FAIL']);
+        expect(
+          found[1].what,
+          allOf(contains('probably a mistake'), contains('Broken.imageset')),
+        );
+        expect(found[1].check, 'pc-build-catalog');
+        expect(progress, contains(found[1].what));
+        expect(
+          found.last.what,
+          contains('out of scope for the catalog compiler'),
+        );
+        expect(found.last.problem!.next, contains('RUN'));
+      },
+    );
+
+    test('is off without the key: the catalog is not read', () async {
+      final (found, progress) = await build('');
+      expect([for (final f in found) f.status], ['INFO', 'FAIL']);
+      expect(
+        found.last.what,
+        startsWith('the store has no result of the asset job'),
+      );
+      expect('$progress${found.last.what}', isNot(contains('compiler')));
     });
   });
 

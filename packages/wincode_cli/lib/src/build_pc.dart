@@ -31,7 +31,8 @@ const pcLaneLicence =
 ///
 /// It runs on Windows with WSL2: the distribution of [distroVariable] (an override), else the one recorded for this PC,
 /// else the default one; after a build that succeeds, its distribution is recorded when none is. The app's Flutter SDK is
-/// `FLUTTER_ROOT`, else the `flutter` on `PATH`, and must be `flutter_version`.
+/// `FLUTTER_ROOT`, else the `flutter` on `PATH`, and must be `flutter_version`. [folders] is for tests: a build owns
+/// [windowsBuildRoot] and [linuxBuildRoot].
 Future<List<Finding>> pcBuildFindings(
   WincodeConfig config, {
   required String? buildName,
@@ -41,6 +42,7 @@ Future<List<Finding>> pcBuildFindings(
   RunProcess host = runProcess,
   RunProcess? wsl,
   bool? isWindows,
+  PcBuildFolders? folders,
 }) async {
   final findings = <Finding>[Finding.info('lane', 'lane pc: $pcLaneLicence')];
   Finding fail(
@@ -166,11 +168,13 @@ Future<List<Finding>> pcBuildFindings(
   final request = PcBuildRequest(
     project: project,
     flutterRoot: flutterRoot,
-    folders: PcBuildFolders(
-      windows: Directory(windowsBuildRoot),
-      linux: linuxBuildRoot,
-      distribution: '\\\\wsl.localhost\\$distribution',
-    ),
+    folders:
+        folders ??
+        PcBuildFolders(
+          windows: Directory(windowsBuildRoot),
+          linux: linuxBuildRoot,
+          distribution: '\\\\wsl.localhost\\$distribution',
+        ),
     configuration: config.configuration,
     flavor: config.flavor,
     target: config.target ?? 'lib/main.dart',
@@ -200,6 +204,17 @@ Future<List<Finding>> pcBuildFindings(
     run: run,
     host: host,
     log: progress.writeln,
+    catalogCompiler: config.catalogCompiler,
+    // Said at once, and listed before whatever the build ends with.
+    warn: (line) {
+      progress.writeln(line);
+      findings.add(
+        Finding.warn(
+          'pc-build-catalog',
+          WincodeException(ExitCode.failed, 'pc-build-catalog', line),
+        ),
+      );
+    },
   );
 
   final PcBuildResult result;

@@ -1460,8 +1460,9 @@ class _Build extends _Command {
       'request as it would go out. wincode doctor --build makes the checks without starting anything.\n\n'
       'With --lane pc (or lane: pc in wincode.yaml) the IPA is made on this PC instead, from the checked-out commit, '
       'with no Mac (ADR-0017): Windows with WSL2 and winCode\'s toolchain, the gen_snapshot of the app\'s engine, and '
-      'for an app with asset catalogs the asset job\'s result in the store. It writes unsigned.ipa and '
-      'build-manifest.json, then runs doctor --store on them. It says the licence risk each time.\n\n'
+      'for an app with asset catalogs the asset job\'s result in the store. With catalog_compiler: true in '
+      'wincode.yaml, winCode makes the app\'s own catalog itself when that is in scope (ADR-0018). It writes '
+      'unsigned.ipa and build-manifest.json, then runs doctor --store on them. It says the licence risk each time.\n\n'
       'Exit codes: 0 the IPA is in the output folder, 1 a check or the run failed, 64 usage, 69 GitHub cannot be '
       'reached, 75 the run was still going when winCode stopped waiting (collect it with --run), 77 GitHub refused '
       'the token, 78 the setup is wrong.';
