@@ -33,10 +33,13 @@ class AssetManifestFile {
   final int? row;
 }
 
+/// The `manifest.json` of the cloud job's result, or of the catalog compiler's files, which have the same shape
+/// (ADR-0018, section 2): the first names its recipe, and the second its version.
 class AssetManifest {
   AssetManifest({
     required this.inputsSha256,
     required this.recipeSha256,
+    this.compilerVersion,
     required this.files,
     required this.warnings,
   });
@@ -56,11 +59,12 @@ class AssetManifest {
     }
     final inputs = root['inputs_sha256'];
     final recipe = root['recipe_sha256'];
+    final compiler = root['catalog_compiler'];
     final filesJson = root['files'];
     if (inputs is! String ||
         !_sha256Pattern.hasMatch(inputs) ||
-        recipe is! String ||
-        !_sha256Pattern.hasMatch(recipe) ||
+        !(recipe is String && _sha256Pattern.hasMatch(recipe) ||
+            recipe == null && compiler is String && compiler.isNotEmpty) ||
         filesJson is! List ||
         filesJson.isEmpty) {
       throw AssetInputsException(
@@ -110,14 +114,20 @@ class AssetManifest {
     final warnings = root['warnings'];
     return AssetManifest(
       inputsSha256: inputs,
-      recipeSha256: recipe,
+      recipeSha256: recipe as String?,
+      compilerVersion: recipe == null ? compiler as String : null,
       files: files,
       warnings: warnings is List ? [for (final w in warnings) '$w'] : const [],
     );
   }
 
   final String inputsSha256;
-  final String recipeSha256;
+
+  /// The recipe of the cloud job, or null in the catalog compiler's manifest.
+  final String? recipeSha256;
+
+  /// The version of the catalog compiler, or null in the cloud job's manifest.
+  final String? compilerVersion;
   final List<AssetManifestFile> files;
   final List<String> warnings;
 }
@@ -138,6 +148,11 @@ String _safePath(Object? value, String what) {
   }
   return value;
 }
+
+/// How the build manifest names the catalog compiler as the origin of a file (ADR-0018, section 3): by the [version]
+/// that [manifest], the bytes of its `manifest.json`, gives, and by their SHA-256.
+String catalogCompilerOrigin(String version, List<int> manifest) =>
+    'the catalog compiler $version, manifest ${sha256.convert(manifest)}';
 
 /// Reads `<resources>/manifest.json`.
 Future<AssetManifest> readAssetManifest(Directory resources) async {

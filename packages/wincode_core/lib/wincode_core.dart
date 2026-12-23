@@ -17,7 +17,8 @@ export 'src/assemble_app.dart'
         ManifestFile,
         Producer,
         assembleApp,
-        verifyIpaAgainstManifest;
+        verifyIpaAgainstManifest,
+        writeBuildOutput;
 export 'src/asset_inputs.dart'
     show
         AssetCatalog,
@@ -95,6 +96,8 @@ export 'src/catalog_compiler.dart'
         CatalogResult,
         CompiledCatalog,
         compileCatalog;
+export 'src/catalog_producer.dart'
+    show catalogCompilerVersion, compileAppCatalog;
 export 'src/certificate.dart'
     show
         Certificate,
