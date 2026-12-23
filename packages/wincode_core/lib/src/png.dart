@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'bytes.dart';
 import 'zip.dart' show crc32;
 
 /// 8-bit RGBA pixels with straight (not premultiplied) alpha, rows top down.
@@ -59,20 +60,49 @@ class PngOutOfScopeException implements Exception {
 
 const _signature = [137, 80, 78, 71, 13, 10, 26, 10];
 
+/// The chunks that the closed list lets in with one value each (`sBIT` two), and only in the combinations of
+/// [_checkScope]. An `sRGB` on its own can hold any intent.
+const _listedChunks = {
+  'sRGB': [
+    [0],
+  ],
+  'gAMA': [
+    [0x00, 0x00, 0xB1, 0x8F], // 45,455: 1/2.2
+  ],
+  // The white point, red, green and blue of sRGB: 31,270, 32,900, 64,000, 33,000, 30,000, 60,000, 15,000 and 6,000.
+  'cHRM': [
+    [
+      0x00, 0x00, 0x7A, 0x26, 0x00, 0x00, 0x80, 0x84, //
+      0x00, 0x00, 0xFA, 0x00, 0x00, 0x00, 0x80, 0xE8, //
+      0x00, 0x00, 0x75, 0x30, 0x00, 0x00, 0xEA, 0x60, //
+      0x00, 0x00, 0x3A, 0x98, 0x00, 0x00, 0x17, 0x70, //
+    ],
+  ],
+  'sBIT': [
+    [8, 8, 8],
+    [5, 6, 5],
+  ],
+  // A big-endian TIFF block with one entry: the orientation (0x0112), 1.
+  'eXIf': [
+    [
+      0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01, //
+      0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, //
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, //
+    ],
+  ],
+};
+
 /// The chunks that decodePng reads, and those that it passes over because they change no pixel. A file with any other
 /// chunk is out of scope.
-const _handledChunks = {
-  'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'sRGB', 'gAMA', //
+final _handledChunks = {
+  'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', ..._listedChunks.keys, //
 };
 const _ignoredChunks = {
   'pHYs', 'tEXt', 'zTXt', 'iTXt', 'tIME', 'bKGD', 'hIST', 'sPLT', //
 };
 
 /// The most pixels that are read, to bound memory.
-const _maxPixels = 64000000;
-
-/// The only gamma that is accepted: 1/2.2.
-const _gamma = 45455;
+const maxImagePixels = 64000000;
 
 /// The samples a pixel has, by colour type: grey, RGB, palette index, grey and alpha, RGBA.
 const _channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4};
@@ -116,52 +146,21 @@ Uint8List? _bodyOf(List<_Chunk> chunks, String type) =>
 /// damage inside it is not found.
 PngImage decodePng(Uint8List bytes) {
   final chunks = _chunks(bytes);
-  final (:width, :height, :bitDepth, :colourType, :interlace) = _checkStructure(
-    chunks,
-  );
+  final header = _checkStructure(chunks);
   // IEND ends the datastream: what follows is no part of the PNG, and no damage to it.
   if (chunks.fold(8, (end, c) => end + 12 + c.body.length) != bytes.length) {
     throw PngOutOfScopeException('bytes after IEND');
   }
-  for (final chunk in chunks) {
-    if (!_handledChunks.contains(chunk.type) &&
-        !_ignoredChunks.contains(chunk.type)) {
-      throw PngOutOfScopeException('the chunk ${chunk.type}');
-    }
-  }
+  _checkScope(header, chunks);
+  final (:width, :height, :bitDepth, :colourType, :interlace) = header;
   final palette = _bodyOf(chunks, 'PLTE');
   final trns = _bodyOf(chunks, 'tRNS');
-  final gamma = _bodyOf(chunks, 'gAMA');
-  final srgb = _bodyOf(chunks, 'sRGB') != null;
 
-  Never outOfScope(String reason) => throw PngOutOfScopeException(reason);
-  if (palette != null && colourType != 3) {
-    outOfScope('the chunk PLTE in an RGB image');
-  }
-  if (bitDepth < 8) outOfScope('$bitDepth bits');
-  if (bitDepth == 16) {
-    // The one 16-bit case: RGB samples that are 8-bit values written twice.
-    if (colourType != 2) outOfScope('16 bits with colour type $colourType');
-    if (srgb) outOfScope('16 bits with an sRGB chunk');
-    if (gamma != null) outOfScope('16 bits with a gAMA chunk');
-    if (trns != null) outOfScope('16 bits with a tRNS chunk');
-    if (interlace == 1) outOfScope('16 bits, interlaced');
-  }
-  if (gamma != null) {
-    // The one gAMA case: alone, on 8-bit RGB that is not interlaced.
-    final value = ByteData.sublistView(gamma).getUint32(0);
-    if (value != _gamma) outOfScope('gAMA with the value $value');
-    if (colourType != 2) outOfScope('gAMA with colour type $colourType');
-    if (interlace == 1) outOfScope('gAMA on an interlaced image');
-    if (srgb) outOfScope('gAMA beside sRGB');
-    if (trns != null) outOfScope('gAMA with a tRNS chunk');
-  }
-  if (width * height > _maxPixels) {
-    outOfScope('$width x $height is more than 64 megapixels');
-  }
-
-  // Each pass holds every dx-th pixel of every dy-th row from (x0, y0), filtered as an image of its own.
-  final pixelBytes = _channels[colourType]! * (bitDepth == 16 ? 2 : 1);
+  // A pass holds every dx-th pixel of every dy-th row from (x0, y0), filtered as an image of its own. The filters count
+  // in whole bytes: a pixel of less than 8 bits is one byte to them.
+  final pixelBits = _channels[colourType]! * bitDepth;
+  final pixelBytes = max(1, pixelBits ~/ 8);
+  int rowBytesOf(int width) => (width * pixelBits + 7) ~/ 8;
   final passes = [
     for (final (x0, y0, dx, dy) in interlace == 1 ? _adam7 : _wholeImage)
       if (width > x0 && height > y0)
@@ -180,15 +179,16 @@ PngImage decodePng(Uint8List bytes) {
   }
   final raw = _inflate(
     data.takeBytes(),
-    passes.fold(0, (sum, p) => sum + p.height * (1 + p.width * pixelBytes)),
+    passes.fold(0, (sum, p) => sum + p.height * (1 + rowBytesOf(p.width))),
   );
 
   var samples = Uint8List(width * height * pixelBytes);
   var offset = 0;
   for (final pass in passes) {
-    final rowBytes = pass.width * pixelBytes;
-    final rows = _unfilter(raw, offset, rowBytes, pass.height, pixelBytes);
+    final rowBytes = rowBytesOf(pass.width);
+    var rows = _unfilter(raw, offset, rowBytes, pass.height, pixelBytes);
     offset += pass.height * (1 + rowBytes);
+    if (bitDepth < 8) rows = _unpack(rows, rowBytes, pass.width, bitDepth);
     for (var y = 0; y < pass.height; y++) {
       for (var x = 0; x < pass.width; x++) {
         final to =
@@ -207,11 +207,23 @@ PngImage decodePng(Uint8List bytes) {
     // The high bytes move to the front of the same buffer: an image of this size is not copied to shrink it.
     for (var i = 0; i < samples.length; i += 2) {
       if (samples[i] != samples[i + 1]) {
-        outOfScope('16-bit samples whose two bytes differ');
+        throw PngOutOfScopeException('16-bit samples whose two bytes differ');
       }
       samples[i ~/ 2] = samples[i];
     }
     samples = Uint8List.sublistView(samples, 0, samples.length ~/ 2);
+  }
+  if (bitDepth < 8 && colourType == 0) {
+    final white = (1 << bitDepth) - 1;
+    for (var i = 0; i < samples.length; i++) {
+      if (samples[i] == 0) continue;
+      if (samples[i] != white) {
+        throw PngOutOfScopeException(
+          '$bitDepth-bit grey with a level between black and white',
+        );
+      }
+      samples[i] = 255;
+    }
   }
   return PngImage(
     width,
@@ -349,7 +361,7 @@ _Header _checkStructure(List<_Chunk> chunks) {
         c.type,
   ];
   if (known.first != 'IHDR') damaged('the first chunk is not IHDR');
-  for (final type in ['IHDR', 'PLTE', 'tRNS', 'sRGB', 'gAMA']) {
+  for (final type in ['IHDR', 'PLTE', 'tRNS', ..._listedChunks.keys]) {
     if (known.indexOf(type) != known.lastIndexOf(type)) {
       damaged('there are two $type chunks');
     }
@@ -419,8 +431,16 @@ _Header _checkStructure(List<_Chunk> chunks) {
   }
   final gamma = _bodyOf(chunks, 'gAMA');
   if (gamma != null && gamma.length != 4) damaged('a bad gAMA chunk');
-  for (final type in ['sRGB', 'gAMA']) {
-    if (after(type, 'IDAT') || after(type, 'PLTE')) {
+  final primaries = _bodyOf(chunks, 'cHRM');
+  if (primaries != null && primaries.length != 32) damaged('a bad cHRM chunk');
+  final bits = _bodyOf(chunks, 'sBIT');
+  if (bits != null &&
+      bits.length != (colourType == 3 ? 3 : _channels[colourType])) {
+    damaged('an sBIT of ${bits.length} bytes with colour type $colourType');
+  }
+  for (final type in _listedChunks.keys) {
+    // All of them are before PLTE and IDAT, but for eXIf, which is only before IDAT.
+    if (after(type, 'IDAT') || type != 'eXIf' && after(type, 'PLTE')) {
       damaged('$type is out of place');
     }
   }
@@ -431,6 +451,65 @@ _Header _checkStructure(List<_Chunk> chunks) {
     colourType: colourType,
     interlace: header[12],
   );
+}
+
+/// The closed list (docs/formats/assets-car.md, section 1), but for what only the samples can say, which is checked when
+/// they are read. The letters are those of the section's table.
+void _checkScope(_Header header, List<_Chunk> chunks) {
+  Never outOfScope(String reason) => throw PngOutOfScopeException(reason);
+  for (final chunk in chunks) {
+    if (!_handledChunks.contains(chunk.type) &&
+        !_ignoredChunks.contains(chunk.type)) {
+      outOfScope('the chunk ${chunk.type}');
+    }
+  }
+  final (:width, :height, :bitDepth, :colourType, :interlace) = header;
+  if (width * height > maxImagePixels) {
+    outOfScope('$width x $height is more than 64 megapixels');
+  }
+  if (_bodyOf(chunks, 'PLTE') != null && colourType != 3) {
+    outOfScope('the chunk PLTE in an RGB image');
+  }
+  final listed = [
+    for (final type in _listedChunks.keys)
+      if (_bodyOf(chunks, type) != null) type,
+  ].join(' and ');
+  if (bitDepth == 8 && (listed.isEmpty || listed == 'sRGB')) return;
+
+  // What is left is accepted only as it was observed: never interlaced, and never with a tRNS.
+  final what = bitDepth == 8 ? listed : '$bitDepth bits';
+  if (interlace == 1) outOfScope('$what, interlaced');
+  if (_bodyOf(chunks, 'tRNS') != null) outOfScope('$what with a tRNS chunk');
+  if (bitDepth != 8) {
+    if (listed.isNotEmpty) outOfScope('$what with $listed');
+    // (b), (f) and (g). Below 8 bits there is no colour type but grey and palette.
+    if (bitDepth == 16 && colourType != 2) {
+      outOfScope('$what with colour type $colourType');
+    }
+    return;
+  }
+  if (colourType != 2) outOfScope('$what with colour type $colourType');
+  const combinations = {
+    'gAMA', // (a)
+    'sRGB and gAMA', // (c)
+    'sRGB and gAMA and cHRM', // (d)
+    'gAMA and cHRM', // (e)
+    'sBIT', // (h)
+    'eXIf', // (i)
+  };
+  if (!combinations.contains(listed)) outOfScope('the chunks $listed');
+  for (final MapEntry(key: type, value: accepted) in _listedChunks.entries) {
+    final body = _bodyOf(chunks, type);
+    if (body == null || accepted.any((a) => sameBytes(a, body))) continue;
+    outOfScope(switch (type) {
+      'gAMA' =>
+        'gAMA with the value ${ByteData.sublistView(body).getUint32(0)}',
+      'cHRM' => 'cHRM with other values than those of sRGB',
+      // What it holds is not repeated: a camera writes a place and a date there.
+      'eXIf' => 'eXIf that holds anything but orientation 1',
+      _ => '$type with the value ${body.join(', ')}',
+    });
+  }
 }
 
 /// Inflates the zlib stream [data] to the [size] bytes that the header says, and no more is kept. Bytes after the stream
@@ -500,6 +579,19 @@ Uint8List _unfilter(
             _ => _paeth(a, b, c),
           };
     }
+  }
+  return out;
+}
+
+/// The samples of [rows], one to a byte, from rows of [rowBytes] bytes that hold [width] samples of [bitDepth] bits. The
+/// leftmost sample is in the high bits of its byte, and the bits after a row's last sample mean nothing.
+Uint8List _unpack(Uint8List rows, int rowBytes, int width, int bitDepth) {
+  final out = Uint8List(rows.length ~/ rowBytes * width);
+  final mask = (1 << bitDepth) - 1;
+  for (var i = 0; i < out.length; i++) {
+    final bit = i % width * bitDepth;
+    final byte = rows[i ~/ width * rowBytes + bit ~/ 8];
+    out[i] = byte >> (8 - bitDepth - bit % 8) & mask;
   }
   return out;
 }

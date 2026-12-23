@@ -12,6 +12,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:wincode_core/wincode_core.dart';
 
+import 'sample_catalogs.dart';
+
 /// Bytes from a 64-bit linear congruential generator: the same on every platform (Dart's integers wrap at 64 bits).
 Uint8List _generated(int count, int seed) {
   final out = Uint8List(count);
@@ -77,6 +79,14 @@ void main() {
     }
     print('png-$side-pixels ${sha256.convert(image.rgba)}');
     print('png-$side-file ${sha256.convert(file)}');
+  }
+
+  // Assets.car: whole files, for sample catalogs of every kind of set. The package's own reader has to read each one, or
+  // it throws here.
+  for (final sample in sampleCatalogs) {
+    final file = sample.assetsCar();
+    readAssetsCar(file);
+    print('car-${sample.name} ${sha256.convert(file)}');
   }
   if (failed) exit(1);
 }

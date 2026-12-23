@@ -44,7 +44,7 @@ Uint8List _generated(int count, int seed) {
   ]);
 }
 
-/// 8-bit files of every accepted colour type, filter and interlacing, with and without `tRNS`.
+/// Files of every accepted colour type, bit depth, filter and interlacing, with and without `tRNS`.
 Map<String, Uint8List> _generatedFiles() {
   const sizes = [(1, 1), (5, 3), (13, 11), (33, 9)];
   const filterSets = [
@@ -93,6 +93,31 @@ Map<String, Uint8List> _generatedFiles() {
         [palette, chunk('tRNS', _generated(100, 10))],
       ),
     };
+    // Below 8 bits: palettes of every index, and grey that is black or white. They are not accepted interlaced.
+    for (final bitDepth in [1, 2, 4]) {
+      final levels = 1 << bitDepth;
+      final values = _generated(pixels, 10 + bitDepth);
+      for (final filters in filterSets) {
+        final name = '${width}x${height}_b${bitDepth}_f${filters.join()}';
+        files['palette_$name'] = buildPng(
+          width,
+          height,
+          3,
+          [for (final v in values) v % levels],
+          bitDepth: bitDepth,
+          filters: filters,
+          before: [chunk('PLTE', _generated(levels * 3, 1))],
+        );
+        files['grey_$name'] = buildPng(
+          width,
+          height,
+          0,
+          [for (final v in values) v.isOdd ? levels - 1 : 0],
+          bitDepth: bitDepth,
+          filters: filters,
+        );
+      }
+    }
     for (final entry in kinds.entries) {
       final (colourType, samples, before) = entry.value;
       for (final filters in filterSets) {
@@ -124,7 +149,7 @@ void main() {
     }
   });
 
-  test('decodePng reads what Pillow reads, for every colour type, filter and interlacing', () {
+  test('decodePng reads what Pillow reads, for every colour type, bit depth, filter and interlacing', () {
     final files = _generatedFiles();
     final theirs = _pillow(files);
     for (final entry in files.entries) {

@@ -8,6 +8,51 @@ import 'package:wincode_core/wincode_core.dart';
 
 import 'png_builder.dart';
 
+// The chunks of the nine cases, with the values that docs/formats/assets-car.md, section 1, gives for them.
+final _srgb = chunk('sRGB', [0]);
+final _gamma = chunk('gAMA', u32(45455));
+const _srgbPrimaries = [
+  31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000, //
+];
+List<int> _chrm([List<int> values = _srgbPrimaries]) =>
+    chunk('cHRM', [for (final v in values) ...u32(v)]);
+
+/// The `eXIf` of case (i): a big-endian TIFF block with one entry, the orientation, 1.
+const _upright = [
+  0x4D,
+  0x4D,
+  0x00,
+  0x2A,
+  0x00,
+  0x00,
+  0x00,
+  0x08,
+  0x00,
+  0x01,
+  0x01,
+  0x12,
+  0x00, //
+  0x03,
+  0x00,
+  0x00,
+  0x00,
+  0x01,
+  0x00,
+  0x01,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00, //
+];
+
+/// An `sBIT` that says 8 bits for each channel that [colourType] has; a palette has three.
+List<int> _sbit(int colourType) => chunk(
+  'sBIT',
+  List.filled(const {0: 1, 2: 3, 3: 3, 4: 2, 6: 4}[colourType]!, 8),
+);
+
 void main() {
   group('decodePng reads', () {
     test('an 8-bit RGBA image', () {
@@ -181,6 +226,32 @@ void main() {
       expect(rgb([chunk('gAMA', u32(45455))]).rgba, [1, 2, 3, 255]);
     });
 
+    test('that gAMA beside sRGB, sRGB and cHRM, or cHRM, in any order', () {
+      final cases = {
+        '(c)': [_srgb, _gamma],
+        '(d)': [_srgb, _gamma, _chrm()],
+        '(e)': [_gamma, _chrm()],
+      };
+      for (final entry in cases.entries) {
+        for (final chunks in [entry.value, entry.value.reversed.toList()]) {
+          expect(rgb(chunks).rgba, [1, 2, 3, 255], reason: entry.key);
+        }
+      }
+    });
+
+    test('an sBIT of 8, 8, 8 or 5, 6, 5 on 8-bit RGB, changing nothing', () {
+      for (final bits in [
+        [8, 8, 8],
+        [5, 6, 5],
+      ]) {
+        expect(rgb([chunk('sBIT', bits)]).rgba, [1, 2, 3, 255]);
+      }
+    });
+
+    test('the eXIf that holds only orientation 1, on 8-bit RGB', () {
+      expect(rgb([chunk('eXIf', _upright)]).rgba, [1, 2, 3, 255]);
+    });
+
     test('16-bit RGB whose two bytes are equal, as that byte', () {
       final image = decodePng(
         pngFile([
@@ -192,6 +263,86 @@ void main() {
       expect(image.rgba, [7, 0, 255, 255, 1, 2, 3, 255]);
       expect(image.grey, false);
       expect(image.hasAlpha, false);
+    });
+
+    // The leftmost pixel is in the high bits of a byte. The bits after the last pixel of a row mean nothing: here they
+    // are all set, and would be an index past the palette or another colour.
+    final palettes = {
+      1: (
+        row: [0xB1, 0x7F], // 1 0 1 1 0 0 0 1, 0 1 and six unused bits
+        indices: [1, 0, 1, 1, 0, 0, 0, 1, 0, 1],
+      ),
+      2: (
+        row: [0xC9, 0x7F], // 3 0 2 1, 1 and six unused bits
+        indices: [3, 0, 2, 1, 1],
+      ),
+      4: (
+        row: [0xF4, 0x9F], // 15 4, 9 and four unused bits
+        indices: [15, 4, 9],
+      ),
+    };
+    for (final MapEntry(key: bitDepth, value: (:row, :indices))
+        in palettes.entries) {
+      test('a palette image of $bitDepth bits, with as many colours', () {
+        final image = decodePng(
+          pngFile([
+            ihdr(indices.length, 1, 3, bitDepth: bitDepth),
+            chunk('PLTE', [
+              for (var i = 0; i < 1 << bitDepth; i++) ...[i, 100 + i, 200 + i],
+            ]),
+            idat([0, ...row]),
+            chunk('IEND'),
+          ]),
+        );
+        expect(image.rgba, [
+          for (final i in indices) ...[i, 100 + i, 200 + i, 255],
+        ]);
+        expect(image.grey, false);
+        expect(image.hasAlpha, false);
+      });
+    }
+
+    // The unused bits of the last byte hold a level between black and white, which must not count.
+    final greys = {
+      1: (row: [0xB1, 0x7F], white: [1, 0, 1, 1, 0, 0, 0, 1, 0, 1]),
+      2: (row: [0xC3, 0xEA], white: [1, 0, 0, 1, 1]),
+      4: (row: [0xF0, 0xF7], white: [1, 0, 1]),
+    };
+    for (final MapEntry(key: bitDepth, value: (:row, :white))
+        in greys.entries) {
+      test('a black and white image of $bitDepth bits, as 0 and 255', () {
+        final image = decodePng(
+          pngFile([
+            ihdr(white.length, 1, 0, bitDepth: bitDepth),
+            idat([0, ...row]),
+            chunk('IEND'),
+          ]),
+        );
+        expect(image.rgba, [
+          for (final w in white) ...[w * 255, w * 255, w * 255, 255],
+        ]);
+        expect(image.grey, true);
+        expect(image.hasAlpha, false);
+      });
+    }
+
+    test('rows of less than 8 bits that are filtered, byte by byte', () {
+      // Two rows of three 4-bit pixels, 1 2 3 and 4 5 6: the bytes 12 30 and 45 60. The first is Sub, which counts from
+      // the byte before, and the second Up.
+      final image = decodePng(
+        pngFile([
+          ihdr(3, 2, 3, bitDepth: 4),
+          chunk('PLTE', [
+            for (var i = 0; i < 7; i++) ...[i, 0, 0],
+          ]),
+          idat([1, 0x12, 0x30 - 0x12, 2, 0x45 - 0x12, 0x60 - 0x30]),
+          chunk('IEND'),
+        ]),
+      );
+      expect(
+        [for (var i = 0; i < 24; i += 4) image.rgba[i]],
+        [1, 2, 3, 4, 5, 6],
+      );
     });
 
     test('16-bit rows that are filtered: the filters work on bytes', () {
@@ -265,8 +416,8 @@ void main() {
 
     test('a chunk that is neither handled nor on the named list', () {
       const chunks = [
-        'cHRM', 'iCCP', 'sBIT', 'cICP', 'mDCV', 'cLLI', // colour
-        'eXIf', 'acTL', 'fcTL', 'fdAT', 'iDOT', 'gIFg', 'zzZz',
+        'iCCP', 'cICP', 'mDCV', 'cLLI', // colour
+        'acTL', 'fcTL', 'fdAT', 'iDOT', 'gIFg', 'zzZz',
       ];
       for (final type in chunks) {
         expect(
@@ -304,14 +455,62 @@ void main() {
       }
     });
 
-    test('1, 2 and 4 bits, grey or palette', () {
-      for (final colourType in [0, 3]) {
-        for (final bitDepth in [1, 2, 4]) {
+    // Cases (f) and (g) were observed with no chunk but PLTE, and not interlaced.
+    for (final bitDepth in [1, 2, 4]) {
+      for (final (colourType, name) in [(0, 'grey'), (3, 'a palette')]) {
+        test('$bitDepth bits of $name, with anything more', () {
+          Uint8List file(List<List<int>> before, {int interlace = 0}) =>
+              pngFile([
+                ihdr(
+                  1,
+                  1,
+                  colourType,
+                  bitDepth: bitDepth,
+                  interlace: interlace,
+                ),
+                ...before,
+                idat([0, 0]),
+                chunk('IEND'),
+              ]);
+          final palette = [
+            if (colourType == 3) chunk('PLTE', [1, 2, 3]),
+          ];
+          final files = {
+            'with sRGB': file([_srgb, ...palette]),
+            'with gAMA': file([_gamma, ...palette]),
+            'with cHRM': file([_chrm(), ...palette]),
+            'with sBIT': file([_sbit(colourType), ...palette]),
+            'with eXIf': file([chunk('eXIf', _upright), ...palette]),
+            // A tRNS that changes no pixel, and still counts.
+            'with a tRNS': file([
+              ...palette,
+              chunk('tRNS', colourType == 3 ? [255] : [0, 1]),
+            ]),
+            'interlaced': file(palette, interlace: 1),
+          };
+          for (final entry in files.entries) {
+            expect(
+              () => decodePng(entry.value),
+              outOfScope(entry.key),
+              reason: entry.key,
+            );
+          }
+        });
+      }
+    }
+
+    test('a grey level of 2 or 4 bits between black and white', () {
+      for (final (bitDepth, white) in [(2, 3), (4, 15)]) {
+        for (var level = 1; level < white; level++) {
+          final file = pngFile([
+            ihdr(2, 1, 0, bitDepth: bitDepth),
+            idat([0, level << (8 - 2 * bitDepth)]), // black, then the level
+            chunk('IEND'),
+          ]);
           expect(
-            () =>
-                decodePng(one([], colourType: colourType, bitDepth: bitDepth)),
-            outOfScope('$bitDepth bits'),
-            reason: 'colour type $colourType',
+            () => decodePng(file),
+            outOfScope('$bitDepth-bit grey with a level between'),
+            reason: 'the level $level of $bitDepth bits',
           );
         }
       }
@@ -365,21 +564,26 @@ void main() {
       }
     });
 
-    test(
-      'a gAMA on another colour type, interlaced, or beside sRGB or tRNS',
-      () {
-        final gamma = chunk('gAMA', u32(45455));
+    // Every case of the table that is 8-bit RGB with chunks: each is let in only as it was observed.
+    final rgbCases = {
+      '(a)': [_gamma],
+      '(c)': [_srgb, _gamma],
+      '(d)': [_srgb, _gamma, _chrm()],
+      '(e)': [_gamma, _chrm()],
+      '(h)': [_sbit(2)],
+      '(i)': [chunk('eXIf', _upright)],
+    };
+    for (final MapEntry(key: name, value: chunks) in rgbCases.entries) {
+      test('case $name on another colour type, interlaced or with a tRNS', () {
         final files = {
-          'colour type 0': one([gamma], colourType: 0),
-          'colour type 3': one([gamma], colourType: 3),
-          'colour type 4': one([gamma], colourType: 4),
-          'colour type 6': one([gamma], colourType: 6),
-          'interlaced': one([gamma], interlace: 1),
-          'sRGB': one([
-            gamma,
-            chunk('sRGB', [0]),
-          ]),
-          'tRNS': one([gamma, chunk('tRNS', List.filled(6, 0))]),
+          for (final colourType in [0, 3, 4, 6])
+            'colour type $colourType': one(
+              name == '(h)' ? [_sbit(colourType)] : chunks,
+              colourType: colourType,
+            ),
+          'interlaced': one(chunks, interlace: 1),
+          'tRNS': one([...chunks, chunk('tRNS', List.filled(6, 0))]),
+          '16 bits': one(chunks, bitDepth: 16),
         };
         for (final entry in files.entries) {
           expect(
@@ -388,8 +592,130 @@ void main() {
             reason: entry.key,
           );
         }
-      },
-    );
+      });
+    }
+
+    test('chunks that are each on the table, in a combination that is not', () {
+      final combinations = {
+        'cHRM': [_chrm()],
+        'sRGB and cHRM': [_srgb, _chrm()],
+        'sRGB and sBIT': [_srgb, _sbit(2)],
+        'gAMA and sBIT': [_gamma, _sbit(2)],
+        'sRGB and eXIf': [_srgb, chunk('eXIf', _upright)],
+        'gAMA and eXIf': [_gamma, chunk('eXIf', _upright)],
+        'sBIT and eXIf': [_sbit(2), chunk('eXIf', _upright)],
+        'sRGB and gAMA and cHRM and sBIT': [_srgb, _gamma, _chrm(), _sbit(2)],
+      };
+      for (final entry in combinations.entries) {
+        expect(
+          () => decodePng(one(entry.value)),
+          outOfScope(entry.key),
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('an sRGB of another intent beside gAMA, though not on its own', () {
+      for (final intent in [1, 2, 3]) {
+        for (final more in [
+          <List<int>>[],
+          [_chrm()],
+        ]) {
+          expect(
+            () => decodePng(
+              one([
+                chunk('sRGB', [intent]),
+                _gamma,
+                ...more,
+              ]),
+            ),
+            outOfScope('sRGB with the value $intent'),
+          );
+        }
+      }
+    });
+
+    test('a gAMA of another value beside sRGB or cHRM', () {
+      for (final others in [
+        [_srgb],
+        [_chrm()],
+        [_srgb, _chrm()],
+      ]) {
+        expect(
+          () => decodePng(one([...others, chunk('gAMA', u32(45454))])),
+          outOfScope('gAMA with the value 45454'),
+        );
+      }
+    });
+
+    test('a cHRM that differs from sRGB\'s in any one of its eight values', () {
+      for (var at = 0; at < 8; at++) {
+        for (final by in [-1, 1]) {
+          final values = [..._srgbPrimaries]..[at] += by;
+          expect(
+            () => decodePng(one([_gamma, _chrm(values)])),
+            outOfScope('cHRM'),
+            reason: 'value $at',
+          );
+        }
+      }
+    });
+
+    test('an sBIT of any other three values', () {
+      for (final bits in [
+        [8, 8, 7],
+        [7, 8, 8],
+        [8, 7, 8],
+        [5, 5, 5],
+        [5, 6, 6],
+        [6, 5, 5],
+        [1, 1, 1],
+        [0, 0, 0], // the standard allows neither 0 nor 9
+        [9, 9, 9],
+      ]) {
+        expect(
+          () => decodePng(one([chunk('sBIT', bits)])),
+          outOfScope('sBIT with the value ${bits.join(', ')}'),
+        );
+      }
+    });
+
+    test('an eXIf that differs in any one byte, or is shorter or longer', () {
+      final others = [
+        for (var at = 0; at < _upright.length; at++) [..._upright]..[at] ^= 1,
+        [..._upright]..[19] = 6, // a quarter turn, which changes the output
+        // The same entry, written little-endian.
+        [
+          0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x12, //
+          0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, //
+          0x00, 0x00, 0x00, 0x00,
+        ],
+        _upright.sublist(0, 25),
+        [..._upright, 0],
+        <int>[],
+      ];
+      for (final body in others) {
+        expect(
+          () => decodePng(one([chunk('eXIf', body)])),
+          outOfScope('eXIf'),
+          reason: '$body',
+        );
+      }
+    });
+
+    test('an eXIf, without repeating what it holds: it can be private', () {
+      final body = [..._upright, ...'Jane Doe'.codeUnits];
+      expect(
+        () => decodePng(one([chunk('eXIf', body)])),
+        throwsA(
+          isA<PngOutOfScopeException>().having(
+            (e) => e.reason,
+            'reason',
+            isNot(anyOf(contains('Jane'), contains('74'))), // 74 is J
+          ),
+        ),
+      );
+    });
 
     test('bytes after IEND, which are outside the PNG datastream', () {
       final good = one([]);
@@ -473,6 +799,7 @@ void main() {
       final srgb = chunk('sRGB', [0]);
       final gamma = chunk('gAMA', u32(45455));
       final trns = chunk('tRNS', List.filled(6, 0));
+      final exif = chunk('eXIf', _upright);
       refusedAll({
         'no IHDR': [data, end],
         'IHDR after another chunk': [chunk('tEXt'), header, data, end],
@@ -499,6 +826,20 @@ void main() {
           idat([0, 0]),
           end,
         ],
+        'two cHRM': [header, _chrm(), _chrm(), data, end],
+        'two sBIT': [header, _sbit(2), _sbit(2), data, end],
+        'two eXIf': [header, exif, exif, data, end],
+        'cHRM after IDAT': [header, data, _chrm(), end],
+        'sBIT after IDAT': [header, data, _sbit(2), end],
+        'eXIf after IDAT': [header, data, exif, end],
+        for (final (name, late) in [('cHRM', _chrm()), ('sBIT', _sbit(3))])
+          '$name after PLTE': [
+            ihdr(1, 1, 3),
+            palette,
+            late,
+            idat([0, 0]),
+            end,
+          ],
         'a type that is not four letters': [header, chunk('ab1d'), data, end],
       });
     });
@@ -538,6 +879,18 @@ void main() {
           indexed,
           chunk('PLTE', [1, 2, 3]),
           row,
+          end,
+        ],
+        'an index past the palette, of 2 bits': [
+          ihdr(4, 1, 3, bitDepth: 2),
+          chunk('PLTE', List.filled(9, 0)),
+          idat([0, 0x03]), // 0 0 0 3
+          end,
+        ],
+        'a PLTE of more entries than 2 bits can name': [
+          ihdr(4, 1, 3, bitDepth: 2),
+          chunk('PLTE', List.filled(15, 0)),
+          idat([0, 0]),
           end,
         ],
         'an empty PLTE': [indexed, chunk('PLTE'), row, end],
@@ -599,6 +952,30 @@ void main() {
           data,
           end,
         ],
+        for (final length in [0, 28, 31, 33, 36])
+          'a cHRM of $length bytes': [
+            header,
+            _gamma,
+            chunk('cHRM', List.filled(length, 0)),
+            data,
+            end,
+          ],
+        // One byte for each channel, and three for a palette.
+        for (final (colourType, right) in [
+          (0, 1),
+          (2, 3),
+          (3, 3),
+          (4, 2),
+          (6, 4),
+        ])
+          for (final length in [0, right - 1, right + 1])
+            'an sBIT of $length bytes with colour type $colourType': [
+              ihdr(1, 1, colourType),
+              chunk('sBIT', List.filled(length, 8)),
+              if (colourType == 3) chunk('PLTE', [1, 2, 3]),
+              idat([0, 0, 0, 0, 0].sublist(0, colourType == 3 ? 2 : right + 1)),
+              end,
+            ],
       });
     });
 
@@ -669,6 +1046,20 @@ void main() {
           end,
         ],
         [header, chunk('gAMA', u32(45455)), data, end],
+        [header, _srgb, _gamma, _chrm(), data, end],
+        [header, _sbit(2), data, end],
+        [header, chunk('eXIf', _upright), data, end],
+        [
+          ihdr(5, 2, 3, bitDepth: 2),
+          chunk('PLTE', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+          idat([1, 0xC9, 0x7F, 2, 0x11, 0x22]),
+          end,
+        ],
+        [
+          ihdr(3, 2, 0, bitDepth: 4),
+          idat([0, 0xF0, 0xF0, 0, 0x0F, 0x00]),
+          end,
+        ],
       ];
       var x = 1;
       int next(int bound) {
@@ -677,7 +1068,7 @@ void main() {
       }
 
       final outcomes = <String, int>{};
-      for (var round = 0; round < 4000; round++) {
+      for (var round = 0; round < 9000; round++) {
         final chunks = [...seeds[round % seeds.length]];
         final at = next(chunks.length);
         final bytes = chunks[at];

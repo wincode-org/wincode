@@ -64,13 +64,14 @@ const _adam7Pattern = [
   '77777777',
 ];
 
-/// An 8-bit PNG of [samples], row by row, with the channels of [colourType] for each pixel. Row n of the image, or of a
-/// pass, is filtered with `filters[n % filters.length]`.
+/// A PNG of [samples], row by row, with the channels of [colourType] for each pixel, each of [bitDepth] bits (8 or
+/// fewer). Row n of the image, or of a pass, is filtered with `filters[n % filters.length]`.
 Uint8List buildPng(
   int width,
   int height,
   int colourType,
   List<int> samples, {
+  int bitDepth = 8,
   List<int> filters = const [0],
   bool interlaced = false,
   List<List<int>> before = const [],
@@ -91,7 +92,7 @@ Uint8List buildPng(
     ]..removeWhere((row) => row.isEmpty);
     var above = <int>[];
     for (var n = 0; n < rows.length; n++) {
-      final row = rows[n];
+      final row = _packed(rows[n], bitDepth);
       final filter = filters[n % filters.length];
       scanlines.add(filter);
       for (var i = 0; i < row.length; i++) {
@@ -118,11 +119,31 @@ Uint8List buildPng(
     }
   }
   return pngFile([
-    ihdr(width, height, colourType, interlace: interlaced ? 1 : 0),
+    ihdr(
+      width,
+      height,
+      colourType,
+      bitDepth: bitDepth,
+      interlace: interlaced ? 1 : 0,
+    ),
     ...before,
     idat(scanlines),
     chunk('IEND'),
   ]);
+}
+
+/// A row of [samples] of [bitDepth] bits, the leftmost in the high bits of each byte. The bits after the last sample
+/// mean nothing: they are set, so that a reader that takes them for a pixel shows.
+List<int> _packed(List<int> samples, int bitDepth) {
+  final bits = [
+    for (final sample in samples)
+      sample.toRadixString(2).padLeft(bitDepth, '0'),
+  ].join();
+  final whole = bits.padRight((bits.length + 7) ~/ 8 * 8, '1');
+  return [
+    for (var at = 0; at < whole.length; at += 8)
+      int.parse(whole.substring(at, at + 8), radix: 2),
+  ];
 }
 
 /// The chunks of a file that was written, each with its CRC checked.
