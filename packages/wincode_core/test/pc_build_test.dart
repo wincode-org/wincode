@@ -887,6 +887,21 @@ void main() {
           });
         }
 
+        test(
+          'no run is suggested when none of two catalogs has the app icon set',
+          () async {
+            final stop = await _compilerOn(
+              await _project(
+                inputsFile: false,
+                resources: ['Assets.xcassets', 'More.xcassets'],
+                settings: _templateSettings,
+              ),
+            );
+            expect(stop.message, contains('"AppIcon"'));
+            expect('${stop.message} ${stop.next}', isNot(contains('RUN')));
+          },
+        );
+
         test('out of scope with two catalogs', () async {
           final stop = await build(
             _templateSettings,

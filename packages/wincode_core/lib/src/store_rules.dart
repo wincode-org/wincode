@@ -155,7 +155,7 @@ List<StoreFinding> checkStore(
     ];
   }
   final bundle = _Bundle(ipa, apps.single, info);
-  final compiled = _compiledCatalog(bundle, manifest);
+  final compiled = _readCompiled(bundle, manifest);
   return [
     ..._sdk(bundle, requiredSdkMajor, nextSdkMajor),
     ..._minimumOs(bundle),
@@ -507,10 +507,10 @@ List<StoreFinding> _minimumOs(_Bundle b) {
 
 /// The app's `Assets.car` when the catalog compiler made it, as winCode's reader reads it; or, with no [car], the status of
 /// a check that needs it and why.
-typedef _CompiledCatalog = ({AssetsCar? car, StoreStatus status, String why});
+typedef _ReadCatalog = ({AssetsCar? car, StoreStatus status, String why});
 
 /// Null unless [manifest] says that the catalog compiler made the app's catalog: the cloud job's is checked in its dump.
-_CompiledCatalog? _compiledCatalog(_Bundle b, BuildManifest? manifest) {
+_ReadCatalog? _readCompiled(_Bundle b, BuildManifest? manifest) {
   final recorded = manifest?.files
       .where(
         (f) => f.path == 'Assets.car' && f.producer == Producer.catalogCompiler,
@@ -534,7 +534,7 @@ _CompiledCatalog? _compiledCatalog(_Bundle b, BuildManifest? manifest) {
   }
 }
 
-_CompiledCatalog _unreadable(String reason) => (
+_ReadCatalog _unreadable(String reason) => (
   car: null,
   status: StoreStatus.fail,
   why:
@@ -554,7 +554,16 @@ List<StoreFinding> _compiledIcon(_Bundle b, AssetsCar car) {
     final icons = b.info[key];
     final primary = icons is Map ? icons['CFBundlePrimaryIcon'] : null;
     final name = primary is Map ? primary['CFBundleIconName'] : null;
-    if (!needed || name is! String) continue;
+    if (!needed) continue;
+    if (name is! String) {
+      // The rule above says it of CFBundleIcons.
+      if (idiom == CarIdiom.pad) {
+        problems.add(
+          '$key has no CFBundleIconName, so the $device has no icon from the Assets.car',
+        );
+      }
+      continue;
+    }
     names.add(name);
     final icon = car.assets
         .where((a) => a.kind == CarKind.appIcon && a.name == name)
@@ -619,7 +628,7 @@ List<StoreFinding> _compiledLaunch(_Bundle b, AssetsCar car) {
   ];
 }
 
-List<StoreFinding> _appIcon(_Bundle b, _CompiledCatalog? compiled) {
+List<StoreFinding> _appIcon(_Bundle b, _ReadCatalog? compiled) {
   const rule = 'app-icon';
   final out = <StoreFinding>[];
   String? iconName;
@@ -1074,7 +1083,7 @@ List<StoreFinding> _declarations(_Bundle b, StoreProject? project) {
   return out;
 }
 
-List<StoreFinding> _launchScreen(_Bundle b, _CompiledCatalog? compiled) {
+List<StoreFinding> _launchScreen(_Bundle b, _ReadCatalog? compiled) {
   const rule = 'launch-screen';
   final out = <StoreFinding>[];
   if (b.info['UILaunchScreen'] is! Map) {

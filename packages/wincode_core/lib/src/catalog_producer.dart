@@ -62,7 +62,12 @@ CatalogResult compileAppCatalog({
           !_symbolSetting.hasMatch(key))
         'the build setting $key is "${settings[key]}", and only an app icon name was observed',
   ].firstOrNull;
-  // Each catalog is read whatever the reason is, so that its probable mistakes are found.
+  // Each catalog is read whatever the reason is, so that its probable mistakes are found. The app icon set is asked of one
+  // of them: the first that has it, or the first when none does.
+  final withIcon = catalogs.firstWhere(
+    (path) => Directory('${ios.path}/$path/$appIcon.appiconset').existsSync(),
+    orElse: () => catalogs.first,
+  );
   final results = [
     for (final path in catalogs)
       compileCatalog(
@@ -70,11 +75,7 @@ CatalogResult compileAppCatalog({
         deploymentTarget: deploymentTarget,
         devices: devices,
         developmentRegion: region,
-        appIcon:
-            catalogs.length == 1 ||
-                Directory('${ios.path}/$path/$appIcon.appiconset').existsSync()
-            ? appIcon
-            : null,
+        appIcon: path == withIcon ? appIcon : null,
         version: 'catalog compiler $catalogCompilerVersion',
       ),
   ];
@@ -88,7 +89,10 @@ CatalogResult compileAppCatalog({
       warnings: [for (final r in results) ...r.warnings],
     );
   }
-  final result = results.first;
+  final result = results.firstWhere(
+    (r) => r is CatalogMistake,
+    orElse: () => results.first,
+  );
   if (result is CompiledCatalog) {
     _write(result, into, {
       'name': 'app',
@@ -105,8 +109,9 @@ CatalogResult compileAppCatalog({
   return result;
 }
 
-/// The project's development region, which Xcode gives `actool`: `DEVELOPMENT_LANGUAGE` where a build setting changes it,
-/// and else the project's own `developmentRegion`, or null when it names none.
+/// The project's development region, which Xcode gives `actool`: `DEVELOPMENT_LANGUAGE` where a build setting makes it
+/// something else than `en`, which [flutterGeneratedSettings] gives every app, and else the project's own
+/// `developmentRegion`, or null when it names none.
 String? _developmentRegion(Directory ios, BuildSettings settings) {
   final set = settings['DEVELOPMENT_LANGUAGE'];
   if (set != null && set != 'en') return set;

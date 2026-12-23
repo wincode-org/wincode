@@ -416,6 +416,23 @@ void main() {
       });
     }
 
+    test(
+      'fails the icon rule when the iPad\'s icon key names no icon of it',
+      () {
+        fx.useCompiler('icon-opaque');
+        ((fx.info['CFBundleIcons~ipad']! as Map)['CFBundlePrimaryIcon'] as Map)
+            .remove('CFBundleIconName');
+        final findings = fx.check(withManifest: true);
+        expect(messages(findings, 'app-icon', StoreStatus.fail), [
+          'CFBundleIcons~ipad has no CFBundleIconName, so the iPad has no icon from the Assets.car',
+        ]);
+        expect(
+          messages(findings, 'app-icon', StoreStatus.pass),
+          isNot(contains(contains('for each device'))),
+        );
+      },
+    );
+
     test('fails the icon rule when the reader cannot read it', () {
       fx.useCompiler('two-colours');
       fx.extra.removeWhere((p) => p.files.single.path == 'Assets.car');

@@ -97,7 +97,7 @@ class PcBuildRequest {
   final Map<String, String> info;
 
   /// Whether the catalog compiler makes the app's own catalog when that is in scope (ADR-0018, section 3). Without it, the
-  /// asset job makes every catalog.
+  /// cloud job makes every catalog.
   final bool catalogCompiler;
 
   /// Runs a program inside WSL2 (paths as WSL2 sees them).
@@ -108,7 +108,7 @@ class PcBuildRequest {
   final void Function(String line)? log;
 
   /// Gets what the user should know about the app's catalog, a warning or a probable mistake, as soon as the catalog
-  /// compiler finds it: before anything that suggests a run of the asset job.
+  /// compiler finds it: before anything that suggests a run of the cloud job.
   final void Function(String line)? warn;
 
   String get toolchain =>
@@ -269,19 +269,20 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     ], 'the WSL2 build folder');
 
     // 3. The catalogs: the app's own from the catalog compiler, when that is on and the catalog is in scope, and the
-    // others from the asset job's result for their inputs, in the PC's store.
+    // others from the cloud job's result for their inputs, in the PC's store.
     AppPart? compiled;
     AppPart? catalogs;
     AssetManifest? jobManifest;
     PlistMap? partial;
     String? inputsSha256;
     String? outOfScope;
-    var listed = const <AssetCatalog>[];
+    AssetInputs? inputs;
     final compiledFiles = Directory('${f.out.path}/catalog');
     if (r.catalogCompiler && appCatalogs.isNotEmpty) {
       if (inputsFile.existsSync()) {
-        listed = AssetInputs.parse(inputsFile.readAsStringSync()).catalogs;
+        inputs = AssetInputs.parse(inputsFile.readAsStringSync());
       }
+      final listed = inputs?.catalogs ?? const <AssetCatalog>[];
       final CatalogResult result;
       try {
         result = compileAppCatalog(
@@ -340,9 +341,9 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     }
     // With the app's catalog made, only the packages' catalogs are left for the job.
     if (inputsFile.existsSync() &&
-        (compiled == null || listed.any((c) => c.kind != 'app'))) {
+        (compiled == null || inputs!.catalogs.any((c) => c.kind != 'app'))) {
       step('hashing the inputs of the catalogs');
-      final inputs = AssetInputs.parse(inputsFile.readAsStringSync());
+      inputs ??= AssetInputs.parse(inputsFile.readAsStringSync());
       inputsSha256 = await pcAssetInputsSha256(
         inputs: inputs,
         recipeSha256: r.recipeSha256,
@@ -353,7 +354,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       );
       final appNames = {
         if (compiled != null)
-          for (final c in listed)
+          for (final c in inputs.catalogs)
             if (c.kind == 'app') c.name,
       };
       final stored = Directory('${r.assetStore.path}/$inputsSha256');
