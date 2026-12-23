@@ -9,6 +9,8 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 **Amended on 2026-12-23** with the maintainer's decision after a second, smaller observation run (the spec, section 14, "The decision after R6"). The closed list gains the exact PNG cases which that run showed to change nothing (section 1). Four more decisions of the same day (the spec, section 14, "Four more decisions") keep opaque grey, and grey levels between black and white at 2 and 4 bits, with the cloud job, accept a top folder without `Contents.json` and a `README.md` in a set folder, and say what a catalog with no image gives (sections 1 and 2).
 
+**Amended again on 2026-12-23** with the maintainer's limits for step 4 of the work (section 8). Until more is observed, the compiler takes only the deployment target 15.0, colours with alpha 1, ASCII names up to 127 bytes and catalogs whose file has at most 255 blocks, and it puts the shorter name first when one name starts another (section 1, "Until observed"). The first compare-mode run also compiles the catalogs that can lift these limits (section 8, step 7).
+
 ## Context
 
 - **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
@@ -61,6 +63,12 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
   - Also out of scope until observed (2026-12-23): opaque grey, a grey image whose pixels are all solid (so the 1, 2 and 4-bit greys above are refused for now), and a 2 or 4-bit grey with a level between black and white.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
 - **Files and folders** (2026-12-23): the catalog's top folder may lack `Contents.json`, and a `README.md` inside a set folder is ignored. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, makes the catalog out of scope, and the reason names it.
+- **Until observed** (2026-12-23): `actool`'s output was seen only inside these limits, so a catalog past one of the first four is out of scope, and the reason names the limit. The spec, section 1, says what was observed for each.
+  - The minimum deployment target is 15.0.
+  - A colour's alpha is 1.
+  - Set names and PNG file names are ASCII, up to 127 bytes.
+  - `Assets.car` has at most 255 blocks. That is a single-size icon set with 25 image sets at three scales, for example (the spec, section 3).
+  - When one name starts another, the shorter one comes first in the file. This is a rule of the writer, not a limit.
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
 **Scenario:** an app made with `flutter_native_splash` has a launch image with a dark variant. In milestone 1 its whole app catalog goes to the cloud job, not half of it.
@@ -72,7 +80,7 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 - `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`;
 - `partial-Info.plist`, with the `CFBundleIcons` and `CFBundleIcons~ipad` keys that `mergeAssetPartialPlist` puts into the app's `Info.plist` (ADR-0017).
 
-**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
+**The settings** are the cloud job's inputs, read from the project: the minimum deployment target (only 15.0 for now, section 1), the device families, the development region and the app icon name. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
 
 **How renditions are stored:**
 - **One storage form for every bitmap rendition: lzfse.** `actool` writes lzfse for the app icon, so Apple's reader is known to read it there, and Apple publishes its reference code (`lzfse/lzfse`, BSD-3-Clause, which is MIT-compatible). deepmap2, which `actool` uses for image sets, is described only in the hint source and is far more complex, so it is not used. Whether Apple's reader accepts lzfse where `actool` itself writes deepmap2 is what compare mode checks.
@@ -245,7 +253,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 4. The container and the catalog blocks: writer and reader.
 5. Reading the catalog: the closed list, the settings, the partial `Info.plist`, the loose icon PNGs.
 6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
-7. Compare mode in the cloud job, and its run on step A's output (`RUN`).
+7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own.
 8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
 9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).

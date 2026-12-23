@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 2, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. This draft adds a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of 2026-12-23 on the closed list. The answers and the decisions are in section 14. Nothing blocks work order steps 4 and 5, and nothing is left for the maintainer to decide before them (section 14, "What still blocks the B side").
+Status: draft 3, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. This draft adds no run. It answers the questions that work order step 4 raised, from the files already observed, corrects the chunk cut (section 10), and records the maintainer's limits for that step (section 1, "Until observed"). The answers and the decisions are in section 14. Nothing blocks work order step 4. Before step 5, the maintainer decides whether five kinds of input that no run has shown are in scope (section 14, "Left for the maintainer").
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -17,7 +17,7 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 | R3, R4 | The capture run 44903169894 and the proof run 47323376814 | [assets-car-recipe.md](assets-car-recipe.md) |
 | R5 | The observation run: oracle workflow run 51082625614 (2026-12-22, commit `8f1243d` of the private test repository's observation branch, Xcode 26.6 (17F113), `actool` 24765). Its job compiled the 22 generated catalogs of section 15 (A to Q, S, X1 to X3) with the cloud job's recipe; `actool` exited 0 for all 22. Inputs regenerated from the same generator are byte-identical to the run's (685 files) | Private: the artifact (outputs and `assetutil` dumps). The generator is in the private test repository |
 | R6 | The second observation run: oracle workflow run 51264961054 (2026-12-23, commit `64eaa31` of the private test repository's second observation branch, Xcode 26.6 (17F113), `actool` 24765). Its job compiled the 29 generated catalogs of section 15, "The second run", with R5's recipe. `actool` exited 0 for 28 and 1 for EMPTY-APP; 25 gave an `Assets.car`. Its control C is byte-identical to R5's C. Inputs regenerated from the same generator are byte-identical to the run's (82 files) | Private, as R5's |
-| T | The A side's reader of these files: a private tool, written test first at two seams (reading a file; decoding an lzfse rendition with L's tool, built from source). Its tests check it against S1's values recorded here and against every `assetutil` dump of R5 and R6, and it stops on any byte it cannot account for | Private, outside every repository |
+| T | The A side's reader of these files: a private tool, written test first at two seams (reading a file; decoding an lzfse rendition with L's tool, built from source). Its tests check it against S1's values recorded here and against every `assetutil` dump of R5 and R6, and it stops on any byte it cannot account for. For draft 3 it also read the files of S2 and R1 to R4, which its tests do not cover | Private, outside every repository |
 | L | Apple's open-source lzfse, https://github.com/lzfse/lzfse, BSD-3-Clause | Public |
 | A1 | Apple's `actool(1)` and `assetutil(1)` manual pages | Public |
 | A2 | Apple's Asset Catalog Format Reference (2018), for `Contents.json` | Public |
@@ -29,7 +29,7 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 **Marks:**
 - **Observed:** read directly from the bytes.
 - **Inferred:** follows from observed numbers by arithmetic or comparison, with the check given.
-- **Confirmed:** checked by T on every file where it applies: the 22 of R5 and the 2 of S1 ("24 catalogs"), against `assetutil`'s dump where it reports the field. T read R6's 25 files too, without a stop, and every rule this file states for "the 24 catalogs" holds in them as well. The two exceptions, TLV 1006 and the row length of `GA8 `, are described in section 10.
+- **Confirmed:** checked by T on every file where it applies: the 22 of R5 and the 2 of S1 ("24 catalogs"), against `assetutil`'s dump where it reports the field. T read R6's 25 files too, without a stop, and every rule this file states for "the 24 catalogs" holds in them as well. The two exceptions, TLV 1006 and the row length of `GA8 `, are described in section 10. Draft 3 speaks of "the 35 files": every distinct `Assets.car` of S1, S2 and R1 to R6. T reads 34 of them. The other is R4's rich catalog, which holds vector layouts that T does not know, so only its container was checked.
 - **Open:** not known; section 14 says what answers it.
 
 No observed file and no excerpt of one is in this repository. Only facts about them are, as text.
@@ -40,7 +40,7 @@ Offsets count from 0. Each structure says its byte order. "LE" is little-endian,
 
 The closed list of ADR-0018, section 1. Anything not on it makes the whole catalog out of scope.
 
-**The catalog folder:** `<name>.xcassets`. Its `Contents.json`, when it has one, holds only `info` (`author`, `version` 1) [S1 input]. It may have none (decision 2 of 2026-12-23, section 14: Flutter's template has none).
+**The catalog folder:** `<name>.xcassets`. Its `Contents.json`, when it has one, holds only `info` (`author`, `version` 1) [S1 input]. Every `info` that `actool` compiled in R1, R2, R4, R5, R6 and S1 has the author `xcode` and the version 1. No other author, no other version and no `Contents.json` without `info` was observed (**open**). The folder itself may lack a `Contents.json` (decision 2 of 2026-12-23, section 14: Flutter's template has none).
 
 **Set types:** `<name>.appiconset`, `<name>.imageset` and `<name>.colorset`, directly in the catalog folder. Other folders are out of scope until an observation covers them: group folders, namespaces, any other suffix. Each set folder has a `Contents.json`. Two sets with one name (a colour set and an image set, for example) were not observed, so they are out of scope.
 
@@ -59,6 +59,16 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
+**Until observed** (the maintainer's limits for work order step 4, 2026-12-23). A catalog past one of the first four is out of scope, and the reason names the limit:
+
+| Limit | What was observed |
+| --- | --- |
+| The minimum deployment target is 15.0 | 15.0 in all 35 files. What else in a file changes with another target is open (section 4) |
+| A colour's alpha is 1 | 1 in all 608 colours, and every component is from 0 to 1 (section 10) |
+| Set names and PNG file names are ASCII, up to 127 bytes | All are ASCII. The longest set name has 16 bytes and the longest file name 25 (section 10) |
+| A file has at most 255 blocks | 18 to 85 blocks, and 3,025 in Q (section 3) |
+| When one name starts another, the shorter one comes first in `FACETKEYS` | No file holds such a pair (section 3) |
+
 **PNG files** (ADR-0018, section 1, as amended on 2026-12-22 and 2026-12-23):
 - **8 bits per channel:** any colour type, interlaced or not, with no colour chunk, or only an `sRGB` chunk. Not opaque grey, though (below).
 - **Nine more cases,** each exactly as it was observed. In each one, `actool`'s whole `Assets.car` is byte-identical to that of the plain control. None is interlaced and none has a `tRNS`. "Chunks" are those beside `IHDR`, `IDAT`, `IEND` and the passed-over ones below.
@@ -75,7 +85,7 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 | (h) | RGB, 8 | `sBIT` holding 8, 8, 8 or 5, 6, 5 | SBIT8 = SBIT565 = C |
 | (i) | RGB, 8 | `eXIf` holding exactly one entry, orientation 1: the 26 bytes `4D 4D 00 2A 00 00 00 08 00 01 01 12 00 03 00 00 00 01 00 01 00 00 00 00 00 00` | EXIF1 = C |
 
-  The limits of what was seen: the palette of (f) had two colours, and the grey of (g) was only black and white. So a 2 or 4-bit grey image with any level between is out of scope until observed (decision 4 of 2026-12-23).
+  The limits of what was seen: the palette of (f) had two colours, and the grey of (g) was only black and white. Palettes with more colours were observed at 8 bits only: 4 colours in I and T8, up to 90 in the icons of Flutter's template (R3). So a 2 or 4-bit grey image with any level between is out of scope until observed (decision 4 of 2026-12-23).
 - **Everything else goes to the cloud job:**
   - `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, with another colour type, or in any combination not in the table;
   - a 16-bit PNG of another colour type, or with any sample whose two bytes differ;
@@ -131,7 +141,9 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
 So the pixels decide whether a rendition is opaque. That the file has an alpha channel or a `tRNS` does not matter. Grey that is all solid, as T2's and T4's, goes to the cloud job (decision 1).
 
-**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3].
+**A colour PNG whose pixels are all grey** (colour type 2, 3 or 6 with red, green and blue equal everywhere) was not observed: none of the 58 distinct PNG inputs of S1, R1, R2, R5 and R6 is one, and none of the template's 15 icons. So whether `actool` stores it as `ARGB` or as `GA8 ` is **open**. The compiler goes by the file's colour type and writes `ARGB`.
+
+**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the target 15.0; both devices, or `iphone` alone (L); the app icon name `AppIcon`. **Not observed:** another target, `ipad` alone, an app icon set with another name, and a second app icon set in the catalog.
 
 ## 2. What the compiler writes
 
@@ -186,12 +198,26 @@ Observed in both S1 files. Every integer of the container is **BE**.
 | 24 | 4 | 168,256 / 16,896 | Inferred: the offset of the variables |
 | 28 | 4 | 117 / 117 | Inferred: the length of the variables, used exactly by their 7 entries |
 
-**The block table:** a u32 count (256 in both), then that many pairs (u32 offset, u32 length). That is 2,052 bytes; the region's other 20 bytes are zero. Observed in both files:
-- Pair 0 is (0, 0).
-- Pairs 1 to 29 (1 to 22 in the plugin file) are non-empty, with no gap in the numbering.
-- Blocks never overlap, and the first one starts at 512.
-- Every block starts at a multiple of 16, and every byte between blocks is zero.
-- Neither the table nor the variables appear as a pair.
+**The block table:** a u32 count, then that many pairs (u32 offset, u32 length), then 20 zero bytes. So its region (header offset 20) is 4 + 8 × count + 20 bytes long. Confirmed in the 35 files, for both counts seen:
+
+| Files | Blocks | Count | Region |
+| --- | ---: | ---: | ---: |
+| 34 | 18 to 85 | 256 | 2,072 |
+| Q | 3,025 | 3,032 | 24,280 |
+
+- **The pairs:** pair 0 is (0, 0). The blocks are pairs 1 to n, with no gap in the numbering, and every pair after them is (0, 0). Neither the table nor the variables appear as a pair.
+- **The count** is the number of blocks plus one, for pair 0, rounded up to a multiple of 8, and at least 256. Inferred: Q is the only file with more than 255 blocks (3,026 rounded up is 3,032). If the table grows from 256 by a fixed step, 8 is the only step that fits, beside 347 and its multiples. By this rule 300 blocks give 304 pairs and a region of 2,456 bytes.
+- **The last 20 bytes** are zero in all 35 files, and their number does not grow with the table. Their meaning is open. A writer writes 20 zero bytes.
+
+**Where things lie** (confirmed in the 35 files):
+- The first block starts at 512. Each next block, then the variables, then the block table start at the next multiple of 16 after the end of what comes before. In 11 of the files the last block ends off such a multiple.
+- Every byte skipped so is zero, and the block table ends the file.
+- The blocks lie in the order of their numbers (34 files; not checked in R4's rich catalog).
+
+**How many blocks a file has** (confirmed in the 34 files that T reads): 11 + 2 × appearances + 3 × names + 2 × renditions, plus the extra nodes of a tree that has more than one.
+- The 11 are `CARHEADER`, `KEYFORMAT`, `EXTENDED_METADATA`, and a header and one node for each of the four trees. An atlas counts as a rendition, not as a name.
+- With one appearance, a colour set takes 5 blocks, an image set at three scales 9, and a single-size icon set for both devices 11.
+- So 255 blocks hold 48 colour sets and nothing else, or a single-size icon set and 25 image sets at three scales. No tree needs a second node there: a `BITMAPKEYS` leaf has room for 126 entries, the others for more (inferred from the node sizes).
 
 **The variables:** a u32 count (7), then per variable a u32 block number, a u8 name length and the name in ASCII, with no NUL. Both files have the same seven, in this order:
 
@@ -215,7 +241,7 @@ The app catalog has no dark variant and still has `APPEARANCEKEYS`, with one ent
 | 4 | 4 | 1 | Confirmed constant: 1 in every tree of the 24 catalogs. Meaning open |
 | 8 | 4 | a block number | Observed: the tree's root node |
 | 12 | 4 | 4,096, or 1,024 for `BITMAPKEYS` | Inferred: the node size (section 3, node) |
-| 16 | 4 | the number of entries | Checked against `assetutil`: `RENDITIONS` 5 and 2 (its entries after the header), `FACETKEYS` 2 and 1 (the asset names), `APPEARANCEKEYS` 1 and 2 (its `Appearances`) |
+| 16 | 4 | the number of entries | At least 1 in every tree of the 34 files: a tree without entries was never observed, so its form is open. winCode never writes one, because a catalog with nothing to store gets no `Assets.car` (section 2). Checked against `assetutil`: `RENDITIONS` 5 and 2 (its entries after the header), `FACETKEYS` 2 and 1 (the asset names), `APPEARANCEKEYS` 1 and 2 (its `Appearances`) |
 | 20 | 1 | 1 for `BITMAPKEYS`, else 0 | Inferred: 1 when an entry's key is a number held in the node itself (section 8) |
 | 21 | 4 | the key length, or `FFFFFFFF` | Inferred: the length of every key when all keys have one length (`RENDITIONS` 18 and 16; `APPEARANCEKEYS` 15, the length of `UIAppearanceAny`; `FACETKEYS` of the plugin file 9, `DemoImage`). `FFFFFFFF` where lengths differ (`AppIcon` 7 and `LaunchBackground` 16; `UIAppearanceAny` 15 and `UIAppearanceDark` 16). 0 for `BITMAPKEYS` |
 | 25 | 4 | 0 | Confirmed constant: 0 in every tree of the 24 catalogs. Meaning open |
@@ -229,8 +255,9 @@ The app catalog has no dark variant and still has `APPEARANCEKEYS`, with one ent
   - Confirmed on Q's two-level `RENDITIONS`, `FACETKEYS` and `BITMAPKEYS`, whose 600 entries agree with `assetutil`.
 - **Links:** a leaf's forward and backward links are the next and the previous leaf, and 0 at the ends. A branch has 0 and 0. A single leaf therefore has 0 and 0, as in S1. Confirmed on every tree of the 24 catalogs.
 - **Keys of one length:** the node (leaf or branch) holds its keys a second time, in entry order, starting 4 bytes after its entries. The node block's length is then the node size plus the count times the key length (S1: 4,186 = 4,096 + 5 × 18, 4,111 = 4,096 + 15, 4,105 = 4,096 + 9, 4,128 = 4,096 + 2 × 16). Otherwise it is exactly the node size. This rule was hinted by H1 (two lines seen while checking its provenance statement), and it is confirmed on every node of the 24 catalogs. The rest of a node is zero.
-- **How full a leaf gets:** in Q, the two `RENDITIONS` leaves hold 298 and 302 entries (16-byte keys), and the two `FACETKEYS` leaves 256 and 344. Eight leaves, under one branch with 7 separators, hold Q's 600 `BITMAPKEYS` entries. When `actool` splits a node is open. A milestone 1 app catalog has at most 30 renditions (M), far below one leaf.
+- **How full a leaf gets:** in Q, the two `RENDITIONS` leaves hold 298 and 302 entries (16-byte keys), and the two `FACETKEYS` leaves 256 and 344. Eight leaves, under one branch with 7 separators, hold Q's 600 `BITMAPKEYS` entries: 75, 86, 83, 83, 66, 65, 70 and 72. When `actool` splits a node is open. A milestone 1 app catalog has at most 30 renditions (M), far below one leaf.
 - **Entry order (corrected):** every tree's entries ascend by the key **as stored**, bytes compared as bytes and inline numbers as numbers. Confirmed in all 24 catalogs. Draft 0 inferred that `RENDITIONS` keys follow their attribute values. Q disproves that: the keys are little-endian u16, and byte order differs from numeric order as soon as an identifier passes 255 (0x0140 before 0x00FF, for example).
+- **Names of different lengths:** the bytes decide, not the length. `AppIcon` and `ColourA` come before the shorter `Image` (N), and `LaunchBackground` before the shorter `LaunchImage` (R2). Confirmed in the 34 files. **Open:** the order when one name starts another, `Badge` and `BadgeLarge` for example. No file holds such a pair. The compiler puts the shorter one first (section 1, "Until observed").
 
 **Block numbering varies between compiles.** The plugin catalog of S1 (the job) and of S2 (Xcode) have the same size and differ in 16 bytes, and all 16 are about `APPEARANCEKEYS`:
 - The `UIAppearanceDark` name and its value got the lower block numbers in S2, the `UIAppearanceAny` ones in S1.
@@ -259,7 +286,7 @@ No `assetutil` dump of S2's file was made. Inferred: `actool` itself writes both
 | 428 | 4 | 1 | Confirmed constant. Meaning open |
 | 432 | 4 | 2 | Confirmed constant. Meaning open |
 
-The two strings at 20 and 148 are the same in all 24 catalogs (one Xcode build).
+The numbers at 4 and 8, the strings at 20 and 148 and `EXTENDED_METADATA`'s fields are the same in the 34 files that T reads. All come from one Xcode build, 26.6 (17F113), on two versions of macOS (26.6.2 in R1 and R2, 26.7.2 in R3 and R4). **Open:** which of them change with another Xcode. No file of another one was observed. The format-watch run answers it (ADR-0018, section 5).
 
 `Timestamp`, which `assetutil` prints, is not in the bytes: files with the same SHA-256 showed different values [R3].
 
@@ -268,7 +295,7 @@ The two strings at 20 and 148 are the same in all 24 catalogs (one Xcode build).
 | Offset | Value | Meaning |
 | --- | --- | --- |
 | 4 | empty | Confirmed empty in the 24 catalogs. Meaning open |
-| 260 | `15.0` | `assetutil`'s `PlatformVersion` (the `--minimum-deployment-target`) |
+| 260 | `15.0` | `assetutil`'s `PlatformVersion` (the `--minimum-deployment-target`). The only target observed |
 | 516 | `ios` | `assetutil`'s `Platform` |
 | 772 | `@(#)PROGRAM:CoreThemeDefinition  PROJECT:CoreThemeDefinition-653.4  [IIO-2784.5.4]` | `assetutil`'s `Authoring Tool` |
 
@@ -329,7 +356,7 @@ So each name names its element, its part and its identifier. Confirmed: every `F
 **`NameIdentifier`** (R5, 606 names over the 24 catalogs):
 - **One number per name:** the same name has the same value in every catalog. Confirmed in 24 catalogs; R1 to R3 agree. `AppIcon` is 6849 and `Image` 36218 throughout.
 - **16-bit:** values up to 65,531.
-- **Not unique:** the 606 names give 604 distinct values. `ColourA` (catalogs A, B, N, P) and `c354` (Q) share 5976, and `ColourB` and `c355` share 41913. No catalog holds both names of a pair, so whether a catalog may hold two names with one identifier is not shown.
+- **Not unique:** the 606 names give 604 distinct values. `ColourA` (catalogs A, B, N, P) and `c354` (Q) share 5976, and `ColourB` and `c355` share 41913. No catalog holds both names of a pair, in R5 or in any other of the 34 files. So what `actool` does when two names of one catalog get the same number is **open**.
 - **Linear in the characters, for four-letter names:** for the 600 names `c000` to `c599`, the value is the same constant plus 35,937 × (the characters as a base-33 number), mod 65,536. That makes one constant fit all 600 (inferred, checked on all 600).
 - **Not linear across lengths:** the three seven-character names need two different constants, and no starting value fits all lengths.
 - **Open:** how the number is really derived. Whether a reader needs that value, or only a number unique within the file, is the real question, and compare mode answers it (section 14, question 4).
@@ -481,7 +508,7 @@ The table below gives S1's values. What R5 adds follows it.
   - 1010 a size list.
 
   No other value occurs.
-- **Offset 40 (name):** the input file's name for bitmaps and references, the atlas's own name for an atlas, and the set's name otherwise.
+- **Offset 40 (name):** the input file's name for bitmaps and references, the atlas's own name for an atlas, and the set's name otherwise. All are ASCII, and the longest are 28 bytes (an atlas) and 25 (a file). **Open:** how `actool` stores a name that is not ASCII, or one that does not fit. With a NUL after it, the field has room for 127 bytes (inferred).
 
 **The TLVs** are a u32 type, a u32 length, then that many bytes. Bitmaps have five:
 
@@ -520,7 +547,8 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 | `RGBW` | not observed | 8 (X2) |
 
 - **Examples:** 4 × 700 = 2,800 gives 2,816; 4 × 180 = 720 gives 736; 4 × 122 = 488 gives 512; 1 × 48 = 48 gives 64; 2 × 1,024 = 2,048 stays 2,048.
-- **In lzfse it is the length of a decoded row.** Where it is longer than the pixels, the decoded rows end with zero bytes (confirmed).
+- **In lzfse it is the length of a decoded row.** Where it is longer than the pixels, the decoded rows end with zero bytes. Confirmed for `ARGB`, at 5 widths where the rounding adds bytes.
+- **For `GA8 ` in lzfse the rounding is inferred, not observed.** T9's 2 × 1,024 bytes are a multiple of 32 already, so T9 cannot show it. The rounding holds for `ARGB` in lzfse and for `GA8 ` in deepmap2, where it adds bytes: a 1-pixel row takes 32 (R3), and an opaque 48-pixel row 64 (H).
 - **A deepmap2 row length does not tell the lzfse one:** for grey with transparency it is 4 × the width in one and 2 × in the other. So the 1 of an opaque grey image in deepmap2 says nothing certain about lzfse, and the writer refuses such an image until it is observed (section 1).
 
 **The link (TLV 1010), on a reference:**
@@ -539,6 +567,7 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 
 **The colour payload** (48 bytes, LE):
 - `RLOC`, a u32 1, a u32 1, a u32 4 (the number of components), then four float64: 0.20000000298023224, 0.4000000059604645, 0.6000000238418579 and 1.0.
+- **Every colour observed has alpha 1 and components from 0 to 1:** 606 read by T, and 2 more in `assetutil`'s dump of R4's rich catalog. How another alpha or a component outside that range is stored is **open**.
 - These are the input's decimal strings rounded to float32 and stored as float64, which answers R2's question about the stored form. R5 confirms it for 605 colours (B's `ColourB` 0.8, 0.1, 0.3 and Q's 600).
 - **The second u32** is 1 in all 605 colours, which are all srgb in `assetutil`. Inferred: the colour space, with the numbering of header offset 28.
 
@@ -557,11 +586,19 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 
 **What makes a rendition opaque** (R5, R6; confirmed): every pixel is fully solid. An alpha channel or a `tRNS` in the file does not matter when no pixel uses it (section 1, "Transparency").
 
-**How `actool` cuts a payload into chunks** (inferred from all 21 lzfse payloads):
+**How `actool` cuts a payload into chunks** (inferred from the 31 lzfse payloads of the 34 files, at 8 heights: 64, 102, 126, 170, 180, 184, 272 and 1,024):
 - **The cut:** ⌊height / 3⌋ rows a chunk, and one more chunk for the remainder when there is one. 1,024 rows give 341, 341, 341 and 1; 102 give 34 three times; 184 give 61, 61, 61 and 1.
-- **The exception:** the one 64-row atlas page has two chunks of 32.
-- **One rule fits all 8 heights seen** (64, 102, 126, 170, 180, 184, 272 and 1,024): a chunk has max(32, ⌊height / 3⌋) rows, and the last chunk has what remains. Inferred, and the 32 rests on the one 64-row case. The compiler cuts by this rule.
-- **Below 64 rows nothing was observed.** The rule gives an image of up to 32 rows one chunk.
+- **The exception:** the 64-row atlas page (64 × 64 pixels, in M and in R3's template app) has two chunks of 32, where ⌊64 / 3⌋ is 21.
+- **Corrected in draft 3:** drafts 1 and 2 named one rule for both, a chunk of at least 32 rows. That is not the only rule that fits. A row of that page is 256 bytes, so 32 rows are also 8,192 bytes, and also half the page. Three rules fit all 31 payloads, and they part on small images:
+
+| Rule for the rows of a chunk (the last chunk has what remains) | 44 rows of 192 bytes | 48 rows of 192 bytes | 70 rows of 416 bytes |
+| --- | --- | --- | --- |
+| **max(32, ⌊height / 3⌋)** | 32, 12 | 32, 16 | 32, 32, 6 |
+| max(⌊height / 3⌋, as many rows as fill 8,192 bytes) | 43, 1 | 43, 5 | 23, 23, 23, 1 |
+| ⌊height / 2⌋ up to 64 rows, ⌊height / 3⌋ above | 22, 22 | 24, 24 | 23, 23, 23, 1 |
+
+- **Open: the cut of an image under 96 rows, or whose chunk of ⌊height / 3⌋ rows has less than 8,192 bytes.** Above both, the three rules agree. Below 64 rows and from 65 to 101 nothing was observed.
+- **The compiler cuts by the first rule,** which gives an image of up to 32 rows one chunk. Every chunk names its own rows, so the pixels are the same under any cut. Whether Apple's readers mind another cut than `actool`'s is for compare mode.
 
 **Each chunk decompresses** with L's reference tool to exactly its rows × the row length (TLV 1007) bytes. Confirmed for every chunk.
 
@@ -642,7 +679,7 @@ Facts the compiler relies on, read in [L] (`src/lzfse_internal.h`):
 - An uncompressed block's header is the magic, then a u32 holding the number of raw bytes in the block.
 
 Step A writes streams made of `bvx-` blocks and a `bvx$`; build 21 carries it. Step B writes what the ported encoder makes; build 22 carries it (ADR-0018, section 4).
-- **The wrapper is known** (section 10): `MLEC`, then `KCBC` chunks of one stream each, cut as `actool` cuts them. The compiler writes the same wrapper and the same cut. Only the streams' blocks differ in step A (`bvx-` where `actool` writes `bvx2`).
+- **The wrapper is known** (section 10): `MLEC`, then `KCBC` chunks of one stream each, cut as `actool` cuts them. The compiler writes the same wrapper, and the same cut except perhaps on small images, where `actool`'s is open (section 10). Only the streams' blocks differ in step A (`bvx-` where `actool` writes `bvx2`).
 - **Whether Apple's readers accept those blocks there** is for compare mode's run on step A (question 2). It does not stop the B side from starting.
 
 ## 13. Where winCode departs from `actool` on purpose (ADR-0018)
@@ -679,7 +716,7 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 2. **The bitmap payload.**
    - *Answer:* `MLEC` flags (opaque, lzfse), compression and a chunk count or a length; `KCBC` chunks of one lzfse stream each; pixels B, G, R, A, premultiplied with rounding, rows top down, padded with zero bytes to a multiple of 32 (section 10).
    - *Catalogs:* K, K2, L, M, N, P and S1 for lzfse; C to J, O, S, X1 to X3 for the other compressions.
-   - *Status:* confirmed. The chunk cut is inferred (one case for a 64-row page), and the opaque flag's companion, value 1, is inferred. **Open:** whether Apple's readers accept one unchunked stream, or step A's uncompressed blocks (compare mode). J was stored as deepmap2, so it did not show chunking. The icons and atlases did.
+   - *Status:* confirmed. The chunk cut is inferred, and open for small images (section 10). The opaque flag's companion, value 1, is inferred. **Open:** whether Apple's readers accept one unchunked stream, or step A's uncompressed blocks (compare mode). J was stored as deepmap2, so it did not show chunking. The icons and atlases did.
 3. **The header fields and TLVs that differ by kind.**
    - *Answer:* field 8 marks image-set renditions, 28 is the colour space and 36 the layout (5 values). 172 is always 1, and the TLVs' values per layout are in section 10.
    - *Catalogs:* all 22, and S1.
@@ -748,6 +785,25 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
     - *Catalogs:* EMPTY, EMPTY-APP, NOIMG, NOIMG-APP.
     - *Status:* confirmed. What winCode does with one is decision 3 below.
 
+**Questions of work order step 4** (draft 3), from the files already observed. None needed a run. The last column says what answers an open one: a catalog of section 15's last list (its number there), or something else.
+
+| | Question | Answer | Status | Answered by |
+| ---: | --- | --- | --- | --- |
+| 22 | The block table past 255 blocks | The same form, with more pairs. The count is rounded up to a multiple of 8. The last 20 bytes are zero (section 3) | Form confirmed (Q), count inferred, meaning of the 20 bytes open | 22 |
+| 23 | The order of names | By their bytes, not their length (section 3) | Confirmed. Open when one name starts another | 13 |
+| 24 | Where the variables and the block table start | At the next multiple of 16, always (section 3) | Confirmed in the 35 files | |
+| 25 | The chunks of an image under 64 rows | None observed. Three rules fit what was, and 48 rows give 32 and 16 by one of them only (section 10) | Open | 9, 10 |
+| 26 | `GA8 ` in lzfse: byte order and row padding | Grey, then alpha. The rows' padding to 32 bytes does not show at T9's width (section 10) | Order confirmed, padding inferred | 8, 10 |
+| 27 | A colour PNG whose pixels are all grey | None observed (section 1) | Open | 17 |
+| 28 | 2 and 4-bit palettes with more than two colours | None observed (section 1) | Open | 18 |
+| 29 | A colour with alpha below 1, or a component outside 0 to 1 | None observed, in 608 colours (section 10) | Open | 11, 12 |
+| 30 | Names that are not ASCII, or are over 127 bytes | None observed (section 10) | Open | 19, 20 |
+| 31 | Two names of one catalog with the same `NameIdentifier` | None observed (section 7) | Open | 21 |
+| 32 | A tree without entries | None observed (section 3) | Open | No catalog is known to give one |
+| 33 | An app icon set not named `AppIcon` | None observed (section 1) | Open | 14, 15 |
+| 34 | The version numbers with another Xcode | One Xcode build observed (section 4) | Open | The format-watch run |
+| 35 | The `info` values that `actool` accepts | Author `xcode` with version 1 (section 1) | Confirmed for that pair, open for any other | 23 |
+
 **The closed list's edge (section 1), in R5:** an `sRGB` chunk, empty slots, `gAMA` 1/2.2 and exact 16-bit expansions change nothing; an ICC profile does. *Catalogs:* S, O, X3, X1, X2. *Status:* confirmed for those inputs.
 
 **Determinism:** N and P, the same catalog compiled twice, gave byte-identical files. *Status:* confirmed for a catalog without appearances.
@@ -783,6 +839,21 @@ All of them: not interlaced and without `tRNS`.
 3. **A catalog with no image** (and no colour): as `actool` does in EMPTY, NOIMG and NOIMG-APP, no `Assets.car`, no loose PNG and an empty partial `Info.plist`. As in EMPTY-APP, a missing app icon set is an error with a clear message. An app icon set that names no file also gives a warning that the app will have no icon (section 2).
 4. **Case (g) at 2 and 4 bits:** only black and white samples are in scope. Other levels are out until observed (section 1).
 
+### The limits for step 4 (the maintainer, 2026-12-23)
+
+Only the deployment target 15.0, only colours with alpha 1, only ASCII names up to 127 bytes, at most 255 blocks, and the shorter name first, all until observed. Section 1, "Until observed", holds them with what was observed. The form of a larger block table is now known (question 22), but the limit of 255 stands until the maintainer lifts it.
+
+### Left for the maintainer
+
+No run has shown these, and no decision names them. Until one does, this file does not say whether they are in scope:
+1. **An app icon set with a name other than `AppIcon`,** as apps with several flavours have, and a second app icon set in the catalog.
+2. **An iPad-only app** (`ipad` alone).
+3. **An `info` with an author other than `xcode`,** or a `Contents.json` without `info`.
+4. **A colour PNG whose pixels are all grey.** The closed list lets it in by its colour type, and `actool` may store it in another pixel format than the compiler does (question 27).
+5. **A 2 or 4-bit palette with more than two colours.** Case (f) lets it in, on evidence from two colours (question 28).
+
+Section 15's last list holds a catalog for each.
+
 ### Flutter's default launch image
 
 **The image:** three PNGs of one pixel (`LaunchImage.png`, `@2x`, `@3x`), 8-bit grey with alpha, the pixel fully clear, with no chunk beside `IHDR`, `IDAT` and `IEND` (flutter_template_images 5.0.0). `actool` stores it as three `GA8 ` renditions that are not opaque, in deepmap2 [R3, R4].
@@ -807,16 +878,17 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 
 ### What still blocks the B side
 
-**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8), and nothing is left for the maintainer to decide before them. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
+**Nothing blocks work order step 4** (the container, the catalog blocks and the reader; ADR-0018, section 8). Step 5 (reading the catalog) needs the maintainer's answers to "Left for the maintainer", above, for the inputs named there and for nothing else. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
 
 **What goes to the cloud job only until it is observed:**
 - opaque grey, and with it case (g);
 - 2 and 4-bit greys with levels between black and white;
 - a file that no `Contents.json` names (a `README.md` in a set folder aside), and a folder other than the top one without `Contents.json`;
 - a set that names no file beside sets that have something to store;
-- two sets with one name.
+- two sets with one name;
+- a catalog past one of the four limits of section 1, "Until observed".
 
-Section 15's last list holds the catalogs that answer all but the last.
+Section 15's last list holds the catalogs that answer them.
 
 The B side implements milestone 1 in the order of ADR-0018, section 8: the single-size icon set, image sets and colour sets first, then the per-size icon set.
 
@@ -824,6 +896,7 @@ The B side implements milestone 1 in the order of ADR-0018, section 8: the singl
 - the acceptance of winCode's own identifiers (decision 1);
 - the acceptance of step A's uncompressed blocks (question 2);
 - the per-size step's open points (section 9);
+- the acceptance of winCode's chunk cut on small images (section 10);
 - questions 13 to 15.
 
 **The one gap without a planned answer:** no planned build carries a per-size icon set, because builds 21 and 22 are single-size (ADR-0018, section 4). Until a build with one is Proven, a per-size set is compiled only for an app that has opted in, and the default flip covers the single-size set alone. Which build carries a per-size set, and when, is open.
@@ -874,13 +947,39 @@ Inputs that the closed list does not include are in the same run as X1 (16 bits 
 
 ### To carry in the first compare-mode run
 
-So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with C and A as controls. winCode refuses every one of them, so the run keeps `actool`'s files and `assetutil` dumps and compares nothing of winCode's with them. A case then moves into scope by the rule of section 14, "The decision after R6".
+So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with A, C, H, K, N and T1 as controls. L and Q are compared as R5 recorded them. The run keeps `actool`'s files and `assetutil` dumps for all of them. A case then moves into scope by the rule of section 14, "The decision after R6". No run is prepared yet.
 
-| Catalog | Compared with | Answers |
-| --- | --- | --- |
-| A single-size app icon in 8-bit opaque grey, with several levels | its source, decoded (lzfse, as for T9) | the bytes per pixel and the row length of opaque `GA8 ` in lzfse |
-| Image sets of 2-bit and 4-bit grey that hold every level, each with an 8-bit grey image of the same levels (× 85 and × 17) | the 8-bit one, byte for byte | the levels between black and white |
-| C with one more PNG in the set folder, which no `Contents.json` names | C | whether the file changes anything |
-| C with a `.DS_Store` in the top folder and in the set folder | C | the same |
-| C with its image set moved into a subfolder without `Contents.json` | C | whether the folder counts, and the asset's name |
-| An app catalog with a colour set and an app icon set that names no file | A | whether the empty set adds anything to `Assets.car` or to the partial `Info.plist` |
+**Out of scope today,** so winCode refuses them and nothing of its own is compared:
+
+| | Catalog | Compared with | Answers |
+| ---: | --- | --- | --- |
+| 1 | A single-size app icon in 8-bit opaque grey, with several levels | its source, decoded (lzfse, as for T9) | the bytes per pixel and the row length of opaque `GA8 ` in lzfse |
+| 2 | Image sets of 2-bit and 4-bit grey that hold every level, each with an 8-bit grey image of the same levels (× 85 and × 17) | the 8-bit one, byte for byte | the levels between black and white |
+| 3 | C with one more PNG in the set folder, which no `Contents.json` names | C | whether the file changes anything |
+| 4 | C with a `.DS_Store` in the top folder and in the set folder | C | the same |
+| 5 | C with its image set moved into a subfolder without `Contents.json` | C | whether the folder counts, and the asset's name |
+| 6 | An app catalog with a colour set and an app icon set that names no file | A | whether the empty set adds anything to `Assets.car` or to the partial `Info.plist` |
+| 7 | A colour set and an image set, both named `Image` | A, C | what two sets with one name give |
+| 8 | A per-size app icon set with Flutter's 19 entries, every icon grey with alpha | its sources, decoded | the row padding of `GA8 ` in lzfse: M's 180 px icon is stored on its own in lzfse, and 2 × 180 = 360 bytes is no multiple of 32. Also whether atlases of grey icons are `GA8 ` |
+| 9 | A per-size app icon set with two entries: phone `20x20` at 2x (40 px) and phone `29x29` at 3x (87 px) | its sources, decoded | the chunk cut of small images. In M a 60 px icon alone on its page gave a page of 64 × 64, so these should give pages of 44 and 91 rows (inferred). At 44 rows the three rules of section 10 differ |
+| 10 | N, and an image set of grey with alpha, 50 × 48 pixels, each at the deployment targets 13.0, 15.0 and the newest the SDK supports (26.5 with Xcode 26.6's iphoneos SDK [R1]) | the same catalog at 15.0 | what the target changes besides its own field: the header's numbers, `KEYFORMAT`, the compression, the loose PNGs. If a target gives lzfse for image sets, they also show the chunk cut at 48 rows and the row padding of `GA8 ` (2 × 50 = 100 bytes) |
+| 11 | A with alpha 0.5 | A | how such an alpha is stored, and whether it changes the other components |
+| 12 | A with a component of 1.2 and one of −0.1 | A | whether `actool` refuses, clamps or stores them |
+
+**Not observed, but not refused by a rule of this file,** or at the edge of a limit. Where winCode compiles one, compare mode compares it as any other. A limit of section 1 still holds for those it covers:
+
+| | Catalog | Compared with | Answers |
+| ---: | --- | --- | --- |
+| 13 | Two colour sets, `Badge` and `BadgeLarge` | A | the order when one name starts the other |
+| 14 | K with its app icon set named `BrandIcon`, asked for by that name | K | the names of the loose PNGs and the values in the partial `Info.plist` |
+| 15 | K with a second app icon set, `BrandIcon`, that is not asked for | K | whether the second set is stored, and whether it gives loose PNGs |
+| 16 | K with `--target-device ipad` alone, an iPad-only app | K, L | the renditions, the loose PNGs and the partial `Info.plist` |
+| 17 | H's levels as an RGB PNG, and T1's pixels as an RGBA PNG | H, T1, byte for byte | whether grey pixels in a colour PNG are stored as `GA8 ` or as `ARGB` |
+| 18 | A 2-bit palette image with 4 colours and a 4-bit one with 16, each with an 8-bit image of the same pixels | the 8-bit one, byte for byte | palettes with more than two colours |
+| 19 | A with a set name that is not ASCII, and C with such a file name | A, C | how the name is stored, in the facet and in the header |
+| 20 | A with a set name of 127 and of 130 bytes, and C with file names of those lengths | A, C | what happens at the end of the 128-byte field |
+| 21 | Two colour sets, `ColourA` and `c354`. R5 gave both the identifier 5976 | A, Q | what `actool` does when two names of one catalog get the same identifier |
+| 22 | 49 colour sets: Q's `c000` to `c048` | Q | the count of the block table just past 255 blocks. The file has 258, and the rule of section 3 gives 264 pairs |
+| 23 | A with another `author`, and A without `info` | A, byte for byte | whether `info` changes anything |
+
+**No catalog answers these:** a tree without entries, because none is known to give one; and the version numbers of another Xcode, which the format-watch run shows.
