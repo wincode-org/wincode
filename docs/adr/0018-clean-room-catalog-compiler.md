@@ -7,6 +7,8 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
 
 **Amended on 2026-12-22** with the maintainer's three decisions after the observation run (the spec, section 14, "Decisions after R5"). The compiler gives each name its own identifier (section 2). The per-size icon set is milestone 1's second step, without atlases (sections 1, 2 and 8). The closed list gains two exact PNG cases (section 1). The observation run is made (section 7).
 
+**Amended on 2026-12-23** with the maintainer's decision after a second, smaller observation run (the spec, section 14, "The decision after R6"). The closed list gains the exact PNG cases which that run showed to change nothing (section 1).
+
 ## Context
 
 - **Every catalog needs a Mac today.** The cloud job of ADR-0016 runs Apple's `actool` on a macOS runner and makes every compiled asset catalog of the app: the app catalog, the package catalogs, and the two loose icon PNGs next to the app's `Assets.car`. Build 18 made those files Proven. The pure lane of ADR-0017 takes them from the job, and `assembleApp` refuses a `.car` that anything else made. So any new app, and any change of an app's icon, costs a macOS run and the maintainer's `RUN`.
@@ -51,7 +53,11 @@ Design only. Nothing is built and nothing has run for it. The decisions below we
   - In scope since 2026-12-22, and only these exact cases, which the observation run showed `actool` to ignore:
     - an 8-bit RGB PNG, not interlaced, whose only colour chunk is `gAMA` 45,455 (1/2.2);
     - a 16-bit RGB PNG, not interlaced, with no colour chunk, every sample an exact copy of an 8-bit value (read as its high byte).
-  - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA` with another value or beside another colour chunk, `cHRM` without `sRGB`, and APNG.
+  - In scope since 2026-12-23, by one rule: `actool`'s output is byte-identical to that of the 8-bit or plain control, and only for the exact colour type and chunks observed. The spec, section 1, lists them with their values, as cases (c) to (i), all without interlacing or `tRNS`:
+    - an 8-bit RGB PNG with `gAMA` 45,455 beside `sRGB`, beside `sRGB` and the sRGB `cHRM`, or beside that `cHRM` alone;
+    - a palette or grey PNG of 1, 2 or 4 bits;
+    - an 8-bit RGB PNG with `sBIT` (8, 8, 8 or 5, 6, 5), or with an `eXIf` that holds only orientation 1.
+  - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, colour type or combination, and APNG.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
@@ -219,8 +225,9 @@ Third-party CgBI readers and writers that do not say how their authors learned t
 ## 7. Observe, then the spec, then code
 
 Before any compiler code there is one observation run: `RUN`, the private test repository, about 3 to 4 macOS minutes, run by the maintainer from the Actions page.
-- `actool` compiles generated catalogs, each differing from another in one thing. The list is in the spec, "The observation run".
+- `actool` compiles generated catalogs, each differing from another in one thing. The list is in the spec, section 15.
 - The artifact stays private. The spec records what it shows.
+- A second, smaller run on 2026-12-23 (R6: PNG inputs and empty catalogs) followed the same rules.
 - The B side starts only when the spec's milestone 1 sections have no blocking open question.
 
 Compare mode, the format-watch runs and the two Proven builds come after, each with its own `RUN` or `UPLOAD`.

@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 1, 2026-12-22. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. This draft adds the observation run of ADR-0018, section 7 (R5), whose answers are in section 14, and the maintainer's decisions of 2026-12-22 that followed it (section 14, "Decisions after R5"). With them, nothing blocks the B side's start on the single-size icon set (section 14, "What still blocks the B side").
+Status: draft 2, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. This draft adds a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of 2026-12-23 on the closed list. The answers and the decisions are in section 14. Nothing blocks the start of work order step 4, the container, the catalog blocks and the reader (section 14, "What still blocks the B side").
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -16,7 +16,8 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 | R2 | Run 40176056812, the same plus a launch colour and a launch image | [assets-car-launch-assets.md](assets-car-launch-assets.md) |
 | R3, R4 | The capture run 44903169894 and the proof run 47323376814 | [assets-car-recipe.md](assets-car-recipe.md) |
 | R5 | The observation run: oracle workflow run 51082625614 (2026-12-22, commit `8f1243d` of the private test repository's observation branch, Xcode 26.6 (17F113), `actool` 24765). Its job compiled the 22 generated catalogs of section 15 (A to Q, S, X1 to X3) with the cloud job's recipe; `actool` exited 0 for all 22. Inputs regenerated from the same generator are byte-identical to the run's (685 files) | Private: the artifact (outputs and `assetutil` dumps). The generator is in the private test repository |
-| T | The A side's reader of these files: a private tool, written test first at two seams (reading a file; decoding an lzfse rendition with L's tool, built from source). Its tests check it against S1's values recorded here and against every `assetutil` dump of R5, and it stops on any byte it cannot account for | Private, outside every repository |
+| R6 | The second observation run: oracle workflow run 51264961054 (2026-12-23, commit `64eaa31` of the private test repository's second observation branch, Xcode 26.6 (17F113), `actool` 24765). Its job compiled the 29 generated catalogs of section 15, "The second run", with R5's recipe. `actool` exited 0 for 28 and 1 for EMPTY-APP; 25 gave an `Assets.car`. Its control C is byte-identical to R5's C. Inputs regenerated from the same generator are byte-identical to the run's (82 files) | Private, as R5's |
+| T | The A side's reader of these files: a private tool, written test first at two seams (reading a file; decoding an lzfse rendition with L's tool, built from source). Its tests check it against S1's values recorded here and against every `assetutil` dump of R5 and R6, and it stops on any byte it cannot account for | Private, outside every repository |
 | L | Apple's open-source lzfse, https://github.com/lzfse/lzfse, BSD-3-Clause | Public |
 | A1 | Apple's `actool(1)` and `assetutil(1)` manual pages | Public |
 | A2 | Apple's Asset Catalog Format Reference (2018), for `Contents.json` | Public |
@@ -28,7 +29,7 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 **Marks:**
 - **Observed:** read directly from the bytes.
 - **Inferred:** follows from observed numbers by arithmetic or comparison, with the check given.
-- **Confirmed:** checked by T on every file where it applies: the 22 of R5 and the 2 of S1 ("24 catalogs"), against `assetutil`'s dump where it reports the field.
+- **Confirmed:** checked by T on every file where it applies: the 22 of R5 and the 2 of S1 ("24 catalogs"), against `assetutil`'s dump where it reports the field. T read R6's 25 files too, without a stop, and every rule this file states for "the 24 catalogs" holds in them as well. The two exceptions, TLV 1006 and the row length of `GA8 `, are described in section 10.
 - **Open:** not known; section 14 says what answers it.
 
 No observed file and no excerpt of one is in this repository. Only facts about them are, as text.
@@ -54,42 +55,74 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
-**PNG files** (ADR-0018, section 1, as amended on 2026-12-22):
+**PNG files** (ADR-0018, section 1, as amended on 2026-12-22 and 2026-12-23):
 - **8 bits per channel:** any colour type, interlaced or not, with no colour chunk, or only an `sRGB` chunk.
-- **Exactly two more cases**, the two that R5 observed:
-  - **(a)** an 8-bit RGB PNG (colour type 2), not interlaced, whose only colour chunk is `gAMA` with the value 45,455;
-  - **(b)** a 16-bit RGB PNG (colour type 2), not interlaced, with no colour chunk, in which every sample is an exact copy of an 8-bit value: its two bytes are equal (v × 257). The compiler reads such a sample as its high byte.
+- **Nine more cases,** each exactly as it was observed. In each one, `actool`'s whole `Assets.car` is byte-identical to that of the plain control. None is interlaced and none has a `tRNS`. "Chunks" are those beside `IHDR`, `IDAT`, `IEND` and the passed-over ones below.
+
+| Case | Colour type and bits | Chunks | Observed as |
+| --- | --- | --- | --- |
+| (a) | RGB, 8 | `gAMA` 45,455 | X3 = C |
+| (b) | RGB, 16, every sample an exact copy of an 8-bit value: its two bytes are equal (v × 257). The compiler reads the high byte | none | X1 = C |
+| (c) | RGB, 8 | `sRGB` with intent 0, and `gAMA` 45,455 | SG = C |
+| (d) | RGB, 8 | `sRGB` with intent 0, `gAMA` 45,455, and `cHRM` with the sRGB values: 31,270, 32,900, 64,000, 33,000, 30,000, 60,000, 15,000, 6,000 | SGC = C |
+| (e) | RGB, 8 | `gAMA` 45,455 and the same `cHRM`, without `sRGB` | GC = C |
+| (f) | palette, 1, 2 or 4 | `PLTE` | P1 = P2 = P4 = P8 |
+| (g) | grey, 1, 2 or 4 | none | G1 = G2 = G4 = G8 |
+| (h) | RGB, 8 | `sBIT` holding 8, 8, 8 or 5, 6, 5 | SBIT8 = SBIT565 = C |
+| (i) | RGB, 8 | `eXIf` holding exactly one entry, orientation 1: the 26 bytes `4D 4D 00 2A 00 00 00 08 00 01 01 12 00 03 00 00 00 01 00 01 00 00 00 00 00 00` | EXIF1 = C |
+
+  The limits of what was seen: the palette of (f) had two colours, and the grey of (g) was only black and white. The levels between them, at 2 and 4 bits, follow the PNG specification's scaling to 8 bits [P] (level × 85 and level × 17), and no observation shows `actool` doing the same.
 - **Everything else goes to the cloud job:**
-  - `gAMA` with another value, or with another colour type, or with `cHRM`, `iCCP` or `sRGB` beside it;
+  - `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, with another colour type, or in any combination not in the table;
   - a 16-bit PNG of another colour type, or with any sample whose two bytes differ;
-  - any ICC profile.
+  - any ICC profile;
+  - any of the nine cases in an interlaced file, or with a `tRNS`.
 
-  None of these was observed.
+  Two inputs of this list were observed, and both change the output: an ICC profile (X2) and an `eXIf` with a rotation (EXIF6). The others were not observed.
 
-**PNG chunks and sizes.** These are the maintainer's decisions of 2026-12-22, merged with the PNG code (#80). They are choices, not observations.
-- **Read:** `IHDR`, `PLTE` (in a palette image), `tRNS`, `sRGB`, `gAMA`, `IDAT` and `IEND`.
+**Corrected in draft 2:** draft 1 said that `gAMA` with `cHRM` beside it had not been observed. It had. The 1,024 px icon of Flutter's template (flutter_template_images 5.0.0) is an 8-bit RGB PNG with exactly the two chunks of case (e), and R3 and R4 compiled it. Its rendition decodes to exactly the source's pixels. GC now shows the same with a control. The template's other 14 icons are 8-bit palette PNGs without a colour chunk, so all 15 icon files are in scope.
+
+**PNG chunks and sizes.** These are the maintainer's decisions of 2026-12-22, merged with the PNG code (#80), with the cases that 2026-12-23 added. They are choices, not observations.
+- **Read:** `IHDR`, `PLTE` (in a palette image), `tRNS`, `sRGB`, `gAMA`, `IDAT` and `IEND`. Since 2026-12-23 also `cHRM`, `sBIT` and `eXIf`, only in the cases above.
 - **Passed over, whatever they hold:** `pHYs`, `tEXt`, `zTXt`, `iTXt`, `tIME`, `bKGD`, `hIST` and `sPLT`.
 - **Any other chunk** puts the PNG out of scope, and the reason names it.
 - **Also out of scope:**
-  - a grey or palette image of 1, 2 or 4 bits (for a palette image, "8 bits per channel" above includes its indices);
   - a `PLTE` in an RGB or RGBA image;
-  - a `tRNS` in either of the two extra cases, (a) and (b);
   - bytes after `IEND`;
   - more than 64,000,000 pixels (width × height).
 
-**What R5 showed about inputs at the edge of that list** (each against C, one opaque 48 × 48 RGB PNG at 1x):
+**What R5 and R6 showed about inputs at the edge of that list** (each against C, one opaque 48 × 48 RGB PNG at 1x, unless the row says otherwise):
 
 | Input | Result | Status |
 | --- | --- | --- |
 | S: C with an `sRGB` chunk | The whole `Assets.car` is byte-identical to C's | Confirmed: `actool` ignores it, so it stays in scope |
 | O: C with an empty 2x and 3x slot | Byte-identical to C's | Confirmed: empty slots add nothing |
-| X3: C with `gAMA` 45,455 (1/2.2) and no `sRGB` | Byte-identical to C's | Confirmed for that one gamma value only. In scope since 2026-12-22, as case (a) above |
-| X1: C at 16 bits per channel, each sample the 8-bit value × 257 | Byte-identical to C's | Confirmed for samples that are exact 8-bit expansions only. In scope since 2026-12-22, as case (b) above. How other 16-bit values become 8-bit is not shown |
+| X3: C with `gAMA` 45,455 (1/2.2) and no `sRGB` | Byte-identical to C's | Confirmed for that one gamma value only. Case (a) |
+| X1: C at 16 bits per channel, each sample the 8-bit value × 257 | Byte-identical to C's | Confirmed for samples that are exact 8-bit expansions only. Case (b). How other 16-bit values become 8-bit is not shown |
 | X2: C with an ICC profile with Display P3 primaries | Two renditions: an 8-bit sRGB one, and a 16-bit one (`ARGB-16`, colour space extended sRGB) keyed `DisplayGamut` 1 (P3) | Confirmed: the profile is not ignored, so ICC profiles stay out of scope |
 | H: C as an 8-bit grey PNG | One rendition with the pixel format `GA8 ` (`assetutil`: Gray, colour space gray gamma 22) | Confirmed |
 | I: C as a palette PNG | One ARGB rendition, like C's | Confirmed |
+| SG, SGC, GC: C with `gAMA` 45,455 beside `sRGB`, beside `sRGB` and `cHRM`, and beside `cHRM` | All three byte-identical to C's | Confirmed for those values. Cases (c), (d), (e) |
+| P1, P2, P4: a two-colour palette image with 1, 2 and 4-bit indices, against P8, the same pixels with 8-bit indices | All three byte-identical to P8's | Confirmed. Case (f) |
+| G1, G2, G4: a black and white image as 1, 2 and 4-bit grey, against G8, the same pixels at 8 bits | All three byte-identical to G8's | Confirmed for black and white. Case (g) |
+| SBIT8, SBIT565: C with `sBIT` 8, 8, 8 and 5, 6, 5 | Both byte-identical to C's | Confirmed. Case (h) |
+| EXIF1: C with `eXIf` orientation 1 | Byte-identical to C's | Confirmed. Case (i) |
+| EXIF6: C with `eXIf` orientation 6 (a quarter turn) | One byte differs from C's: TLV 1006 holds 6 instead of 1 (section 10). The size and the payload are C's, so the pixels are stored as the file has them, not turned. The image can show it: any turn or flip changes at least 2,256 of its 2,304 pixels | Confirmed. Out of scope |
 
-The maintainer moved X3's and X1's exact cases into the closed list on 2026-12-22, and nothing beyond them (ADR-0018, section 1).
+**Transparency** (R6; each a 48 × 48 image, confirmed against `assetutil`). The pixel formats are those of section 10:
+
+| Input | Pixel format | Opaque |
+| --- | --- | --- |
+| T1: grey with alpha, with clear, partly clear and solid pixels | `GA8 ` | no |
+| T2: grey with alpha, every pixel solid | `GA8 ` | yes |
+| T3: grey with a `tRNS` level that some pixels have | `GA8 ` | no |
+| T4: grey with a `tRNS` level that no pixel has | `GA8 ` | yes |
+| T5: C's colours as RGBA, every pixel solid | ARGB, and the whole file is C's | yes |
+| T6: RGB with a `tRNS` colour that some pixels have | ARGB | no |
+| T7: C with a `tRNS` colour that no pixel has | ARGB, and the whole file is C's | yes |
+| T8: a palette with `tRNS`: clear, partly clear and solid entries | ARGB | no |
+
+So the pixels decide whether a rendition is opaque. That the file has an alpha channel or a `tRNS` does not matter.
 
 **Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3].
 
@@ -108,6 +141,17 @@ The image set and the colour set produce no loose file and no key in the partial
 - `Assets.car` holds only the phone renditions: one Icon Image and one MultiSized Image. L's Icon Image is byte-identical to K's phone one.
 - Both loose PNGs are still written, the `~ipad` one included, and both are byte-identical to K's.
 - In the partial `Info.plist`, `CFBundleIcons~ipad` keeps both `CFBundleIconFiles` and loses `CFBundleIconName`. `CFBundleIcons` is unchanged.
+
+**When a catalog holds no image** (R6; confirmed). No `Assets.car` and no loose PNG is written, and the partial `Info.plist` is an empty dictionary:
+
+| Catalog | `actool` |
+| --- | --- |
+| EMPTY: no set, and no app icon name asked for | exits 0, without a message |
+| NOIMG: one image set, whose three slots name no file | exits 0, without a message |
+| NOIMG-APP: an app icon set and an image set, no slot naming a file, compiled as the app's | exits 0, without a message |
+| EMPTY-APP: no set, compiled as the app's | exits 1. The error says, in this file's words, that no catalog it was given holds an app icon set, a stickers icon set or an icon stack with the name asked for (`AppIcon`) |
+
+So `actool` checks that the set of the app icon's name exists, not that it holds an image. What the compiler does with such a catalog is not decided (section 14, question 21).
 
 **The loose PNGs' pixels** (R5; confirmed by decoding them against the generated sources):
 - **Single-size set (K, K2, N):** they match no source file, so `actool` downscales the 1,024 px image, as section 11 expected.
@@ -407,13 +451,13 @@ The table below gives S1's values. What R5 adds follows it.
 - **Offset 8 (flags)** is 16 exactly on the image sets' renditions: the ones for which `assetutil` prints `Template Mode`. It is 0 on every other kind. It does not carry opacity (G, an image with transparency, has 16, like C).
 - **Offset 24 (pixel format)**, the letters read as a LE u32:
   - `ARGB`: 4 bytes a pixel, `assetutil` ARGB;
-  - `GA8 `: `assetutil` Gray, for the opaque grey image H. 1 byte a pixel, inferred from its row length (48 pixels, 64 bytes);
+  - `GA8 `: `assetutil` Gray (colour model Monochrome), for every grey input: plain grey, grey with alpha and grey with a `tRNS` (H in R5; T1 to T4, T9 and G1 to G8 in R6). How many bytes a pixel takes depends on the compression and on the opacity ("Row length" and "The pixels" below);
   - `RGBW`: `assetutil` ARGB-16. 8 bytes a pixel, inferred from its row length (48 pixels, 384 bytes).
 
   0 for colours and size lists.
 - **Offset 28 (colour space):**
   - 1 srgb;
-  - 2 gray gamma 22 (H);
+  - 2 gray gamma 22 (every `GA8 ` rendition);
   - 4 extended srgb (X2's P3 variant);
   - 0 for colours and size lists, whose colour space is in their payload.
 - **Offset 36 (layout):**
@@ -433,12 +477,12 @@ The table below gives S1's values. What R5 adds follows it.
 | 1001 | 20 | u32 1, 0, 0, 1,024, 1,024 | u32 1, 0, 0, 96, 96 | Open: one rectangle, x 0, y 0, the full size? |
 | 1003 | 28 | u32 1, 0, 0, 0, 0, 1,024, 1,024 | u32 1, 0, 0, 0, 0, 96, 96 | Open |
 | 1004 | 8 | u32 0, then the float32 1.0 | the same | Open |
-| 1006 | 4 | 1 | 1 | Open |
+| 1006 | 4 | 1 | 1 | The orientation, as `eXIf` numbers it (R6, below) |
 | 1007 | 4 | 4,096 | 384 | Inferred: bytes per row of ARGB pixels (width × 4) |
 
 Colours and MultiSized Images have two: 1004 (8 zero bytes) and 1006 (u32 1).
 
-**The TLVs across R5** (confirmed on every rendition of the 24 catalogs; no other type and no other value occurs):
+**The TLVs across R5** (confirmed on every rendition of the 24 catalogs; no other type and no other value occurs in them. R6 adds one value, 6 in TLV 1006):
 
 | Type | Bitmap (layout 12) | Reference (1003) | Atlas (1004) | Colour, size list |
 | ---: | --- | --- | --- | --- |
@@ -451,7 +495,20 @@ Colours and MultiSized Images have two: 1004 (8 zero bytes) and 1006 (u32 1).
 
 The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones.
 
-**Row length (TLV 1007):** the pixel bytes of one row (4 × width for ARGB, 1 × for `GA8 `, 8 × for `RGBW`) rounded up to a multiple of 32. Inferred, and it holds for all 40 values in the 24 catalogs (36 in R5, 4 in S1): for example 4 × 700 = 2,800 gives 2,816; 4 × 180 = 720 gives 736; 4 × 122 = 488 gives 512; 1 × 48 = 48 gives 64. Where it is longer than the pixels, the decoded rows of lzfse payloads end with zero bytes (confirmed).
+**The orientation (TLV 1006)** is the orientation of the PNG's `eXIf` chunk, and 1 without one. Confirmed for 1 and 6 (EXIF1 and EXIF6 against C); the other values were not observed. `assetutil` does not report it. A writer in milestone 1 always writes 1, because a rotation is out of scope (section 1).
+
+**Row length (TLV 1007):** the width times the bytes below, rounded up to a multiple of 32. Inferred, and it holds for all 66 values (36 in R5, 4 in S1, 26 in R6):
+
+| Pixel format | In lzfse | In deepmap2 (and rle, for `ARGB`) |
+| --- | --- | --- |
+| `ARGB` | 4 | 4 |
+| `GA8 `, not opaque | 2 (T9) | 4 (T1, T3) |
+| `GA8 `, opaque | **not observed** | 1 (H, T2, T4, G1 to G8) |
+| `RGBW` | not observed | 8 (X2) |
+
+- **Examples:** 4 × 700 = 2,800 gives 2,816; 4 × 180 = 720 gives 736; 4 × 122 = 488 gives 512; 1 × 48 = 48 gives 64; 2 × 1,024 = 2,048 stays 2,048.
+- **In lzfse it is the length of a decoded row.** Where it is longer than the pixels, the decoded rows end with zero bytes (confirmed).
+- **A deepmap2 row length does not tell the lzfse one:** for grey with transparency it is 4 × the width in one and 2 × in the other. So the 1 of an opaque grey image in deepmap2 says nothing certain about lzfse (section 14, "What still blocks the B side").
 
 **The link (TLV 1010), on a reference:**
 
@@ -480,15 +537,18 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 
 | Field | Value | Status |
 | --- | --- | --- |
-| First u32 | Flags. **Value 2: opaque.** It is set exactly on the renditions `assetutil` calls `Opaque`, 36 of 36 in R5. **Value 1:** set exactly on the lzfse payloads, 19 of 19 (17 in R5, 2 in S1), and on no other | Value 2 confirmed; value 1 inferred |
+| First u32 | Flags. **Value 2: opaque.** It is set exactly on the renditions `assetutil` calls `Opaque`, 36 of 36 in R5 and 26 of 26 in R6. **Value 1:** set exactly on the lzfse payloads, 21 of 21 (17 in R5, 2 in S1, 2 in R6), and on no other. The values add up: an opaque lzfse payload has 3 | Value 2 confirmed; value 1 inferred |
 | Second u32 | The compression: 1 rle, 4 lzfse, 11 deepmap2 | Confirmed against `assetutil` on every one |
 | Third u32 | lzfse: the number of chunks. rle and deepmap2: the length of the body that follows these 16 bytes | Confirmed by the byte count |
 | lzfse body | That many chunks, each `KCBC`, u32 0, u32 0, u32 the chunk's rows, u32 the stream's length, then one whole lzfse stream [L] of that length, which ends with `bvx$`. The chunks end exactly at the payload's end | Confirmed; the two zero fields' meaning is open |
 
-**How `actool` cuts a payload into chunks** (inferred from all 19 lzfse payloads):
+**What makes a rendition opaque** (R5, R6; confirmed): every pixel is fully solid. An alpha channel or a `tRNS` in the file does not matter when no pixel uses it (section 1, "Transparency").
+
+**How `actool` cuts a payload into chunks** (inferred from all 21 lzfse payloads):
 - **The cut:** ⌊height / 3⌋ rows a chunk, and one more chunk for the remainder when there is one. 1,024 rows give 341, 341, 341 and 1; 102 give 34 three times; 184 give 61, 61, 61 and 1.
 - **The exception:** the one 64-row atlas page has two chunks of 32.
-- **What decides that** (a floor of 32 rows a chunk, for example) is open: one case.
+- **One rule fits all 8 heights seen** (64, 102, 126, 170, 180, 184, 272 and 1,024): a chunk has max(32, ⌊height / 3⌋) rows, and the last chunk has what remains. Inferred, and the 32 rests on the one 64-row case. The compiler cuts by this rule.
+- **Below 64 rows nothing was observed.** The rule gives an image of up to 32 rows one chunk.
 
 **Each chunk decompresses** with L's reference tool to exactly its rows × the row length (TLV 1007) bytes. Confirmed for every chunk.
 
@@ -496,12 +556,13 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 - **No layout was assumed:** all 24 orders of the 4 stored bytes and 3 alpha modes (straight, premultiplied and rounded, premultiplied and truncated) were tried.
 - **Byte order:** each pixel is stored **B, G, R, A**. It is the only one of the 24 orders that reproduces S1's icon source, and it holds for every icon of M.
 - **Premultiplication:** colours are **premultiplied by alpha, rounded**: stored = (c × a + 127) ÷ 255, integer division. On K2's icon, with transparent pixels, that is the only one of the 72 combinations that reproduces the source exactly, for both of its renditions. An opaque image cannot tell the alpha modes apart.
+- **Grey with alpha (`GA8 `, not opaque, in lzfse):** 2 bytes a pixel, **grey, then alpha**, the grey premultiplied by alpha and rounded with the same formula. Confirmed on T9's two renditions, whose pixels are clear, partly clear and solid: of the 6 combinations tried (2 orders, 3 alpha modes), it is the only one that reproduces the source exactly. The grey value is the PNG's own, with no conversion.
 - **Row order:** rows are stored top down.
 - **Padding:** a row's padding up to the row length is zero bytes.
 
-**Not decoded:** the payloads of the 18 deepmap2 and the one rle renditions. No permitted source describes either, and winCode writes neither (ADR-0018).
+**Not decoded:** the payloads of the 18 deepmap2 and the one rle renditions of R5, and of the 24 deepmap2 ones of R6. For R6 this means: that two inputs are stored alike is shown by equal files, and how T1's and T3's pixels are laid out is not known. No permitted source describes either, and winCode writes neither (ADR-0018).
 
-**The digest** that `assetutil` prints as `SHA1Digest` is the **SHA-256 of the rendition's whole value** (header, TLVs and payload). Confirmed for all 671 renditions of R5. The 32 bytes appear nowhere in the file, so a writer does not store them. C, O, S, X1 and X3 share one digest because their renditions are equal; D's differs because its scale byte does.
+**The digest** that `assetutil` prints as `SHA1Digest` is the **SHA-256 of the rendition's whole value** (header, TLVs and payload). Confirmed for all 671 renditions of R5 and all 28 of R6. The 32 bytes appear nowhere in the file, so a writer does not store them. C, O, S, X1 and X3 share one digest because their renditions are equal; D's differs because its scale byte does.
 
 ## 11. The loose icon PNGs as `actool` writes them (CgBI)
 
@@ -552,6 +613,7 @@ None of them qualifies as a hint source, because none states that it was made fr
 **R5, for an icon with transparency (K2):**
 - `actool` writes the `CgBI` bytes `50 00 20 02` (confirmed, both loose PNGs).
 - The opaque icons write `50 00 20 06`: K, L, M and N.
+- A grey icon with transparency (T9, R6) gives the same form as K2: `50 00 20 02`, colour type 6 (RGBA), the same chunks.
 - The pixels of these loose PNGs are downscaled from the 1,024 px source, so whether they are premultiplied cannot be read from them (the renditions inside `Assets.car` are, section 10).
 
 **Open:**
@@ -578,13 +640,20 @@ Step A writes streams made of `bvx-` blocks and a `bvx$`; build 21 carries it. S
 | Bitmap compression | lzfse for icons, deepmap2 for image sets | lzfse for every bitmap: uncompressed `bvx-` blocks in build 21 (step A), the ported encoder from build 22 (step B) |
 | Image packing | packs a per-size icon set's icons into atlases (R5, M: 6 atlases, 17 references), and stores one 29 px icon with rle | none: one rendition of its own per icon, lzfse, as section 9 describes for the per-size set. `actool` itself stores some icons so (the 1,024 px and the 180 px ones in M, every single-size icon), so the form is observed. That Apple's readers accept all of a per-size set's icons so is for compare mode |
 | Loose icon PNGs: the form | CgBI for a full-colour icon (S1, section 11); plain palette PNGs for the template's flat placeholder (R3) | a plain PNG [P]: `IHDR` (8 bits, colour type 6, no interlace), `sRGB` (intent 0, as `actool`'s files carry), zlib-compressed `IDAT`, `IEND`. No `CgBI`, `iDOT` or other chunk. Pixels in R, G, B, A order, not premultiplied, as the PNG specification defines |
-| Loose icon PNGs: the pixels, from a single-size set | its own downscale | an area-average downscale, so the pixels differ |
+| Loose icon PNGs: the pixels, from a single-size set | its own downscale | an area-average downscale, by the rules below, so the pixels differ |
 | Block numbering | an order that can vary between compiles (section 3) | one fixed order |
 | `NameIdentifier` | a number derived from the name in a way not known, not unique (section 7) | its own value: 16-bit, not 0, unique within the file, deterministic (section 7; decision of 2026-12-22) |
 
-## 14. Questions and answers, after the observation run (R5)
+**The downscale** (the maintainer's decision of 2026-12-22, merged with the PNG code in #80):
+- **Values:** the sRGB values as they are stored, with no conversion to linear light.
+- **Each new pixel** is the average of the old pixels it covers, each weighted by the part of it that is covered.
+- **Colours are also weighted by alpha,** so a clear pixel's colour does not count.
+- **Integers only, rounded half up,** so every platform gives the same bytes.
+- **A pixel whose alpha comes out as 0** is written as 0, 0, 0, 0.
 
-Each question keeps the number it had in draft 0. **Confirmed**, **inferred** and **open** have the meaning of "How to read this file". The catalogs are those of section 15.
+## 14. Questions and answers, after the observation runs (R5, R6)
+
+Each question keeps the number it had in draft 0. **Confirmed**, **inferred** and **open** have the meaning of "How to read this file". The catalogs are those of section 15. Questions 16 to 21 came up after R5 and are answered by R6.
 
 **Blocking questions of draft 0:**
 
@@ -600,7 +669,7 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 3. **The header fields and TLVs that differ by kind.**
    - *Answer:* field 8 marks image-set renditions, 28 is the colour space and 36 the layout (5 values). 172 is always 1, and the TLVs' values per layout are in section 10.
    - *Catalogs:* all 22, and S1.
-   - *Status:* confirmed as values. **Open:** what 172, 1001, 1003, 1004 and 1006 mean. Each takes one value or one shape per layout in all 24 catalogs, so a writer can write those values.
+   - *Status:* confirmed as values. **Open:** what 172, 1001, 1003 and 1004 mean (1006 is the orientation, question 20). Each takes one value or one shape per layout in all 24 catalogs, so a writer can write those values.
 4. **`NameIdentifier`.**
    - *Answer:* one 16-bit number per name, the same in every catalog. It is not unique: two pairs of names collide. For four-letter names it is linear in the characters (section 7).
    - *Catalogs:* Q and all others.
@@ -635,10 +704,37 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 11. **CgBI with transparency:** the bytes are `50 00 20 02` (section 11). *Catalogs:* K2. *Status:* confirmed. The rest of question 11 stays open, for the later option only.
 12. **Dark appearances:** not covered by R5 (milestone 2). *Status:* open.
 13. **Whether readers need sorted entries, the 16-byte alignment, a block numbering or Apple's tool strings:** `actool` always sorts by the stored key (section 3), aligns blocks to 16 and names itself. Whether readers need any of it is for compare mode. *Status:* open.
-14. **lzfse where `actool` writes deepmap2:** for compare mode. *Status:* open.
+14. **lzfse where `actool` writes deepmap2:** for compare mode, in ARGB and in `GA8 `. *Status:* open.
 15. **Plain loose PNGs at App Store Connect:** build 21 answers it. *Status:* open.
 
-**The closed list's edge (section 1):** an `sRGB` chunk, empty slots, `gAMA` 1/2.2 and exact 16-bit expansions change nothing; an ICC profile does. *Catalogs:* S, O, X3, X1, X2. *Status:* confirmed for those inputs.
+**Questions after R5, answered by R6:**
+
+16. **The pixel format of grey with transparency.**
+    - *Answer:* `GA8 ` in gray gamma 22, for an alpha channel and for a `tRNS` alike. In lzfse: 2 bytes a pixel, grey then alpha, the grey premultiplied and rounded (section 10).
+    - *Catalogs:* T1, T3, and T9 for the bytes.
+    - *Status:* confirmed. **Open:** the same in deepmap2, which winCode does not write.
+17. **What sets the opaque flag.**
+    - *Answer:* the pixels. The flag is set when every pixel is solid, whatever the file's colour type and chunks (section 1, "Transparency").
+    - *Catalogs:* T2 and T5 against T1 for the alpha channel; T4 and T7 against T3, T6 and T8 for `tRNS`.
+    - *Status:* confirmed.
+18. **Palette indices and grey samples of 1, 2 and 4 bits.**
+    - *Answer:* stored as their 8-bit siblings are; the files are byte-identical.
+    - *Catalogs:* P1, P2, P4 against P8; G1, G2, G4 against G8.
+    - *Status:* confirmed for what the images hold: two palette colours, and black and white. **Open:** grey levels between black and white at 2 and 4 bits.
+19. **`gAMA` 45,455 beside `sRGB`, `cHRM` or both.**
+    - *Answer:* no change; the files are byte-identical to C's, as with `sRGB` alone (S).
+    - *Catalogs:* SG, SGC, GC, against C.
+    - *Status:* confirmed for 8-bit RGB and those values.
+20. **`sBIT` and `eXIf`.**
+    - *Answer:* `sBIT` and orientation 1 change nothing. Orientation 6 changes one thing, TLV 1006, which holds the orientation. The pixels are not turned.
+    - *Catalogs:* SBIT8, SBIT565, EXIF1, EXIF6, against C.
+    - *Status:* confirmed for those values. What a reader does with the orientation was not observed.
+21. **Empty catalogs, and sets without images.**
+    - *Answer:* no `Assets.car`, no loose PNG and an empty partial `Info.plist`. It is an error only when the set of the app icon's name does not exist (section 2).
+    - *Catalogs:* EMPTY, EMPTY-APP, NOIMG, NOIMG-APP.
+    - *Status:* confirmed. What the compiler does with such a catalog is for the maintainer to decide, before work order step 5.
+
+**The closed list's edge (section 1), in R5:** an `sRGB` chunk, empty slots, `gAMA` 1/2.2 and exact 16-bit expansions change nothing; an ICC profile does. *Catalogs:* S, O, X3, X1, X2. *Status:* confirmed for those inputs.
 
 **Determinism:** N and P, the same catalog compiled twice, gave byte-identical files. *Status:* confirmed for a catalog without appearances.
 
@@ -651,9 +747,56 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
    - No new observation run is made now.
 3. **The closed list gains exactly two PNG cases:** `gAMA` 45,455 alone on an 8-bit RGB PNG, and a 16-bit RGB PNG whose samples are all exact copies of 8-bit values (section 1). Everything else at that edge still goes to the cloud job.
 
+### The decision after R6 (the maintainer, 2026-12-23)
+
+**The rule:** a case moves into scope only if its output is byte-identical to its 8-bit or plain control's, and only for the exact colour type and chunks observed. Everything else stays with the cloud job.
+
+**What moved,** for the B side to change in `decodePng` (the cases of section 1's table):
+- **(c), (d), (e):** 8-bit RGB with `gAMA` 45,455 beside `sRGB` (intent 0), beside `sRGB` and the sRGB `cHRM`, or beside that `cHRM` alone.
+- **(f):** palette images with 1, 2 or 4-bit indices.
+- **(g):** grey images of 1, 2 or 4 bits.
+- **(h):** 8-bit RGB with `sBIT` 8, 8, 8 or 5, 6, 5.
+- **(i):** 8-bit RGB with an `eXIf` that holds only orientation 1.
+
+All of them: not interlaced and without `tRNS`.
+
+**What did not move:** `eXIf` with a rotation, because its output differs, and every other value, colour type or combination, because none was observed.
+
+### Flutter's default launch image
+
+**The image:** three PNGs of one pixel (`LaunchImage.png`, `@2x`, `@3x`), 8-bit grey with alpha, the pixel fully clear, with no chunk beside `IHDR`, `IDAT` and `IEND` (flutter_template_images 5.0.0). `actool` stores it as three `GA8 ` renditions that are not opaque, in deepmap2 [R3, R4].
+
+**For writing it, the spec has every field:**
+
+| Part | What the compiler writes | From |
+| --- | --- | --- |
+| Keys | scale 1, 2 and 3, element 85, part 181, the name's identifier. The scale mask of its `BITMAPKEYS` entry is 14 | R2, R3, R4 |
+| Header | flags 16, 1 × 1, the scale × 100, `GA8 `, colour space 2, layout 12, the file's name | R3, R4 |
+| TLVs | the five of a bitmap, with row length 32 | R3, R4; 2 × 1 rounded up to 32 gives the same |
+| Payload | `MLEC` flags 1 (lzfse, not opaque), compression 4, one `KCBC` chunk of 1 row | T9; one chunk is inferred (section 10) |
+| Row | 0, 0 (the grey premultiplied by alpha 0, then the alpha), then 30 zero bytes | T9's rule |
+
+Not observed: `GA8 ` in lzfse in an image set, because `actool` uses deepmap2 there. That is question 14, for compare mode.
+
+**For reading its catalog, two things are missing** from the closed list (section 1). Both are for the maintainer to decide, before work order step 5:
+1. **No `Contents.json` in the catalog folder.** Flutter's template has none there (3.47.5, and 3.47.7, the version that R3 and R4 used). Section 1 asks for one.
+2. **A file no `Contents.json` names.** The template puts a `README.md` in `LaunchImage.imageset`. Section 1 says nothing about such files.
+
+R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'s only notice was the one about the 76 × 76 1x icon. Inferred: it accepts both. The run did not keep a listing of its input.
+
+**The whole default catalog** also holds the per-size icon set, so it compiles only after milestone 1's second step.
+
 ### What still blocks the B side
 
-**Nothing blocks the start.** The B side implements milestone 1 in the order of ADR-0018, section 8: the single-size icon set, image sets and colour sets first, then the per-size icon set.
+**Nothing blocks the start of work order step 4** (the container, the catalog blocks and the reader; ADR-0018, section 8). Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
+
+**One gap inside step 4: an opaque grey image.** The closed list lets it in, but no lzfse payload of one was observed: `actool` gave them only in image sets, in deepmap2. Its bytes per pixel in lzfse are not known, and section 10 shows that deepmap2's row length is no guide. So the spec has no form to write for a grey image whose pixels are all solid. Proposed, for the maintainer to decide: until an observation settles it, the writer refuses such an image, and the catalog goes to the cloud job. One more generated catalog would answer it: a single-size app icon in opaque grey. Grey with transparency is not affected.
+
+**Before work order step 5** (reading the catalog), the maintainer decides:
+- a catalog folder without `Contents.json`, and files that no `Contents.json` names (above);
+- what the compiler does with a catalog that holds no image (question 21).
+
+The B side implements milestone 1 in the order of ADR-0018, section 8: the single-size icon set, image sets and colour sets first, then the per-size icon set.
 
 **Open, but for compare mode and the Proven builds, not before the start:**
 - the acceptance of winCode's own identifiers (decision 1);
@@ -663,7 +806,9 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 
 **The one gap without a planned answer:** no planned build carries a per-size icon set, because builds 21 and 22 are single-size (ADR-0018, section 4). Until a build with one is Proven, a per-size set is compiled only for an app that has opted in, and the default flip covers the single-size set alone. Which build carries a per-size set, and when, is open.
 
-## 15. The observation run
+## 15. The observation runs
+
+### The first run (R5)
 
 **Made on 2026-12-22 as R5** (oracle workflow run 51082625614: 42 seconds of job time, all 22 catalogs compiled; the answers are in section 14). One run of the oracle workflow in the private test repository (`RUN`; ADR-0018, section 7). It compiles generated catalogs with the cloud job's recipe [R3], each differing from another in one thing, and keeps every output with its `assetutil --info` dump. No input is art of an app; all are generated. The artifact stays private, and this file records what it shows.
 
@@ -687,3 +832,20 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 | S: C with an `sRGB` chunk (rendering intent 0) | C | whether an `sRGB` chunk changes `actool`'s output: the closed list lets one in (section 1), and it was never observed |
 
 Inputs that the closed list does not include are in the same run as X1 (16 bits per channel), X2 (an ICC profile with Display P3 primaries) and X3 (`gAMA` without `sRGB`). Section 1 says what each did.
+
+### The second run (R6)
+
+**Made on 2026-12-23 as R6** (oracle workflow run 51264961054: 38 seconds of job time). The same generator, recipe and privacy as R5. C is the control, and its `Assets.car` is byte-identical to R5's.
+
+| Catalog | Differs from | Answers |
+| --- | --- | --- |
+| C: as in R5 | — | the control |
+| T1 to T8: grey, RGB, RGBA and palette images with an alpha channel or a `tRNS`, used by some pixels or by none (section 1, "Transparency") | C | 16, 17 |
+| T9: a single-size app icon, grey with alpha | — | 16: the bytes of a pixel, since `actool` writes lzfse for icons |
+| P8, and P1, P2, P4: one two-colour palette image with 8, 1, 2 and 4-bit indices | P8 | 18 |
+| G8, and G1, G2, G4: one black and white image as grey of 8, 1, 2 and 4 bits | G8 | 18 |
+| SG, SGC, GC: C with `gAMA` 45,455 beside `sRGB`, `sRGB` and `cHRM`, and `cHRM` | C | 19 |
+| SBIT8, SBIT565: C with `sBIT` 8, 8, 8 and 5, 6, 5 | C | 20 |
+| EXIF1, EXIF6: C with `eXIf` orientation 1 and 6 | C | 20 |
+| EMPTY, EMPTY-APP: a catalog with no set, compiled as a bundle's and as the app's | — | 21 |
+| NOIMG, NOIMG-APP: sets whose slots name no file, compiled as a bundle's and as the app's | — | 21 |
