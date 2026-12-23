@@ -13,6 +13,7 @@ import 'preflight.dart';
 /// - **The IPA** is [ipa] when given (`build --lane pc` checks the one it made), else `signed.ipa` when there is one,
 ///   else `unsigned.ipa`.
 /// - **The manifest** is `build-manifest.json` in the same folder, when there is one.
+///   `catalog-manifest.json` is read beside it: a build whose app catalog the catalog compiler made has one (ADR-0018).
 /// - **The project** is the `ios` folder beside `wincode.yaml`, read with the app's configuration (`Release-<flavor>`);
 ///   when it is not there or cannot be read, the rules that compare with it skip, and one line says so.
 /// - **The words** the path-leak check looks for are the user's and the PC's names. A word list comes with the build
@@ -69,6 +70,7 @@ List<Finding> storeFindings(
     }
   }
 
+  final catalogManifest = File('$output${sep}catalog-manifest.json');
   final project = _project(config, findings);
   final words = pcLeakWords(
     windowsUser: environment['USERNAME'] ?? environment['USER'],
@@ -95,6 +97,9 @@ List<Finding> storeFindings(
     for (final f in checkStore(
       zip,
       manifest: manifest,
+      catalogManifest: catalogManifest.existsSync()
+          ? catalogManifest.readAsBytesSync()
+          : null,
       project: project,
       leakWords: words,
     )) {

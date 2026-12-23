@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:wincode_core/testing.dart' show executable;
 import 'package:wincode_core/wincode_core.dart';
 
+import '../tool/sample_catalogs.dart';
 import 'macho_builder.dart';
 
 const allOrientations = [
@@ -133,6 +135,55 @@ class Fixture {
     sdk: '26.2',
   );
 
+  /// The app's catalog as the catalog compiler makes it from the sample catalog [name], in place of the cloud job's, with
+  /// its manifest in the job's shape (ADR-0018, section 2).
+  void useCompiler(String name) {
+    removed.addAll([
+      'Assets.car',
+      'AppIcon60x60@2x.png',
+      'AppIcon76x76@2x~ipad.png',
+    ]);
+    final files = _compiledSamples[name] ??= sampleCatalogs
+        .singleWhere((s) => s.name == name)
+        .compileIn(Directory('${temp.path}/$name'));
+    files.remove('partial-Info.plist');
+    catalogManifest = bytes(
+      jsonEncode({
+        'format': 1,
+        'inputs_sha256': 'c' * 64,
+        'catalog_compiler': '1',
+        'files': [
+          for (final MapEntry(key: name, value: data) in files.entries)
+            {
+              'path': 'app/$name',
+              'size': data.length,
+              'sha256': '${sha256.convert(data)}',
+              'install': name,
+              'row': name == 'Assets.car' ? 8 : 9,
+            },
+        ],
+      }),
+    );
+    files.forEach(
+      (name, data) => extra.add(
+        AppPart.bytes(
+          name,
+          data,
+          producer: Producer.catalogCompiler,
+          from:
+              'the catalog compiler 1, manifest ${sha256.convert(catalogManifest!)}',
+        ),
+      ),
+    );
+    info['UILaunchScreen'] = {'UIColorName': 'LaunchBackground'};
+  }
+
+  /// What each sample gives, made once: the icons take most of this file's time.
+  static final _compiledSamples = <String, Map<String, Uint8List>>{};
+
+  /// `catalog-manifest.json`, when there is one.
+  Uint8List? catalogManifest;
+
   List<AppPart> parts() {
     Uint8List pick(String path, Uint8List normal) => replaced[path] ?? normal;
     AppPart file(String path, Uint8List data, Producer producer) =>
@@ -222,6 +273,7 @@ class Fixture {
     return checkStore(
       zip,
       manifest: withManifest ? manifest : null,
+      catalogManifest: catalogManifest,
       project: project,
       leakWords: words,
       requiredSdkMajor: required,
@@ -251,6 +303,287 @@ void main() {
   late Fixture fx;
   setUp(() => fx = Fixture());
   tearDown(() => fx.dispose());
+
+  test('a cloud-job catalog is checked, and reported, word for word', () {
+    // Written down before there was a second producer of catalogs: with the compiler off, nothing here may change
+    // (ADR-0018, section 3).
+    List<String> found({required bool withManifest}) => [
+      for (final f in fx.check(withManifest: withManifest))
+        if (const {
+          'app-icon',
+          'launch-screen',
+          'build-manifest',
+        }.contains(f.rule))
+          '$f',
+    ];
+    const iconAndLaunch = [
+      'PASS app-icon: CFBundleIconName AppIcon, its icon files and Assets.car are in the bundle',
+      "SKIP app-icon: the 1,024 pixel icon is checked in the cloud job's assetutil dump (ADR-0016), which is not in the "
+          'IPA',
+      'PASS launch-screen: UILaunchScreen, no storyboard key, and the iPad orientations are complete',
+      'SKIP launch-screen: that the colour and image UILaunchScreen names are in the catalog is checked in the cloud '
+          "job's dump, not in the IPA",
+    ];
+    expect(found(withManifest: true), [
+      ...iconAndLaunch,
+      'PASS build-manifest: each of the 12 files has a producer in the manifest (8 producers), and none changed',
+    ]);
+    expect(found(withManifest: false), [
+      ...iconAndLaunch,
+      'SKIP build-manifest: no build-manifest.json: a build made by wincode build --lane pc has one beside its IPA',
+    ]);
+  });
+
+  group('a catalog of the catalog compiler', () {
+    /// What the rules that know the producer of the catalog say.
+    List<String> found() => [
+      for (final f in fx.check(withManifest: true))
+        if (const {
+          'app-icon',
+          'launch-screen',
+          'build-manifest',
+        }.contains(f.rule))
+          '$f',
+    ];
+
+    test(
+      'is read with winCode\'s reader, and nothing is left to the cloud job',
+      () {
+        fx.useCompiler('public-sample');
+        expect(found(), [
+          'PASS app-icon: CFBundleIconName AppIcon, its icon files and Assets.car are in the bundle',
+          "PASS app-icon: the catalog compiler's Assets.car has the 1,024 pixel icon AppIcon for each device, and it is "
+              'opaque',
+          'PASS launch-screen: UILaunchScreen, no storyboard key, and the iPad orientations are complete',
+          "PASS launch-screen: the catalog compiler's Assets.car has the colour LaunchBackground that UILaunchScreen names",
+          startsWith(
+            'PASS build-manifest: each of the 12 files has a producer',
+          ),
+        ]);
+      },
+    );
+
+    for (final (what, sample, change, reasons) in [
+      (
+        'has no icon of the name that the Info.plist gives',
+        'two-colours',
+        (Fixture fx) => fx.extra.addAll([
+          for (final name in [
+            'AppIcon60x60@2x.png',
+            'AppIcon76x76@2x~ipad.png',
+          ])
+            AppPart.bytes(
+              name,
+              bytes('png'),
+              producer: Producer.assetCatalogJob,
+              from: 'test',
+            ),
+        ]),
+        [
+          'has no app icon named AppIcon, which CFBundleIcons names',
+          'has no app icon named AppIcon, which CFBundleIcons~ipad names',
+        ],
+      ),
+      (
+        'has an icon that is not opaque',
+        'icon-transparent',
+        (Fixture fx) {},
+        ['the 1,024 pixel icon AppIcon is not opaque'],
+      ),
+      (
+        'has no icon for a device that the app is for',
+        'icon-iphone-only',
+        (Fixture fx) {},
+        ['has no 1,024 pixel icon AppIcon for the iPad'],
+      ),
+      (
+        'is not the one that the iPad\'s icon key names',
+        'icon-opaque',
+        (Fixture fx) =>
+            ((fx.info['CFBundleIcons~ipad']! as Map)['CFBundlePrimaryIcon']
+                    as Map)['CFBundleIconName'] =
+                'OtherIcon',
+        ['has no app icon named OtherIcon, which CFBundleIcons~ipad names'],
+      ),
+    ]) {
+      test('fails the icon rule when it $what', () {
+        fx.useCompiler(sample);
+        change(fx);
+        expect(
+          messages(fx.check(withManifest: true), 'app-icon', StoreStatus.fail),
+          [for (final reason in reasons) contains(reason)],
+        );
+      });
+    }
+
+    test(
+      'fails the icon rule when the iPad\'s icon key names no icon of it',
+      () {
+        fx.useCompiler('icon-opaque');
+        ((fx.info['CFBundleIcons~ipad']! as Map)['CFBundlePrimaryIcon'] as Map)
+            .remove('CFBundleIconName');
+        final findings = fx.check(withManifest: true);
+        expect(messages(findings, 'app-icon', StoreStatus.fail), [
+          'CFBundleIcons~ipad has no CFBundleIconName, so the iPad has no icon from the Assets.car',
+        ]);
+        expect(
+          messages(findings, 'app-icon', StoreStatus.pass),
+          isNot(contains(contains('for each device'))),
+        );
+      },
+    );
+
+    test('fails the icon rule when the reader cannot read it', () {
+      fx.useCompiler('two-colours');
+      fx.extra.removeWhere((p) => p.files.single.path == 'Assets.car');
+      fx.extra.add(
+        AppPart.bytes(
+          'Assets.car',
+          bytes('not a catalog'),
+          producer: Producer.catalogCompiler,
+          from: 'test',
+        ),
+      );
+      expect(
+        messages(fx.check(withManifest: true), 'app-icon', StoreStatus.fail),
+        contains(contains("winCode's reader cannot read")),
+      );
+    });
+
+    test(
+      'warns, and does not fail, when a launch colour or image is not in it',
+      () {
+        fx.useCompiler('all-together');
+        fx.info['UILaunchScreen'] = {
+          'UIColorName': 'Gone',
+          'UIImageName': 'LaunchImage',
+          'UITabBar': {'UIImageName': 'Accent'},
+        };
+        final findings = fx.check(withManifest: true);
+        expect(verdict(findings, 'launch-screen'), StoreStatus.warn);
+        expect(messages(findings, 'launch-screen', StoreStatus.warn), [
+          "UILaunchScreen names the colour Gone, and the catalog compiler's Assets.car has none of that name",
+          "UILaunchScreen names the image Accent, and the catalog compiler's Assets.car has none of that name",
+        ]);
+      },
+    );
+
+    test('is compared with the compiler\'s own manifest', () {
+      fx.useCompiler('two-colours');
+      List<String> manifestRule(StoreStatus status) =>
+          messages(fx.check(withManifest: true), 'build-manifest', status);
+      final right = fx.catalogManifest!;
+      expect(manifestRule(StoreStatus.pass), hasLength(1));
+      expect(manifestRule(StoreStatus.skip), isEmpty);
+
+      fx.catalogManifest = null;
+      expect(manifestRule(StoreStatus.pass), hasLength(1));
+      expect(
+        manifestRule(StoreStatus.skip).single,
+        contains('there is no catalog-manifest.json'),
+      );
+
+      fx.catalogManifest = bytes('${utf8.decode(right)}\n');
+      expect(
+        manifestRule(StoreStatus.fail).single,
+        'catalog-manifest.json is not the record of the catalog compiler\'s run that made Assets.car',
+      );
+
+      fx.catalogManifest = bytes('not json');
+      expect(
+        manifestRule(StoreStatus.fail).single,
+        contains('catalog-manifest.json cannot be read'),
+      );
+    });
+
+    test(
+      'is read in a signed IPA too, unless the manifest is of another build',
+      () {
+        fx
+          ..useCompiler('icon-transparent')
+          ..extra.add(
+            AppPart.bytes(
+              'embedded.mobileprovision',
+              bytes('p'),
+              producer: Producer.rootFile,
+              from: 'test',
+            ),
+          );
+        final zip = fx.ipa();
+        expect(
+          messages(
+            checkStore(zip, manifest: fx.manifest),
+            'app-icon',
+            StoreStatus.fail,
+          ).single,
+          contains('is not opaque'),
+        );
+        final other = BuildManifest(
+          files: [
+            for (final f in fx.manifest!.files)
+              ManifestFile(
+                path: f.path,
+                size: f.size,
+                sha256: 'd' * 64,
+                producer: f.producer,
+                from: f.from,
+              ),
+          ],
+        );
+        final findings = checkStore(zip, manifest: other);
+        expect(messages(findings, 'app-icon', StoreStatus.fail), isEmpty);
+        expect(
+          messages(findings, 'app-icon', StoreStatus.skip).single,
+          contains('not the one that build-manifest.json records'),
+        );
+      },
+    );
+
+    test(
+      'is refused in a bundle, and a loose icon from another producer is too',
+      () {
+        fx.useCompiler('public-sample');
+        final zip = fx.ipa();
+        ManifestFile by(ManifestFile f, String path, Producer producer) =>
+            ManifestFile(
+              path: path,
+              size: f.size,
+              sha256: f.sha256,
+              producer: producer,
+              from: f.from,
+            );
+        final manifest = BuildManifest(
+          files: [
+            for (final f in fx.manifest!.files)
+              switch (f.path) {
+                'AppIcon60x60@2x.png' => by(f, f.path, Producer.rootFile),
+                'Demo_Demo.bundle/Info.plist' => by(
+                  f,
+                  'Demo_Demo.bundle/Assets.car',
+                  Producer.catalogCompiler,
+                ),
+                _ => f,
+              },
+          ],
+        );
+        expect(
+          messages(
+            checkStore(
+              zip,
+              manifest: manifest,
+              catalogManifest: fx.catalogManifest,
+            ),
+            'build-manifest',
+            StoreStatus.fail,
+          ),
+          containsAll([
+            'Demo_Demo.bundle/Assets.car is a compiled catalog that the cloud job did not make',
+            'AppIcon60x60@2x.png is a loose icon that neither the cloud job nor the catalog compiler made',
+          ]),
+        );
+      },
+    );
+  });
 
   test('a store-ready app has no failure and no warning', () {
     final findings = fx.check(withManifest: true);

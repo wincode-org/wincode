@@ -3,7 +3,7 @@ import 'openstep.dart';
 
 /// What a file of an app target's Resources phase is, for the pure lane's builder (ADR-0017, section 1).
 enum ResourceKind {
-  /// `*.xcassets`: an input of the cloud job (ADR-0016). Nothing is compiled on the PC.
+  /// `*.xcassets`: an input of the cloud job (ADR-0016), or of the catalog compiler when the app has it on (ADR-0018).
   catalog,
 
   /// `*.storyboard`: checked (ADR-0011 rule 3) and never shipped.

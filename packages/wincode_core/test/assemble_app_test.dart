@@ -23,6 +23,24 @@ final jobInputs = 'a' * 64;
 AppPart one(String path, String content, [Producer p = Producer.rootFile]) =>
     AppPart.bytes(path, bytes(content), producer: p, from: 'test');
 
+/// Compiles the public sample's own catalog, with the sample's own settings, into [into] (ADR-0018).
+void compileSample(Directory into) {
+  final ios = Directory('../../samples/plugins_demo/ios');
+  final result = compileAppCatalog(
+    ios: ios,
+    catalogs: ['Runner/Assets.xcassets'],
+    settings: resolveBuildSettings(
+      iosDir: ios,
+      configuration: 'Release',
+      generated: flutterGeneratedSettings(buildName: '1.0.0', buildNumber: '1'),
+    ),
+    deploymentTarget: '15.0',
+    deviceFamily: [1, 2],
+    into: into,
+  );
+  expect(result, isA<CompiledCatalog>());
+}
+
 void main() {
   late Directory temp;
   late File ipa;
@@ -380,11 +398,326 @@ void main() {
       },
     );
 
+    test('the manifest of the cloud job output is this text', () async {
+      // Written down before there was a second producer of catalogs: with the compiler off, nothing here may change
+      // (ADR-0018, section 3).
+      final part = await AppPart.assetCatalogs(
+        resources: job,
+        expectedInputsSha256: jobInputs,
+      );
+      final manifest = assembleApp(
+        parts: [part],
+        ipa: ipa,
+        info: {'inputs_sha256': jobInputs},
+      );
+      const png =
+          '7de04c75b18992c87f37621deaa266fe7e5625864e337d0de1c20ae3a3ebc4e4';
+      final from = 'the cloud job, inputs $jobInputs';
+      expect(manifest.toJson(), '''
+{
+  "format": 1,
+  "app": "Runner.app",
+  "info": {
+    "inputs_sha256": "$jobInputs"
+  },
+  "files": [
+    {
+      "path": "AppIcon60x60@2x.png",
+      "size": 17,
+      "sha256": "$png",
+      "producer": "assetCatalogJob",
+      "row": 9,
+      "from": "$from"
+    },
+    {
+      "path": "AppIcon76x76@2x~ipad.png",
+      "size": 17,
+      "sha256": "$png",
+      "producer": "assetCatalogJob",
+      "row": 9,
+      "from": "$from"
+    },
+    {
+      "path": "Assets.car",
+      "size": 45,
+      "sha256": "cefec9a3859d16b82983905d8d8574b1ed85798847f848cc7701935ed2b1c3b3",
+      "producer": "assetCatalogJob",
+      "row": 8,
+      "from": "$from"
+    },
+    {
+      "path": "Pkg_Target.bundle/Assets.car",
+      "size": 37,
+      "sha256": "5e95a3ba5f7449d1546385b0d196e885cc80d37199893b24e28538d0ac005df1",
+      "producer": "assetCatalogJob",
+      "row": 7,
+      "from": "$from"
+    }
+  ]
+}
+''');
+    });
+
     test('output made for other inputs is not used', () async {
       await expectLater(
         AppPart.assetCatalogs(resources: job, expectedInputsSha256: 'b' * 64),
         throwsA(isA<Exception>()),
       );
+    });
+  });
+
+  group('the catalog compiler as a producer', () {
+    late Directory compiled;
+    setUp(() {
+      compiled = Directory('${temp.path}/catalog');
+      compileSample(compiled);
+    });
+
+    test('names winCode in its files, which is no leak of a repository called wincode', () async {
+      final part = await AppPart.compiledCatalog(compiled);
+      List<String> found(List<AppPart> parts, LeakKind kind, String word) => [
+        for (final f in checkPartLeaks(parts, [LeakWord(kind, word)]).findings)
+          '${f.file} ${f.kind.name}',
+      ];
+      for (final kind in [LeakKind.remoteName, LeakKind.projectName]) {
+        expect(found([part], kind, 'wincode'), isEmpty);
+        // The same name in another producer's file is the project's.
+        expect(
+          found(
+            [
+              part,
+              AppPart.bytes(
+                'other',
+                utf8.encode('from winCode'),
+                producer: Producer.rootFile,
+                from: 'test',
+              ),
+            ],
+            kind,
+            'wincode',
+          ),
+          ['other ${kind.name}'],
+        );
+        // Any other name is looked for in the compiler's files too: this one is in its tool strings.
+        expect(found([part], kind, 'catalog compiler'), [
+          'Assets.car ${kind.name}',
+        ]);
+      }
+      // A person or a listed word of that name still counts.
+      for (final kind in [LeakKind.userName, LeakKind.listedWord]) {
+        expect(found([part], kind, 'wincode'), ['Assets.car ${kind.name}']);
+      }
+    });
+
+    test('places the app\'s catalog and its loose icons, each with the compiler\'s version and the hash of its '
+        'manifest', () async {
+      final part = await AppPart.compiledCatalog(compiled);
+      final manifest = assembleApp(parts: [...sample(), part], ipa: ipa);
+      final manifestSha = sha(
+        File('${compiled.path}/manifest.json').readAsBytesSync(),
+      );
+      expect(
+        [
+          for (final f in manifest.files)
+            if (f.producer == Producer.catalogCompiler) (f.path, f.row, f.from),
+        ],
+        [
+          for (final (path, row) in [
+            ('AppIcon60x60@2x.png', 9),
+            ('AppIcon76x76@2x~ipad.png', 9),
+            ('Assets.car', 8),
+          ])
+            (
+              path,
+              row,
+              'the catalog compiler $catalogCompilerVersion, manifest $manifestSha',
+            ),
+        ],
+      );
+      final zip = ZipArchive.open(ipa);
+      addTearDown(zip.close);
+      final car = readAssetsCar(zip.read('Payload/Runner.app/Assets.car'));
+      expect(car.authoringTool, 'winCode catalog compiler 1');
+      expect(car.assets.map((a) => a.name), ['AppIcon', 'LaunchBackground']);
+      expect(
+        BuildManifest.parse(manifest.toJson()).toJson(),
+        manifest.toJson(),
+      );
+    });
+
+    test('does not place a file that is not the one its manifest records', () {
+      File('${compiled.path}/app/Assets.car')
+          .writeAsBytesSync(bytes('changed'));
+      expect(
+        AppPart.compiledCatalog(compiled),
+        throwsA(
+          isA<AssetInputsException>().having(
+            (e) => e.message,
+            'message',
+            contains('app/Assets.car'),
+          ),
+        ),
+      );
+    });
+
+    test('is not taken for the cloud job, nor the cloud job for it', () async {
+      final inputs = (await readAssetManifest(compiled)).inputsSha256;
+      await expectLater(
+        AppPart.assetCatalogs(
+          resources: compiled,
+          expectedInputsSha256: inputs,
+        ),
+        throwsA(isA<AssetInputsException>()),
+      );
+      await expectLater(
+        AppPart.compiledCatalog(job),
+        throwsA(isA<AssetInputsException>()),
+      );
+    });
+
+    test('goes beside the cloud job\'s package catalogs, once the job\'s app catalog is left out', () async {
+      Future<BuildManifest> assembled(Set<String> leaveOut) async =>
+          assembleApp(
+            parts: [
+              ...sample(),
+              await AppPart.compiledCatalog(compiled),
+              await AppPart.assetCatalogs(
+                resources: job,
+                expectedInputsSha256: jobInputs,
+                leaveOut: leaveOut,
+              ),
+            ],
+            ipa: ipa,
+          );
+      expect(
+        {
+          for (final f in (await assembled({'app'})).files)
+            if (f.path.endsWith('.car') || f.path.endsWith('.png'))
+              f.path: f.producer,
+        },
+        {
+          'AppIcon60x60@2x.png': Producer.catalogCompiler,
+          'AppIcon76x76@2x~ipad.png': Producer.catalogCompiler,
+          'Assets.car': Producer.catalogCompiler,
+          'Pkg_Target.bundle/Assets.car': Producer.assetCatalogJob,
+        },
+      );
+      await expectLater(
+        assembled({}),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('is in two parts: catalogCompiler and assetCatalogJob'),
+          ),
+        ),
+      );
+    });
+
+    test('and the cloud job are the only sources of the app\'s catalog and its loose icons', () {
+      for (final path in ['Assets.car', 'AppIcon60x60@2x.png', 'Icon.PNG']) {
+        for (final producer in Producer.values) {
+          BuildManifest assemble() =>
+              assembleApp(parts: [one(path, 'x', producer)], ipa: ipa);
+          if (const {
+            Producer.assetCatalogJob,
+            Producer.catalogCompiler,
+          }.contains(producer)) {
+            expect(assemble().files.single.producer, producer);
+            ipa.deleteSync();
+          } else {
+            expect(
+              assemble,
+              throwsA(
+                isA<FormatException>().having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                    startsWith('$path is '),
+                    contains('cloud job'),
+                    contains('catalog compiler'),
+                    contains(producer.name),
+                  ),
+                ),
+              ),
+              reason: '$path from ${producer.name}',
+            );
+            expect(ipa.existsSync(), isFalse);
+          }
+        }
+      }
+    });
+
+    test(
+      'leaves its manifest beside the build manifest, never in the app',
+      () async {
+        final output = Directory('${temp.path}/out');
+        List<String> names() =>
+            [for (final f in output.listSync()) f.uri.pathSegments.last]
+              ..sort();
+        final manifest = assembleApp(
+          parts: [...sample(), await AppPart.compiledCatalog(compiled)],
+          ipa: ipa,
+        );
+        final written = writeBuildOutput(
+          output,
+          ipa: ipa,
+          manifest: manifest,
+          catalogManifest: File('${compiled.path}/manifest.json'),
+        );
+        expect(names(), [
+          'build-manifest.json',
+          'catalog-manifest.json',
+          'unsigned.ipa',
+        ]);
+        final kept = File('${output.path}/catalog-manifest.json')
+            .readAsBytesSync();
+        expect(kept, File('${compiled.path}/manifest.json').readAsBytesSync());
+        final recorded = BuildManifest.parse(
+          written.manifest.readAsStringSync(),
+        ).files.singleWhere((f) => f.path == 'Assets.car');
+        expect(recorded.from, endsWith('manifest ${sha(kept)}'));
+
+        final zip = ZipArchive.open(written.ipa);
+        final inApp = {
+          for (final name in zip.names)
+            if (!name.endsWith('/')) name: sha(zip.read(name)),
+        };
+        zip.close();
+        expect(inApp.values, isNot(contains(sha(kept))));
+        expect(
+          inApp.keys.where((n) => n.contains(RegExp('manifest|partial'))),
+          isEmpty,
+        );
+
+        // A later build whose catalog the cloud job made leaves none behind from this one.
+        writeBuildOutput(output, ipa: ipa, manifest: manifest);
+        expect(names(), ['build-manifest.json', 'unsigned.ipa']);
+      },
+    );
+
+    test('places nothing but those files', () {
+      for (final path in [
+        'Pkg.bundle/icon.png',
+        'Info.plist',
+        'catalog-manifest.json',
+        'manifest.json',
+      ]) {
+        expect(
+          () => assembleApp(
+            parts: [one(path, 'x', Producer.catalogCompiler)],
+            ipa: ipa,
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains(path), contains('catalog compiler')),
+            ),
+          ),
+          reason: path,
+        );
+      }
     });
   });
 

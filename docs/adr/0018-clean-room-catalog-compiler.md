@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-20
 
-Design only. Nothing is built and nothing has run for it. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
+Written as a design. Steps 2 to 6 of section 8 are built; no upload has carried a file from the compiler, and compare mode has not run. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
 **Amended on 2026-12-22** with the maintainer's three decisions after the observation run (the spec, section 14, "Decisions after R5"). The compiler gives each name its own identifier (section 2). The per-size icon set is milestone 1's second step, without atlases (sections 1, 2 and 8). The closed list gains two exact PNG cases (section 1). The observation run is made (section 7).
 
@@ -23,6 +23,8 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 **Amended a third time on 2026-12-23** with two decisions before the first compare-mode run (the spec, section 14):
 - Some inputs are out of scope for good, and no observation is awaited for them (section 1).
 - The compiler stops the user only where `actool` was observed to stop. It no longer stops for a missing file, a PNG it cannot decode or an icon of the wrong size: those are out of scope (section 2).
+
+**Amended a fourth time on 2026-12-23** with the maintainer's decision on the development region: only `en`, or none given, is in scope until observed (section 1, and the spec, sections 1 and 14).
 
 ## Context
 
@@ -83,6 +85,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **Until observed** (2026-12-23): `actool`'s output was seen only inside these limits, so a catalog past one of them is out of scope. The reason names the limit, and the set or file that is past it. The spec, section 1, says what was observed for each.
   - The minimum deployment target is 15.0.
   - The target devices are iPhone and iPad, or iPhone alone. An iPad-only app is out.
+  - The development region is `en`, or none is given. Any other is out.
   - The only app icon set is `AppIcon`. One with another name is out, and so is a second one.
   - Every `Contents.json` has an `info` of author `xcode` and version 1. The catalog's top folder may still lack the file.
   - A colour's alpha is 1.
@@ -102,7 +105,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`;
 - `partial-Info.plist`, with the `CFBundleIcons` and `CFBundleIcons~ipad` keys that `mergeAssetPartialPlist` puts into the app's `Info.plist` (ADR-0017).
 
-**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. Section 1, "Until observed", limits the target, the devices and the icon's name for now. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
+**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. Section 1, "Until observed", limits all four for now. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
 
 **How renditions are stored:**
 - **One storage form for every bitmap rendition: lzfse.** `actool` writes lzfse for the app icon, so Apple's reader is known to read it there, and Apple publishes its reference code (`lzfse/lzfse`, BSD-3-Clause, which is MIT-compatible). deepmap2, which `actool` uses for image sets, is described only in the hint source and is far more complex, so it is not used. Whether Apple's reader accepts lzfse where `actool` itself writes deepmap2 is what compare mode checks.
@@ -160,6 +163,28 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   winCode's own oracle runs it on public samples, and a user may run it in their private repository. No build needs it, and every run of it needs `RUN`.
 - **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all.
 - **The per-size icon set is an exception to the flip:** builds 21 and 22 both have single-size sets (section 4), so neither proves a per-size one. Until a build with one is Proven, a per-size set is compiled only for an app that has opted in. Which build that is, is open.
+
+**As built (step 6, 2026-12-23).**
+
+- **The key is `catalog_compiler: true`** in `wincode.yaml`: true or false without quotes, off when absent, allowed in `defaults`, and read by `--lane pc` only. With it off, the lane makes the same IPA and the same build manifest as before.
+- **What the lane does with the key on,** once the commit is copied and before anything long runs:
+
+  | The app's catalog | The cloud job | What happens |
+  | --- | --- | --- |
+  | In scope | Not needed for it | The compiler makes it. A job result is asked for only when `wincode-assets.json` lists a package catalog |
+  | Out of scope | Listed, and its result is in the store | The job makes the app's catalog, whole. The reason is in the log and the notes |
+  | Out of scope | Listed, with no matching result | The build stops with the reason and the hash, and says that the cloud job must run for this commit (`RUN`) |
+  | Out of scope | The app's catalog is not listed, or there is no `wincode-assets.json` | The build stops with the reason, and says what to change in the catalog or how to add it to the job |
+  | In scope but for its missing app icon set, which `actool` was observed to refuse | Whatever it is | The build stops, and no run is suggested. If something else is out of scope too, the missing set is said first, as a probable mistake, and the rows above apply |
+
+- **Probable mistakes and warnings** are printed when they are found, and listed as WARN before the result, so they come before anything that suggests a run. winCode starts no run.
+- **The settings** are read for the app's target and the configuration being built. These make the catalog out of scope, besides the limits of section 1: more than one app catalog, no app icon name, and an `ASSETCATALOG_COMPILER_*` setting other than the icon name and those that only generate names for code (`…GENERATE_…ASSET_SYMBOL…`). What Flutter's template sets is in scope.
+- **A list with both kinds.** While `wincode-assets.json` lists the app's catalog beside a package's, the app's folder stays in `inputs_sha256`, so a changed icon still asks for a new job result. The compiler's file is used and the job's copy of it left out. A build that stops for want of that result says that the `app` entry can be removed.
+- **The compiler's version** is a number of its own, `1` now. It is in the file ("winCode catalog compiler 1"), in its manifest and in the build manifest. A test pins the hashes of the sample catalogs' output beside it, and fails when the output changes and the number does not.
+- **The compiler's manifest** has the job's shape, with `catalog_compiler` in place of the recipe's hash. When the compiler made the app's catalog, it is kept as `catalog-manifest.json` beside `build-manifest.json`, which records its SHA-256 for each file. It is never in the app or the IPA.
+- **`assembleApp`** takes the root `Assets.car` and a loose icon PNG at the root only from the job or the compiler, and a bundle's `.car` only from the job.
+- **The path-leak check** (ADR-0017, section 4) takes winCode's own name in the compiler's files for what it is. A project folder or a git remote called `wincode` is not searched for in those files, since the tool strings must name winCode (section 2). It still is in every other file. The first build of the public sample with the key on, from winCode's own repository, stopped there.
+- **`doctor --store`** reads the compiler's file with winCode's reader: the icon that the `Info.plist` names is there at 1,024 pixels for each device family, and it is opaque. A device family whose icon key names none fails. A launch colour or image that is not in the file is a warning. It compares each of the compiler's files with `catalog-manifest.json`. A catalog of the job is checked as before.
 
 ## 4. Acceptance
 

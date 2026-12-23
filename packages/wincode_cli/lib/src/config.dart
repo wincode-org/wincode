@@ -31,6 +31,7 @@ class WincodeConfig {
     this.minXcodeVersion,
     this.displayName,
     this.lane = 'mac',
+    this.catalogCompiler = false,
   });
 
   /// The file the settings were read from. The paths in it are relative to its folder.
@@ -91,6 +92,10 @@ class WincodeConfig {
   /// Who makes the unsigned IPA (ADR-0017, section 3): `mac`, the cloud Mac lane (the default), or `pc`, the pure lane.
   /// `--lane` on the command line wins.
   final String lane;
+
+  /// Whether the pure lane makes the app's own asset catalog with winCode's catalog compiler when that is in scope
+  /// (ADR-0018). Off unless the file says `catalog_compiler: true`.
+  final bool catalogCompiler;
 }
 
 /// Everything `wincode.yaml` says: one app for a flat file (ADR-0013), or the apps of a file with `apps:` in file order
@@ -133,6 +138,7 @@ const _appKeys = [
   'min_xcode_version',
   'display_name',
   'lane',
+  'catalog_compiler',
 ];
 
 /// The keys that apps may share through `defaults`. The others are per app by nature.
@@ -147,6 +153,7 @@ const _defaultsKeys = [
   'flutter_version',
   'min_xcode_version',
   'lane',
+  'catalog_compiler',
 ];
 
 /// Words that an app name or a credentials reference may not be (ADR-0014, section 4): winCode prints them itself, so
@@ -700,7 +707,8 @@ class _Parser {
           next: 'remove it, or correct its spelling.',
         );
 
-  /// The values of [map], each checked to be text (a map for `workflow_inputs`) and to be a key that [allowed] lists.
+  /// The values of [map], each checked to be text (a map for `workflow_inputs`, true or false for `catalog_compiler`) and
+  /// to be a key that [allowed] lists.
   /// Their shapes are checked by [_buildApp], or here for `defaults`.
   Map<String, _Field> _readKeys(
     YamlMap map,
@@ -744,6 +752,22 @@ class _Parser {
         }
         _checkInputs(value, scope);
         values[name] = (node: value, value: value, own: own);
+        continue;
+      }
+      if (name == 'catalog_compiler') {
+        final on = value.value;
+        if (on is! bool) {
+          throw invalid(
+            value,
+            'catalog_compiler is not true or false',
+            scope: scope,
+            why:
+                "it says whether the pure lane makes the app's own asset catalog with winCode's catalog compiler "
+                '(ADR-0018).',
+            next: 'write catalog_compiler: true, with no quotes, or remove the line to leave it off.',
+          );
+        }
+        values[name] = (node: value, value: on, own: own);
         continue;
       }
       final text = value.value;
@@ -957,6 +981,7 @@ class _Parser {
       minXcodeVersion: text('min_xcode_version'),
       displayName: text('display_name'),
       lane: text('lane') ?? 'mac',
+      catalogCompiler: value('catalog_compiler') as bool? ?? false,
       workflowInputs: Map.unmodifiable({
         for (final MapEntry<dynamic, dynamic>(:key, :value)
             in inputs?.entries ?? const <MapEntry<dynamic, dynamic>>[])

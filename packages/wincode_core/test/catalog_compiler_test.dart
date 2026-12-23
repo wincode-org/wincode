@@ -100,10 +100,12 @@ CatalogResult compile(
   String? appIcon,
   String deploymentTarget = '15.0',
   Set<String> devices = const {'iphone', 'ipad'},
+  String? developmentRegion = 'en',
 }) => compileCatalog(
   catalog,
   deploymentTarget: deploymentTarget,
   devices: devices,
+  developmentRegion: developmentRegion,
   appIcon: appIcon,
   version: '1.2.3',
 );
@@ -234,6 +236,33 @@ void main() {
               },
         ]);
       }
+    });
+
+    test('writes 0, 0, 0, 0 in a loose PNG where the alpha rounds to 0', () {
+      // Section 13: one pixel of alpha 1 in a block of clear ones is an alpha above 0 that rounds to 0.
+      final faint = buildPng(1024, 1024, 6, [
+        for (var i = 0; i < 1024 * 1024; i++)
+          ...(i == 0 ? const [200, 40, 90, 1] : const [70, 0, 0, 0]),
+      ]);
+      File('${catalog.path}/AppIcon.appiconset/icon.png')
+          .writeAsBytesSync(faint);
+      final result = compile(catalog, appIcon: 'AppIcon') as CompiledCatalog;
+      expect(result.iconPngs, hasLength(2));
+      for (final file in result.iconPngs.values) {
+        expect(decodePng(file).rgba, everyElement(0));
+      }
+    });
+
+    test('is the same for the development region en and for none', () {
+      final en = compile(catalog, appIcon: 'AppIcon') as CompiledCatalog;
+      final none = compile(
+        catalog,
+        appIcon: 'AppIcon',
+        developmentRegion: null,
+      ) as CompiledCatalog;
+      expect(none.assetsCar, en.assetsCar);
+      expect(none.iconPngs, en.iconPngs);
+      expect(none.partialInfoPlist, en.partialInfoPlist);
     });
 
     test('gives the partial Info.plist of section 2, of 713 bytes', () {
@@ -1399,6 +1428,17 @@ void main() {
           expect(
             compile(catalogOf(files), devices: devices),
             outOfScope(['devices', shown]),
+          );
+        }
+      }
+    });
+
+    test('a development region other than en', () {
+      for (final region in ['fr', 'en-GB', 'EN', '']) {
+        for (final files in [sky, <String, Object>{}]) {
+          expect(
+            compile(catalogOf(files), developmentRegion: region),
+            outOfScope(['development region', '"$region"', '"en"']),
           );
         }
       }

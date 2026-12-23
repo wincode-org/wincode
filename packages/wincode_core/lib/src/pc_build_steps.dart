@@ -370,11 +370,13 @@ Future<List<String>> bundlesNeedingCatalogs(
 
 /// Stops the build unless the cloud job's [manifest] delivers `Assets.car` for each bundle in [bundles] that `swift
 /// build` asked a catalog of, and for the app's own catalog when [appCatalog]: the stand-in made none of them
-/// (ADR-0017, section 1).
+/// (ADR-0017, section 1). [catalogCompiler] says that the app has the catalog compiler on, which makes no bundle's
+/// catalog.
 void requireCatalogsDelivered(
   List<String> bundles,
   AssetManifest? manifest, {
   bool appCatalog = false,
+  bool catalogCompiler = false,
 }) {
   final installs = {
     for (final f in manifest?.files ?? const <AssetManifestFile>[]) ?f.install,
@@ -390,9 +392,11 @@ void requireCatalogsDelivered(
     manifest == null
         ? 'the build needs compiled catalogs (${missing.join(', ')}) and has no result of the asset job'
         : "the asset job's result does not deliver ${missing.join(', ')}",
-    next:
-        'list every catalog in wincode-assets.json and run the asset job for it (ADR-0016); winCode compiles no catalog '
-        'on the PC.',
+    next: catalogCompiler
+        ? "list every package's catalog in wincode-assets.json and run the asset job for it (ADR-0016); the catalog "
+              "compiler makes only the app's own."
+        : 'list every catalog in wincode-assets.json and run the asset job for it (ADR-0016); winCode compiles no catalog '
+              'on the PC.',
   );
 }
 

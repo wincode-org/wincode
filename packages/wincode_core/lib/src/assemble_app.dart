@@ -4,7 +4,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'asset_inputs.dart' show AssetInputsException;
 import 'asset_resources.dart';
+import 'path_leak.dart';
 import 'zip.dart';
 import 'zip_writer.dart';
 
@@ -31,6 +33,9 @@ enum Producer {
 
   /// Compiled asset catalogs and the loose icon PNGs: the cloud job of ADR-0016 (rows 7 to 9, given per file).
   assetCatalogJob(null),
+
+  /// The app's own `Assets.car` and the loose icon PNGs: the catalog compiler of ADR-0018 (rows 8 and 9, given per file).
+  catalogCompiler(null),
 
   /// The app's `Info.plist`: the project's file merged with the build settings (row 11).
   infoPlist(11),
@@ -126,13 +131,20 @@ class AppPart {
 
   /// The files of the cloud job's output that have an install path (ADR-0016), after the checks of
   /// [assembleAssetResources]'s own: the manifest is read, it must be for [expectedInputsSha256] (and the recipe
-  /// [expectedRecipeSha256], when given), and every file must match its SHA-256. Each file keeps its matrix row.
+  /// [expectedRecipeSha256], when given), and every file must match its SHA-256. Each file keeps its matrix row. The
+  /// files of the catalogs named in [leaveOut] are checked and not placed: another producer makes them.
   static Future<AppPart> assetCatalogs({
     required Directory resources,
     required String expectedInputsSha256,
     String? expectedRecipeSha256,
+    Set<String> leaveOut = const {},
   }) async {
     final manifest = await readAssetManifest(resources);
+    if (manifest.recipeSha256 == null) {
+      throw AssetInputsException(
+        'the files in ${resources.path} were made by the catalog compiler, not by the cloud job',
+      );
+    }
     await verifyAssetResources(
       resources,
       manifest,
@@ -143,17 +155,55 @@ class AppPart {
       Producer.assetCatalogJob,
       'the cloud job, inputs ${manifest.inputsSha256}',
       [
-        for (final f in manifest.files)
-          if (f.install != null)
-            AppFile._(
-              _safe(f.install!),
-              null,
-              File('${resources.path}${Platform.pathSeparator}${f.path}'),
-              f.row,
-            ),
+        for (final f in _placed(resources, manifest))
+          if (!leaveOut.contains(f.$1.path.split('/').first)) f.$2,
       ],
     );
   }
+
+  /// The files that the catalog compiler wrote to [resources] with their `manifest.json` (`compileAppCatalog`), each
+  /// checked against its SHA-256 there. Each file keeps its matrix row, and [from] names the compiler's version and the
+  /// SHA-256 of that manifest (ADR-0018, section 3).
+  static Future<AppPart> compiledCatalog(Directory resources) async {
+    final manifest = await readAssetManifest(resources);
+    final version = manifest.compilerVersion;
+    if (version == null) {
+      throw AssetInputsException(
+        'the files in ${resources.path} were not made by the catalog compiler',
+      );
+    }
+    await verifyAssetResources(
+      resources,
+      manifest,
+      expectedInputsSha256: manifest.inputsSha256,
+    );
+    return AppPart._(
+      Producer.catalogCompiler,
+      catalogCompilerOrigin(
+        version,
+        File('${resources.path}/manifest.json').readAsBytesSync(),
+      ),
+      [for (final f in _placed(resources, manifest)) f.$2],
+    );
+  }
+
+  /// The files of [manifest] that have an install path, with the file of the app that each one is.
+  static Iterable<(AssetManifestFile, AppFile)> _placed(
+    Directory resources,
+    AssetManifest manifest,
+  ) => [
+    for (final f in manifest.files)
+      if (f.install != null)
+        (
+          f,
+          AppFile._(
+            _safe(f.install!),
+            null,
+            File('${resources.path}${Platform.pathSeparator}${f.path}'),
+            f.row,
+          ),
+        ),
+  ];
 
   final Producer producer;
   final String from;
@@ -362,14 +412,78 @@ ManifestCheck verifyIpaAgainstManifest(ZipArchive zip, BuildManifest manifest) {
   );
 }
 
+/// The path-leak check ([checkPathLeaks]) on every file of [parts], for [words].
+///
+/// The catalog compiler's files name winCode, which made them (ADR-0018, section 2). So in those files, and in no other, a
+/// project folder or a git remote called `wincode` is no leak: that is winCode's own repository, or a copy of it.
+PathLeakReport checkPartLeaks(List<AppPart> parts, List<LeakWord> words) {
+  PathLeakReport check(Iterable<AppPart> parts, List<LeakWord> words) {
+    final files = {
+      for (final p in parts)
+        for (final file in p.files) file.path: file,
+    };
+    return checkPathLeaks(
+      files.keys,
+      (path) => files[path]!.read(),
+      words: words,
+    );
+  }
+
+  bool compiled(AppPart p) => p.producer == Producer.catalogCompiler;
+  final others = check(parts.where((p) => !compiled(p)), words);
+  final own = check(parts.where(compiled), [
+    for (final word in words)
+      if (word.text.trim().toLowerCase() != 'wincode' ||
+          !const {
+            LeakKind.projectName,
+            LeakKind.remoteName,
+          }.contains(word.kind))
+        word,
+  ]);
+  return PathLeakReport(
+    [...others.findings, ...own.findings],
+    {...others.inBuildFolder, ...own.inBuildFolder},
+  );
+}
+
+bool _isCatalog(String path) => path.toLowerCase().endsWith('.car');
+
+/// A PNG at the app's root, beside the app's own `Assets.car`.
+bool _isLooseIcon(String path) =>
+    !path.contains('/') && path.toLowerCase().endsWith('.png');
+
+/// Whether [producer] may place the file at [path], as far as the catalogs' rule goes (ADR-0017, section 1, as ADR-0018
+/// amends it): compiled catalogs and loose icons come from the cloud job, and those of the app's own catalog from the
+/// catalog compiler too, which places nothing else.
+bool mayPlace(Producer producer, String path) => switch (producer) {
+  Producer.assetCatalogJob => true,
+  Producer.catalogCompiler => path == 'Assets.car' || _isLooseIcon(path),
+  _ => !_isCatalog(path) && !_isLooseIcon(path),
+};
+
+String _misplaced(Producer producer, String path) {
+  final catalog = _isCatalog(path);
+  if (!catalog && !_isLooseIcon(path)) {
+    return "$path is not a file of the app's own catalog, and the catalog compiler makes no other (ADR-0018)";
+  }
+  final what = catalog
+      ? 'a compiled asset catalog'
+      : "an icon beside the app's asset catalog";
+  final who = catalog && path != 'Assets.car'
+      ? 'the cloud job makes (ADR-0016)'
+      : 'the cloud job (ADR-0016) or the catalog compiler (ADR-0018) makes';
+  return '$path is $what, which only $who: ${producer.name} cannot place it';
+}
+
 /// Puts the files of [parts] into an unsigned IPA at [ipa], `Payload/<app>/...`, and returns the manifest that names a
 /// producer for each of them (ADR-0017, section 1). The IPA reads no other IPA. Its entries are in sorted order, with
 /// fixed times and modes, so the same files give the same bytes; a Mach-O file is executable.
 ///
 /// It stops, and leaves no IPA, with a [FormatException] when
 /// - a path is in two parts (it names both producers);
-/// - a compiled asset catalog (`.car`) comes from anything but the cloud job: `swift build` needs an `actool` to run, and
-///   whatever that stand-in leaves behind is never a catalog;
+/// - a compiled asset catalog (`.car`) comes from anything but the cloud job, or the catalog compiler for the app's own:
+///   `swift build` needs an `actool` to run, and whatever that stand-in leaves behind is never a catalog. The icons at
+///   the app's root have the same rule, and the catalog compiler places nothing else;
 /// - there is no file at all;
 /// - the IPA that was written, read back, differs from the manifest: a file with no producer, a missing one, or a
 ///   changed one.
@@ -385,12 +499,8 @@ BuildManifest assembleApp({
   final claimed = <String, (AppFile, AppPart)>{};
   for (final part in parts) {
     for (final file in part.files) {
-      if (file.path.toLowerCase().endsWith('.car') &&
-          part.producer != Producer.assetCatalogJob) {
-        throw FormatException(
-          '${file.path} is a compiled asset catalog, which only the cloud job makes (ADR-0016): '
-          '${part.producer.name} cannot place it',
-        );
+      if (!mayPlace(part.producer, file.path)) {
+        throw FormatException(_misplaced(part.producer, file.path));
       }
       final earlier = claimed[file.path];
       if (earlier != null) {
@@ -462,6 +572,29 @@ BuildManifest assembleApp({
     opened.close();
   }
   return manifest;
+}
+
+/// Puts a finished build in the folder [output]: [ipa] as `unsigned.ipa`, [manifest] as `build-manifest.json`, and, when
+/// the catalog compiler made the app's catalog, [catalogManifest] as `catalog-manifest.json`. The build manifest records
+/// the SHA-256 of that last file, which is kept here so that it can be checked, and which is no part of the app. One that
+/// an earlier build left is deleted when this build has none.
+({File ipa, File manifest}) writeBuildOutput(
+  Directory output, {
+  required File ipa,
+  required BuildManifest manifest,
+  File? catalogManifest,
+}) {
+  output.createSync(recursive: true);
+  final outIpa = ipa.copySync('${output.path}/unsigned.ipa');
+  final manifestFile = File('${output.path}/build-manifest.json')
+    ..writeAsStringSync(manifest.toJson());
+  final kept = File('${output.path}/catalog-manifest.json');
+  if (catalogManifest != null) {
+    catalogManifest.copySync(kept.path);
+  } else if (kept.existsSync()) {
+    kept.deleteSync();
+  }
+  return (ipa: outIpa, manifest: manifestFile);
 }
 
 /// A Mach-O file, thin (`MH_MAGIC_64`, little endian) or fat: the files that an app has to be able to run.

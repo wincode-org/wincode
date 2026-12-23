@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 4, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. Draft 3 (2026-12-23) added no run. It answered the questions that work order step 4 raised, corrected the chunk cut (section 10), and recorded the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). This draft adds no run either. It records what is out of scope for good and when the compiler stops the user (section 1), says what the observed files show about the development region and about icons of another size (section 14, questions 36 to 38), corrects section 11 on premultiplied icons, and adds twelve entries to the first compare-mode run (section 15). Nothing blocks work order steps 4 and 5. One question is left for the maintainer, and it does not stop them (section 14).
+Status: draft 4, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. Draft 3 (2026-12-23) added no run. It answered the questions that work order step 4 raised, corrected the chunk cut (section 10), and recorded the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). This draft adds no run either. It records what is out of scope for good and when the compiler stops the user (section 1), says what the observed files show about the development region and about icons of another size (section 14, questions 36 to 38), corrects section 11 on premultiplied icons, and adds twelve entries to the first compare-mode run (section 15). Nothing blocks work order steps 4 and 5. Its one question for the maintainer, the development region, was answered the same day (section 14).
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -61,12 +61,13 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
-**Until observed** (the maintainer's limits for work order steps 4 and 5, 2026-12-23). A catalog past one of these is out of scope. The reason names the limit, and the set or file that is past it. The deployment target, the devices and the number of blocks belong to no single set or file, so there the reason gives the value.
+**Until observed** (the maintainer's limits for work order steps 4 and 5, 2026-12-23). A catalog past one of these is out of scope. The reason names the limit, and the set or file that is past it. The deployment target, the devices, the development region and the number of blocks belong to no single set or file, so there the reason gives the value.
 
 | Limit | What was observed |
 | --- | --- |
 | The minimum deployment target is 15.0 | 15.0 in all 35 files. What else in a file changes with another target is open (section 4) |
 | The target devices are `iphone` and `ipad`, or `iphone` alone. An iPad-only app is out | Both, and `iphone` alone (L). Never `ipad` alone |
+| The development region is `en`, or none is given | `en` in every command that names one, and none given in the icon samples of R1 to R4 (section 14, questions 36 and 37) |
 | The only app icon set of a catalog is `AppIcon`. One with another name is out, and so is a second one | No other name, and never two in one catalog |
 | Every `Contents.json` has an `info` of author `xcode` and version 1 | No other `info`, and no `Contents.json` without one |
 | A colour's alpha is 1 | 1 in all 608 colours, and every component is from 0 to 1 (section 10) |
@@ -179,7 +180,7 @@ So the pixels decide whether a rendition is opaque. That the file has an alpha c
 
 **A colour PNG whose pixels are all grey** (colour type 2, 3 or 6 with red, green and blue equal everywhere) was not observed: none of the 58 distinct PNG inputs of S1, R1, R2, R5 and R6 is one, and none of the template's 15 icons. So whether `actool` stores it as `ARGB` or as `GA8 ` is **open**, and such a PNG is out of scope until observed (above). The template's launch image has colour type 4, so that rule does not concern it.
 
-**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the target 15.0; both devices, or `iphone` alone (L); the app icon name `AppIcon`. Any other value of these three is past a limit of "Until observed", above. The only development region observed is `en` (section 14, questions 36 and 37).
+**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the target 15.0; both devices, or `iphone` alone (L); the app icon name `AppIcon`; the development region `en`, or none given (section 14, questions 36 and 37). Any other value of these four is past a limit of "Until observed", above.
 
 ## 2. What the compiler writes
 
@@ -848,7 +849,7 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 | | Question | Answer | Status | Answered by |
 | ---: | --- | --- | --- | --- |
 | 36 | Which development regions were observed | `en`, and none given. Every command that names a region names `en`: all 51 of R5 and R6, S1's, S2's, and Xcode's own in R1 to R4. The app icon samples of R1 to R4 called `actool` without the option | Confirmed | |
-| 37 | Whether the region changes any output | Between none given and `en`, nothing (below). Another region was never given | Inferred for none against `en`. Open for any other | 35 |
+| 37 | Whether the region changes any output | Between none given and `en`, nothing (below). Another region was never given | Inferred for none against `en`. Open for any other, which is out of scope until observed (section 1) | 35 |
 | 38 | Whether an icon PNG that is not 1,024 × 1,024 was ever compiled as a single-size icon | No. All 12 single-size compiles (the icon samples of R1 to R4, S1, S2, K, K2, L, N, P and T9) had a PNG of exactly that size. The smaller icons observed all belong to per-size sets | Confirmed that there was none. What `actool` does with one is open | 34 |
 | 39 | A missing named file, broken JSON, a damaged PNG and the inputs of section 1, "Never observed" | None observed | Open | 24 to 34 |
 
@@ -915,9 +916,9 @@ Section 1 holds the rules.
 1. **Out of scope for good, with no catalog needed:** a missing or empty `images` or `colors` list; a repeated JSON key; a byte order mark; and a file name or a symbolic link that leads outside the set folder.
 2. **The compiler stops the user only where `actool` was observed to stop.** Broken JSON, a missing named file and a damaged PNG are out of scope, and are reported as probable mistakes.
 
-### Left for the maintainer
+### The development region (the maintainer, 2026-12-23)
 
-**A development region other than `en`:** one question, which does not stop steps 4 and 5. Only `en` was observed (question 36), and no limit of section 1 names the region. The A side proposes the same rule as for the other settings: out of scope until observed (catalog 35).
+**Only `en`, or none given, is in scope until observed.** Any other region is past a limit of section 1, as the A side proposed: only `en` and none were observed (question 36), and between those two nothing changes (question 37). Catalog 35 can lift the limit. No question is left for the maintainer.
 
 ### Flutter's default launch image
 
@@ -943,7 +944,7 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 
 ### What still blocks the B side
 
-**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8). The one question left for the maintainer (above) does not stop them. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
+**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8). No question is left for the maintainer. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
 
 **What goes to the cloud job only until it is observed:**
 - opaque grey, and with it case (g);
@@ -1049,7 +1050,7 @@ So that no separate observation run is needed (the maintainer, 2026-12-23), the 
 | 21 | Two colour sets, `ColourA` and `c354`. R5 gave both the identifier 5976 | A, Q | what `actool` does when two names of one catalog get the same identifier |
 | 22 | 49 colour sets: Q's `c000` to `c048` | Q | the count of the block table just past 255 blocks. The file has 258, and the rule of section 3 gives 264 pairs |
 
-**Mistakes, near mistakes and another region** (added in draft 4). winCode refuses 24 to 34 today (section 1), and nothing of its own is compared. Each is one small catalog, 28 one for each form. **For each, the run records `actool`'s exit code and its message as well as its files,** because the compiler stops the user only where `actool` does. Whether winCode compiles 35 depends on the question left in section 14:
+**Mistakes, near mistakes and another region** (added in draft 4). winCode refuses 24 to 35 today (section 1), and nothing of its own is compared. Each is one small catalog, 28 one for each form. **For each, the run records `actool`'s exit code and its message as well as its files,** because the compiler stops the user only where `actool` does. Catalog 35 can lift the limit on the development region (section 14):
 
 | | Catalog | Compared with | Answers |
 | ---: | --- | --- | --- |

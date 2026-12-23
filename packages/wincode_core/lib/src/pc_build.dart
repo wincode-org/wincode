@@ -8,6 +8,8 @@ import 'asset_inputs.dart';
 import 'asset_resources.dart';
 import 'build_hooks.dart';
 import 'build_settings.dart';
+import 'catalog_compiler.dart';
+import 'catalog_producer.dart';
 import 'doctor.dart';
 import 'flutter_assets.dart';
 import 'info_plist.dart';
@@ -49,9 +51,11 @@ class PcBuildRequest {
     required this.hashes,
     this.leakWords = const [],
     this.info = const {},
+    this.catalogCompiler = false,
     required this.run,
     this.host = runProcess,
     this.log,
+    this.warn,
   });
 
   /// The app's git checkout: `pubspec.yaml`, `ios/`, and `wincode-assets.json` when it has catalogs.
@@ -92,12 +96,20 @@ class PcBuildRequest {
   /// More lines for the build manifest, such as winCode's version.
   final Map<String, String> info;
 
+  /// Whether the catalog compiler makes the app's own catalog when that is in scope (ADR-0018, section 3). Without it, the
+  /// cloud job makes every catalog.
+  final bool catalogCompiler;
+
   /// Runs a program inside WSL2 (paths as WSL2 sees them).
   final RunProcess run;
 
   /// Runs `git` and Flutter on this machine.
   final RunProcess host;
   final void Function(String line)? log;
+
+  /// Gets what the user should know about the app's catalog, a warning or a probable mistake, as soon as the catalog
+  /// compiler finds it: before anything that suggests a run of the cloud job.
+  final void Function(String line)? warn;
 
   String get toolchain =>
       '$wslHome/.local/share/swiftly/toolchains/$pcSwiftVersion/usr/bin';
@@ -199,9 +211,14 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       int.parse(v.trim()),
   ];
 
-  final appCatalog = resources.any((e) => e.kind == ResourceKind.catalog);
+  final appCatalogs = [
+    for (final e in resources)
+      if (e.kind == ResourceKind.catalog) e.path,
+  ];
   final inputsFile = File('${r.project.path}/wincode-assets.json');
-  if (appCatalog && !inputsFile.existsSync()) {
+  if (appCatalogs.isNotEmpty &&
+      !inputsFile.existsSync() &&
+      !r.catalogCompiler) {
     throw const PcBuildException(
       'the Resources phase lists an asset catalog, and the app has no wincode-assets.json',
       next: 'write wincode-assets.json (ADR-0016) and run the asset job for it; winCode compiles no catalog on the PC.',
@@ -251,14 +268,82 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       f.assets,
     ], 'the WSL2 build folder');
 
-    // 3. The catalogs: the asset job's result for their inputs, from the PC's store.
+    // 3. The catalogs: the app's own from the catalog compiler, when that is on and the catalog is in scope, and the
+    // others from the cloud job's result for their inputs, in the PC's store.
+    AppPart? compiled;
     AppPart? catalogs;
     AssetManifest? jobManifest;
     PlistMap? partial;
     String? inputsSha256;
-    if (inputsFile.existsSync()) {
+    String? outOfScope;
+    AssetInputs? inputs;
+    final compiledFiles = Directory('${f.out.path}/catalog');
+    if (r.catalogCompiler && appCatalogs.isNotEmpty) {
+      if (inputsFile.existsSync()) {
+        inputs = AssetInputs.parse(inputsFile.readAsStringSync());
+      }
+      final listed = inputs?.catalogs ?? const <AssetCatalog>[];
+      final CatalogResult result;
+      try {
+        result = compileAppCatalog(
+          ios: Directory('${f.app.path}/ios'),
+          catalogs: appCatalogs,
+          settings: settings,
+          deploymentTarget: deploymentTarget,
+          deviceFamily: deviceFamily,
+          into: compiledFiles,
+        );
+      } on FileSystemException catch (e) {
+        throw PcBuildException(
+          "the app's asset catalog cannot be read: ${e.message}, ${e.path}${e.osError == null ? '' : ' (${e.osError!.message})'}",
+          next: 'commit the catalog that the Resources phase of the project lists, or take it out of the project.',
+        );
+      }
+      for (final warning in result.warnings) {
+        r.warn?.call("the app's asset catalog: $warning");
+      }
+      switch (result) {
+        case CompiledCatalog():
+          compiled = await AppPart.compiledCatalog(compiledFiles);
+          partial = await assetPartialInfoPlist(compiledFiles);
+          step(
+            "the catalog compiler made the app's catalog: ${compiled.files.isEmpty ? 'no file' : compiled.files.map((f) => f.path).join(', ')}",
+          );
+        case CatalogMistake(:final problem):
+          throw PcBuildException(
+            "the app's asset catalog: $problem",
+            next:
+                "add ${settings['ASSETCATALOG_COMPILER_APPICON_NAME']}.appiconset to the catalog, or name the app icon set "
+                'that it has in ASSETCATALOG_COMPILER_APPICON_NAME. actool refuses such a catalog too, so the asset job '
+                'would not make it either.',
+          );
+        case CatalogOutOfScope(:final reason, :final probableMistakes):
+          for (final mistake in probableMistakes) {
+            r.warn?.call(
+              "probably a mistake in the app's asset catalog: $mistake",
+            );
+          }
+          outOfScope =
+              "the app's asset catalog is out of scope for the catalog compiler: $reason";
+          if (!listed.any((c) => c.kind == 'app')) {
+            throw PcBuildException(
+              '$outOfScope. There is no asset job for it: ${inputsFile.existsSync() ? 'wincode-assets.json lists no '
+                        'catalog of kind "app"' : 'the app has no wincode-assets.json'}',
+              next:
+                  'change what the reason names, so that the catalog is in scope (docs/formats/assets-car.md, section 1), '
+                  'or add the catalog to wincode-assets.json with the kind "app" and run the asset job for it (ADR-0016; '
+                  "a macOS run, which needs the maintainer's word RUN).",
+            );
+          }
+          notes.add("the asset job makes the app's catalog. $outOfScope");
+          step(notes.last);
+      }
+    }
+    // With the app's catalog made, only the packages' catalogs are left for the job.
+    if (inputsFile.existsSync() &&
+        (compiled == null || inputs!.catalogs.any((c) => c.kind != 'app'))) {
       step('hashing the inputs of the catalogs');
-      final inputs = AssetInputs.parse(inputsFile.readAsStringSync());
+      inputs ??= AssetInputs.parse(inputsFile.readAsStringSync());
       inputsSha256 = await pcAssetInputsSha256(
         inputs: inputs,
         recipeSha256: r.recipeSha256,
@@ -267,23 +352,32 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
         run: run,
         git: r.host,
       );
+      final appNames = {
+        if (compiled != null)
+          for (final c in inputs.catalogs)
+            if (c.kind == 'app') c.name,
+      };
       final stored = Directory('${r.assetStore.path}/$inputsSha256');
       if (!File('${stored.path}/manifest.json').existsSync()) {
         throw PcBuildException(
+          '${outOfScope == null ? '' : '$outOfScope. The asset job makes it, and '}'
           'the store has no result of the asset job for these catalogs: inputs_sha256 $inputsSha256 is not in '
           '${r.assetStore.path}',
           next:
               'run the asset job for this commit (ADR-0016; a macOS run, which needs the maintainer\'s word RUN), and '
-              'put its checked result at ${stored.path}.',
+              'put its checked result at ${stored.path}.'
+              "${appNames.isEmpty ? '' : " The catalog compiler makes the app's own catalog: take its \"app\" entry out "
+                        'of wincode-assets.json before that run, and a change of the icon needs no other.'}",
         );
       }
       catalogs = await AppPart.assetCatalogs(
         resources: stored,
         expectedInputsSha256: inputsSha256,
         expectedRecipeSha256: r.recipeSha256,
+        leaveOut: appNames,
       );
       jobManifest = await readAssetManifest(stored);
-      partial = await assetPartialInfoPlist(stored);
+      if (compiled == null) partial = await assetPartialInfoPlist(stored);
     }
 
     // 4. The toolchain pieces that come from the engine's published artifacts.
@@ -498,7 +592,12 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       run: run,
       onHost: f.onHost,
     );
-    requireCatalogsDelivered(asked, jobManifest, appCatalog: appCatalog);
+    requireCatalogsDelivered(
+      asked,
+      jobManifest,
+      appCatalog: appCatalogs.isNotEmpty && compiled == null,
+      catalogCompiler: r.catalogCompiler,
+    );
 
     // 8. The resource bundles, with their Info.plist from the packages.
     step('the resource bundles');
@@ -678,17 +777,9 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
         ),
       );
     }
-    if (catalogs != null) parts.add(catalogs);
+    parts.addAll([?compiled, ?catalogs]);
 
-    final byPath = {
-      for (final p in parts)
-        for (final file in p.files) file.path: file,
-    };
-    final report = checkPathLeaks(
-      byPath.keys,
-      (name) => byPath[name]!.read(),
-      words: r.leakWords,
-    );
+    final report = checkPartLeaks(parts, r.leakWords);
     requireNoPathLeaks(report);
 
     final ipa = File('${f.out.path}/unsigned.ipa');
@@ -712,14 +803,20 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
           'paths under the build folder in ${e.key}': '${e.value}',
       },
     );
-    r.output.createSync(recursive: true);
-    final outIpa = ipa.copySync('${r.output.path}/unsigned.ipa');
-    final manifestFile = File('${r.output.path}/build-manifest.json')
-      ..writeAsStringSync(manifest.toJson());
-    step('done: ${manifest.files.length} files, ${outIpa.lengthSync()} bytes');
+    final written = writeBuildOutput(
+      r.output,
+      ipa: ipa,
+      manifest: manifest,
+      catalogManifest: compiled == null
+          ? null
+          : File('${compiledFiles.path}/manifest.json'),
+    );
+    step(
+      'done: ${manifest.files.length} files, ${written.ipa.lengthSync()} bytes',
+    );
     return PcBuildResult(
-      ipa: outIpa,
-      manifestFile: manifestFile,
+      ipa: written.ipa,
+      manifestFile: written.manifest,
       manifest: manifest,
       commit: commit,
       notes: notes,

@@ -475,6 +475,51 @@ void main() {
         ),
       );
     });
+
+    test(
+      'says that the catalog compiler makes no package catalog, when it is on',
+      () {
+        expect(
+          () => requireCatalogsDelivered(
+            ['C_C.bundle'],
+            null,
+            catalogCompiler: true,
+          ),
+          throwsA(
+            isA<PcBuildException>()
+                .having((e) => e.message, 'message', contains('C_C.bundle'))
+                .having(
+                  (e) => e.next,
+                  'next',
+                  "list every package's catalog in wincode-assets.json and run the asset job for it (ADR-0016); the catalog "
+                      "compiler makes only the app's own.",
+                ),
+          ),
+        );
+      },
+    );
+
+    test('says word for word what is missing, with the compiler off', () {
+      // Written down before the catalog compiler had a key (ADR-0018, section 3).
+      expect(
+        () => requireCatalogsDelivered(['C_C.bundle'], null, appCatalog: true),
+        throwsA(
+          isA<PcBuildException>()
+              .having(
+                (e) => e.message,
+                'message',
+                "the build needs compiled catalogs (the app's own catalog (Assets.car), C_C.bundle/Assets.car) and has "
+                    'no result of the asset job',
+              )
+              .having(
+                (e) => e.next,
+                'next',
+                'list every catalog in wincode-assets.json and run the asset job for it (ADR-0016); winCode compiles '
+                    'no catalog on the PC.',
+              ),
+        ),
+      );
+    });
   });
 
   group('recorded patches', () {
