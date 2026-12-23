@@ -1,8 +1,13 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
 import 'assemble_app.dart';
+import 'asset_inputs.dart' show AssetInputsException;
+import 'asset_resources.dart';
+import 'assets_car_format.dart' show CarIdiom, CarKind;
+import 'assets_car_reader.dart';
 import 'build_settings.dart';
 import 'code_signature.dart';
 import 'macho_inspect.dart';
@@ -103,7 +108,10 @@ ProjectDeclarations projectDeclarations({
 /// Xcode-built copy of the app is not needed for.
 ///
 /// - [manifest] is `build-manifest.json`, which describes the unsigned IPA: with it, every file must be listed, with its
-///   producer, and a compiled catalog must be the cloud job's.
+///   producer, and a compiled catalog must be the cloud job's, or the catalog compiler's for the app's own. The compiler's
+///   is read with winCode's reader (ADR-0018, section 2). What the cloud job made is checked in its own dump, not here.
+/// - [catalogManifest] is `catalog-manifest.json`, the catalog compiler's own manifest, whose SHA-256 the build manifest
+///   records for each file that the compiler made.
 /// - [leakWords] are searched in every file beside the shapes of the path-leak check (`checkPathLeaks`).
 /// - [requiredSdkMajor] is the iOS SDK that uploads need today (26, since April 28, 2026), and [nextSdkMajor] the one
 ///   that Apple says they need from April 2027: an app built with an older SDK than the second only gets a warning.
@@ -112,6 +120,7 @@ ProjectDeclarations projectDeclarations({
 List<StoreFinding> checkStore(
   ZipArchive ipa, {
   BuildManifest? manifest,
+  Uint8List? catalogManifest,
   StoreProject? project,
   List<LeakWord> leakWords = const [],
   int requiredSdkMajor = 26,
@@ -146,17 +155,18 @@ List<StoreFinding> checkStore(
     ];
   }
   final bundle = _Bundle(ipa, apps.single, info);
+  final compiled = _compiledCatalog(bundle, manifest);
   return [
     ..._sdk(bundle, requiredSdkMajor, nextSdkMajor),
     ..._minimumOs(bundle),
-    ..._appIcon(bundle),
+    ..._appIcon(bundle, compiled),
     ..._privacyManifests(bundle, project),
     ..._requiredReasons(bundle),
     ..._purposeStrings(bundle, project),
     ..._deviceOnly(bundle),
     ..._signatures(bundle),
     ..._declarations(bundle, project),
-    ..._launchScreen(bundle),
+    ..._launchScreen(bundle, compiled),
     const StoreFinding(
       'build-number',
       StoreStatus.skip,
@@ -164,7 +174,7 @@ List<StoreFinding> checkStore(
     ),
     ..._encryption(bundle),
     ..._layout(bundle),
-    ..._buildManifest(bundle, manifest),
+    ..._buildManifest(bundle, manifest, catalogManifest),
     ..._pathLeaks(bundle, leakWords),
   ];
 }
@@ -495,7 +505,121 @@ List<StoreFinding> _minimumOs(_Bundle b) {
   return out;
 }
 
-List<StoreFinding> _appIcon(_Bundle b) {
+/// The app's `Assets.car` when the catalog compiler made it, as winCode's reader reads it; or, with no [car], the status of
+/// a check that needs it and why.
+typedef _CompiledCatalog = ({AssetsCar? car, StoreStatus status, String why});
+
+/// Null unless [manifest] says that the catalog compiler made the app's catalog: the cloud job's is checked in its dump.
+_CompiledCatalog? _compiledCatalog(_Bundle b, BuildManifest? manifest) {
+  final recorded = manifest?.files
+      .where(
+        (f) => f.path == 'Assets.car' && f.producer == Producer.catalogCompiler,
+      )
+      .firstOrNull;
+  if (recorded == null || !b.files.contains('Assets.car')) return null;
+  final bytes = b.read('Assets.car');
+  if ('${sha256.convert(bytes)}' != recorded.sha256) {
+    return (
+      car: null,
+      status: StoreStatus.skip,
+      why: 'the Assets.car is not the one that build-manifest.json records, so who made it is not known',
+    );
+  }
+  try {
+    return (car: readAssetsCar(bytes), status: StoreStatus.pass, why: '');
+  } on FormatException catch (e) {
+    return _unreadable(e.message);
+  } on UnsupportedCarException catch (e) {
+    return _unreadable(e.reason);
+  }
+}
+
+_CompiledCatalog _unreadable(String reason) => (
+  car: null,
+  status: StoreStatus.fail,
+  why:
+      "winCode's reader cannot read the catalog compiler's Assets.car: $reason",
+);
+
+/// The 1,024 pixel icon in [car], for each device of the app and each name that its icon keys give.
+List<StoreFinding> _compiledIcon(_Bundle b, AssetsCar car) {
+  const rule = 'app-icon';
+  final families = (b.info['UIDeviceFamily'] as List<Object?>?) ?? const [];
+  final problems = <String>{};
+  final names = <String>{};
+  for (final (key, idiom, device, needed) in [
+    ('CFBundleIcons', CarIdiom.phone, 'iPhone', families.contains(1)),
+    ('CFBundleIcons~ipad', CarIdiom.pad, 'iPad', families.contains(2)),
+  ]) {
+    final icons = b.info[key];
+    final primary = icons is Map ? icons['CFBundlePrimaryIcon'] : null;
+    final name = primary is Map ? primary['CFBundleIconName'] : null;
+    if (!needed || name is! String) continue;
+    names.add(name);
+    final icon = car.assets
+        .where((a) => a.kind == CarKind.appIcon && a.name == name)
+        .firstOrNull;
+    if (icon == null) {
+      problems.add(
+        "the catalog compiler's Assets.car has no app icon named $name, which $key names",
+      );
+      continue;
+    }
+    final large = icon.renditions.whereType<CarBitmap>().where(
+      (r) => r.idiom == idiom && r.width == 1024 && r.height == 1024,
+    );
+    if (large.isEmpty) {
+      problems.add(
+        "the catalog compiler's Assets.car has no 1,024 pixel icon $name for the $device",
+      );
+    } else if (large.any((r) => !r.opaque)) {
+      problems.add(
+        'the 1,024 pixel icon $name is not opaque, and App Store Connect takes no icon with transparency',
+      );
+    }
+  }
+  return [
+    for (final problem in problems) _fail(rule, problem),
+    if (problems.isEmpty && names.isNotEmpty)
+      _pass(
+        rule,
+        "the catalog compiler's Assets.car has the 1,024 pixel icon ${names.join(', ')} for each device, and it is opaque",
+      ),
+  ];
+}
+
+/// Whether the colours and images that `UILaunchScreen` names are in [car]. A name that is not there gives a launch screen
+/// without it, and no refusal by App Store Connect, so it is a warning.
+List<StoreFinding> _compiledLaunch(_Bundle b, AssetsCar car) {
+  const rule = 'launch-screen';
+  final launch = b.info['UILaunchScreen'];
+  if (launch is! Map) return const [];
+  final named = [
+    ('colour', CarKind.colour, launch['UIColorName']),
+    ('image', CarKind.image, launch['UIImageName']),
+    for (final bar in ['UINavigationBar', 'UITabBar', 'UIToolbar'])
+      if (launch[bar] case final Map<Object?, Object?> m)
+        ('image', CarKind.image, m['UIImageName']),
+  ].where((n) => n.$3 is String);
+  final missing = named.where(
+    (n) => !car.assets.any((a) => a.kind == n.$2 && a.name == n.$3),
+  );
+  return [
+    for (final (what, _, name) in missing)
+      _warn(
+        rule,
+        "UILaunchScreen names the $what $name, and the catalog compiler's Assets.car has none of that name",
+      ),
+    if (missing.isEmpty && named.isNotEmpty)
+      _pass(
+        rule,
+        "the catalog compiler's Assets.car has the ${named.map((n) => '${n.$1} ${n.$3}').join(' and the ')} that "
+        'UILaunchScreen names',
+      ),
+  ];
+}
+
+List<StoreFinding> _appIcon(_Bundle b, _CompiledCatalog? compiled) {
   const rule = 'app-icon';
   final out = <StoreFinding>[];
   String? iconName;
@@ -549,12 +673,16 @@ List<StoreFinding> _appIcon(_Bundle b) {
       ),
     );
   }
-  out.add(
-    _skip(
-      rule,
-      'the 1,024 pixel icon is checked in the cloud job\'s assetutil dump (ADR-0016), which is not in the IPA',
-    ),
-  );
+  out.addAll(switch (compiled) {
+    null => [
+      _skip(
+        rule,
+        'the 1,024 pixel icon is checked in the cloud job\'s assetutil dump (ADR-0016), which is not in the IPA',
+      ),
+    ],
+    (:final car?, status: _, why: _) => _compiledIcon(b, car),
+    (car: null, :final status, :final why) => [StoreFinding(rule, status, why)],
+  });
   return out;
 }
 
@@ -946,7 +1074,7 @@ List<StoreFinding> _declarations(_Bundle b, StoreProject? project) {
   return out;
 }
 
-List<StoreFinding> _launchScreen(_Bundle b) {
+List<StoreFinding> _launchScreen(_Bundle b, _CompiledCatalog? compiled) {
   const rule = 'launch-screen';
   final out = <StoreFinding>[];
   if (b.info['UILaunchScreen'] is! Map) {
@@ -1008,12 +1136,21 @@ List<StoreFinding> _launchScreen(_Bundle b) {
       ),
     );
   }
-  out.add(
-    _skip(
-      rule,
-      'that the colour and image UILaunchScreen names are in the catalog is checked in the cloud job\'s dump, not in the IPA',
-    ),
-  );
+  out.addAll(switch (compiled) {
+    null => [
+      _skip(
+        rule,
+        'that the colour and image UILaunchScreen names are in the catalog is checked in the cloud job\'s dump, not in the IPA',
+      ),
+    ],
+    (:final car?, status: _, why: _) => _compiledLaunch(b, car),
+    (car: null, status: _, :final why) => [
+      _skip(
+        rule,
+        'whether the colour and image UILaunchScreen names are in the catalog was not checked: $why',
+      ),
+    ],
+  });
   return out;
 }
 
@@ -1219,7 +1356,11 @@ bool _containsVariable(Object? value) => switch (value) {
   _ => false,
 };
 
-List<StoreFinding> _buildManifest(_Bundle b, BuildManifest? manifest) {
+List<StoreFinding> _buildManifest(
+  _Bundle b,
+  BuildManifest? manifest,
+  Uint8List? catalogManifest,
+) {
   const rule = 'build-manifest';
   if (manifest == null) {
     return [
@@ -1249,15 +1390,24 @@ List<StoreFinding> _buildManifest(_Bundle b, BuildManifest? manifest) {
     );
   }
   for (final f in manifest.files) {
-    if (f.path.toLowerCase().endsWith('.car') &&
-        f.producer != Producer.assetCatalogJob) {
-      out.add(
-        _fail(
-          rule,
-          '${f.path} is a compiled catalog that the cloud job did not make',
-        ),
-      );
-    }
+    if (mayPlace(f.producer, f.path)) continue;
+    out.add(
+      _fail(
+        rule,
+        f.path.toLowerCase().endsWith('.car')
+            ? '${f.path} is a compiled catalog that the cloud job did not make'
+            : f.producer == Producer.catalogCompiler
+            ? '${f.path} is not a file that the catalog compiler makes'
+            : '${f.path} is a loose icon that neither the cloud job nor the catalog compiler made',
+      ),
+    );
+  }
+  final compiled = [
+    for (final f in manifest.files)
+      if (f.producer == Producer.catalogCompiler) f,
+  ];
+  if (compiled.isNotEmpty && catalogManifest != null) {
+    out.addAll(_compilerManifest(rule, compiled, catalogManifest));
   }
   if (out.isEmpty) {
     final producers = {for (final f in manifest.files) f.producer.name};
@@ -1268,7 +1418,49 @@ List<StoreFinding> _buildManifest(_Bundle b, BuildManifest? manifest) {
       ),
     );
   }
+  if (compiled.isNotEmpty && catalogManifest == null) {
+    out.add(
+      _skip(
+        rule,
+        'there is no catalog-manifest.json beside build-manifest.json, so the files of the catalog compiler are not '
+        'compared with it',
+      ),
+    );
+  }
   return out;
+}
+
+/// Whether [text], the bytes of `catalog-manifest.json`, is the manifest that the build manifest names for the files
+/// [compiled], and records each of them.
+List<StoreFinding> _compilerManifest(
+  String rule,
+  List<ManifestFile> compiled,
+  Uint8List text,
+) {
+  final AssetManifest own;
+  try {
+    own = AssetManifest.parse(utf8.decode(text));
+  } on AssetInputsException catch (e) {
+    return [_fail(rule, 'catalog-manifest.json cannot be read: ${e.message}')];
+  } on FormatException {
+    return [
+      _fail(rule, 'catalog-manifest.json cannot be read: it is not UTF-8'),
+    ];
+  }
+  final origin = catalogCompilerOrigin('${own.compilerVersion}', text);
+  final other = [
+    for (final f in compiled)
+      if (f.from != origin ||
+          !own.files.any((o) => o.install == f.path && o.sha256 == f.sha256))
+        f.path,
+  ];
+  return [
+    if (other.isNotEmpty)
+      _fail(
+        rule,
+        'catalog-manifest.json is not the record of the catalog compiler\'s run that made ${other.join(', ')}',
+      ),
+  ];
 }
 
 List<StoreFinding> _pathLeaks(_Bundle b, List<LeakWord> words) {

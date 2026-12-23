@@ -50,6 +50,7 @@ void main() {
     String name, {
     void Function(PlistMap info)? info,
     List<AppPart> more = const [],
+    List<AppPart>? catalog,
     Uint8List? runner,
   }) {
     final plist = <String, Object?>{
@@ -90,8 +91,11 @@ void main() {
           Producer.runner,
         ),
         one('Info.plist', text(writePlist(plist)), Producer.infoPlist),
-        one('Assets.car', text('catalog'), Producer.assetCatalogJob),
-        one('AppIcon60x60@2x.png', text('png'), Producer.assetCatalogJob),
+        ...catalog ??
+            [
+              one('Assets.car', text('catalog'), Producer.assetCatalogJob),
+              one('AppIcon60x60@2x.png', text('png'), Producer.assetCatalogJob),
+            ],
         ...more,
       ],
       ipa: File('${output().path}$sep$name'),
@@ -206,6 +210,57 @@ void main() {
     (code, out, _) = await doctor(['--store']);
     expect(code, 1);
     expect(out, contains('build-manifest.json cannot be read'));
+  });
+
+  test('catalog-manifest.json beside build-manifest.json is read for a catalog of the catalog compiler', () async {
+    final compiled = Directory('${temp.path}${sep}compiled');
+    final result = compileAppCatalog(
+      ios: Directory('../../samples/plugins_demo/ios'),
+      catalogs: ['Runner/Assets.xcassets'],
+      settings: resolveBuildSettings(
+        iosDir: Directory('../../samples/plugins_demo/ios'),
+        configuration: 'Release',
+        generated: flutterGeneratedSettings(
+          buildName: '1.0.0',
+          buildNumber: '1',
+        ),
+      ),
+      deploymentTarget: '15.0',
+      deviceFamily: [1],
+      into: compiled,
+    );
+    expect(result, isA<CompiledCatalog>());
+    final made = ipa(
+      'unsigned.ipa',
+      info: (info) =>
+          info['UILaunchScreen'] = {'UIColorName': 'LaunchBackground'},
+      catalog: [await AppPart.compiledCatalog(compiled)],
+    );
+    final beside = File('${output().path}${sep}catalog-manifest.json');
+    File('${output().path}${sep}build-manifest.json')
+        .writeAsStringSync(made.toJson());
+
+    var (code, out, _) = await doctor(['--store']);
+    expect(code, 0, reason: out);
+    expect(out, contains('INFO  there is no catalog-manifest.json'));
+
+    File('${compiled.path}${sep}manifest.json').copySync(beside.path);
+    (code, out, _) = await doctor(['--store']);
+    expect(code, 0, reason: out);
+    expect(
+      out,
+      allOf(
+        contains("PASS  the catalog compiler's Assets.car has the 1,024 pixel"),
+        contains("PASS  the catalog compiler's Assets.car has the colour"),
+        isNot(contains('assetutil')),
+        isNot(contains('there is no catalog-manifest.json')),
+      ),
+    );
+
+    beside.writeAsStringSync('{}');
+    (code, out, _) = await doctor(['--store']);
+    expect(code, 1);
+    expect(out, contains('FAIL  catalog-manifest.json cannot be read'));
   });
 
   test('a manifest that does not list a file of the IPA fails', () async {
