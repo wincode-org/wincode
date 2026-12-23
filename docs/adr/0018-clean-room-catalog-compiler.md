@@ -5,7 +5,14 @@
 
 Written as a design. Steps 2 to 6 of section 8 are built; no upload has carried a file from the compiler, and compare mode's first part has run once (section 3). The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
-**Amended last on 2026-12-23, after the first compare-mode run** (the spec's R7; its section 14, "The decision after R7"). By the maintainer's standing rule, cases move into scope whose output is byte-identical to a control's, or whose form is now fully known and confirmed (section 1). `actool` was seen to stop at two more inputs, so the compiler stops there too (section 2). What needs a decision is in the spec, section 14, "What waits for the maintainer". The amendments below are older.
+**Amended last on 2026-12-23, after the first compare-mode run** (the spec's R7; its section 14, "The decision after R7"). By the maintainer's standing rule, cases move into scope whose output is byte-identical to a control's, or whose form is now fully known and confirmed (section 1). `actool` was seen to stop at two more inputs, so the compiler stops there too (section 2). The maintainer's six decisions of the same day on what the run left open are in the spec, section 14, "Six decisions after R7":
+- the target, the region and the author of an `info` are no longer limited to the values seen, and a colour's components with a decimal point are not either (section 1);
+- the limit of 255 blocks is gone, and a file holds at most 126 names (section 1);
+- a missing file in an image set that still has an image is a warning (section 1);
+- the chunk cut follows the rule that fits every payload observed, which is inferred (section 2);
+- the other cases stay out of scope, some as probable mistakes (sections 1 and 2), and eight small catalogs for them go into Part B's run (section 8, step 7).
+
+The amendments below are older.
 
 **Amended on 2026-12-22** with the maintainer's three decisions after the observation run (the spec, section 14, "Decisions after R5"). The compiler gives each name its own identifier (section 2). The per-size icon set is milestone 1's second step, without atlases (sections 1, 2 and 8). The closed list gains two exact PNG cases (section 1). The observation run is made (section 7).
 
@@ -79,7 +86,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
     - a palette PNG of 1, 2 or 4 bits, or a grey one, at any level (since R7);
     - an 8-bit RGB PNG with `sBIT` (8, 8, 8 or 5, 6, 5), or with an `eXIf` that holds only orientation 1.
   - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, colour type or combination, and APNG.
-  - A colour PNG with only grey pixels is stored as the grey PNG of the same pixels, as `actool` does (since R7). In scope: 8-bit RGB, and 8-bit RGBA with some transparency. A palette, a fully solid RGBA image and a 16-bit one are out of scope until observed, and the reason names the file.
+  - A colour PNG with only grey pixels is stored as the grey PNG of the same pixels, as `actool` does (since R7). In scope: 8-bit RGB, and 8-bit RGBA with some transparency. A palette, a fully solid RGBA image and a 16-bit one are out of scope until Part B's run shows them. So is a colour PNG whose only coloured pixels are fully clear, until observed. The reason names the file.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
 - **Files and folders** (2026-12-23): the catalog's top folder may lack `Contents.json`, and a `README.md` inside a set folder is ignored. Since R7, so are a `.DS_Store` and, with a warning, a PNG in an image set's folder that no `Contents.json` names. One level of group folder without `Contents.json` may hold image sets. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, makes the catalog out of scope, and the reason names it.
 - **Out of scope for good** (2026-12-23), with no observation awaited:
@@ -87,15 +94,14 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - a `Contents.json` with a repeated key in one object, or with a byte order mark;
   - a file name or a symbolic link that leads outside the set folder.
 - **Until observed** (2026-12-23): `actool`'s output was seen only inside these limits, so a catalog past one of them is out of scope. The reason names the limit, and the set or file that is past it. The spec, section 1, says what was observed for each.
-  - The minimum deployment target is 13.0, 15.0 or 26.5. Only the version text in the file differs between them.
-  - The development region is `en` or `fr`, or none is given.
-  - An `info` has version 1 and an author that was observed, or is missing.
-  - A colour's alpha is 1 or 0.5, and a component outside 0 to 1 is one of the two observed.
+  - The minimum deployment target is from 13.0 to 26.5. Only the version text in the file differs between the three observed.
+  - An `info` has version 1, with any author, or is missing.
+  - A colour's red, green and blue with a decimal point may have any value that the spec's form can write, also outside 0 to 1, because one rule explains every value seen. For a whole number, a hexadecimal one and the alpha, more than one rule fits, so only the values seen are in scope: `"1"`, `"255"` and `"0xFF"`, and an alpha of 1 or 0.5 (the spec, section 10).
   - Set names and PNG file names are ASCII.
-  - `Assets.car` has at most 255 blocks. That is a single-size icon set with 25 image sets at three scales, for example (the spec, section 3). The form of a larger file is known, and the limit waits for the maintainer.
+  - `Assets.car` holds at most 126 names (image sets, colour sets and the app icon set). Then no tree in it needs a second node (the spec, section 3).
 
-  **Lifted by R7:** the devices (iPad alone is in), the app icon set's name (any ASCII name), a second app icon set (ignored), the length of a name, and the order when one name starts another (confirmed).
-- **Compiled as `actool` does, since R7:** one file in two entries of an image set, a file name ending in `.PNG` (with a warning), the colour forms `"0.2"`, `"0xFF"`, `"255"` and `"1"`, an app icon set without a file beside colour sets (with the warning that the app has no icon), and an app icon set alone in a package's catalog (nothing is stored).
+  **Lifted by R7, or by the decisions after it:** the number of blocks, the development region, the devices (iPad alone is in), the app icon set's name (any ASCII name), a second app icon set (ignored), the length of a name, and the order when one name starts another (confirmed).
+- **Compiled as `actool` does, since R7:** one file in two entries of an image set, a file name ending in `.PNG` (with a warning), an image set with a named file that is not there, when at least one other is (with a warning that names the file), an app icon set without a file beside colour sets (with the warning that the app has no icon), and an app icon set alone in a package's catalog (nothing is stored).
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
 **Scenario:** an app made with `flutter_native_splash` has a launch image with a dark variant. In milestone 1 its whole app catalog goes to the cloud job, not half of it.
@@ -107,7 +113,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`;
 - `partial-Info.plist`, with the `CFBundleIcons` and `CFBundleIcons~ipad` keys that `mergeAssetPartialPlist` puts into the app's `Info.plist` (ADR-0017).
 
-**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. Section 1, "Until observed", limits all four for now. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
+**The settings** are the cloud job's inputs, read from the project: the minimum deployment target, the device families, the development region and the app icon name. Section 1, "Until observed", says which values are in scope. The compiler reads the catalog from the build folder's copy of the commit. It runs natively on Windows and on Linux, without WSL2. The same inputs and the same compiler version always give the same bytes.
 
 **How renditions are stored:**
 - **One storage form for every bitmap rendition: lzfse.** `actool` writes lzfse for the app icon, so Apple's reader is known to read it there, and Apple publishes its reference code (`lzfse/lzfse`, BSD-3-Clause, which is MIT-compatible). deepmap2, which `actool` uses for image sets, is described only in the hint source and is far more complex, so it is not used. Whether Apple's reader accepts lzfse where `actool` itself writes deepmap2 is what compare mode checks.
@@ -121,8 +127,9 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - Both ports keep Apple's BSD-3-Clause notice.
   - Linux CI builds the C reference from source and checks both directions against it: winCode's encoder output decoded by the reference, and the reference's output decoded by winCode's decoder.
 - **After build 22, step B's form is the one that ships.**
+- **The cut into chunks** follows the rule that fits every payload observed (decision of 2026-12-23, after R7; the spec, section 10): thirds of the height, larger chunks for a narrow or small image, and one stream without chunks when that covers all of it. For small images it is inferred. It replaces the older rule before Part B, so that rung 2 tests the form that will ship.
 - **No image packing.** One rendition per image. `actool` stores an image so when no other image of its kind has the same scale, and packs the others into atlases, in image sets as in icon sets (the spec, section 9; R7). Compare mode allows for it (section 3). For the per-size icon set, where `actool` packs 17 of the 20 icons into 6 atlases and stores one with rle, winCode writes each icon as an lzfse bitmap of its own, keyed as `actool` keys it, with no atlas, no reference and no rle. The spec, section 9, says why that is possible from what was observed, and what stays untested until compare mode.
-- **Identifiers (decision of 2026-12-22):** `actool`'s way of numbering names (`NameIdentifier`) is not known, and it is not even unique. The compiler gives each name its own 16-bit value: not 0, unique within the file, deterministic. That value goes into the name's facet, its renditions' keys and its bitmap key (the spec, section 7). Compare mode confirms that Apple's readers accept it.
+- **Identifiers (decision of 2026-12-22):** `actool`'s way of numbering names (`NameIdentifier`) is not known, and two names can get the same number in two catalogs. The compiler gives each name its own 16-bit value: not 0, unique within the file, deterministic. That value goes into the name's facet, its renditions' keys and its bitmap key (the spec, section 7). Compare mode confirms that Apple's readers accept it.
 
 **The loose icon PNGs are plain PNG files** (decision of 2026-12-20), not CgBI:
 - **The form:** a standard PNG (the W3C PNG specification): 8 bits per channel, RGBA (colour type 6, as `actool`'s files have), not interlaced, an `sRGB` chunk, and zlib-compressed `IDAT`. There is no `CgBI`, no `iDOT` and no other chunk.
@@ -145,7 +152,11 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 **What the compiler refuses, and what `doctor --store` checks:**
 - **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). These are three cases: an app catalog without the app icon set, and since R7 a set's `Contents.json` that is not valid JSON, and a single-size icon of 512 × 512 pixels.
 - Any other input it cannot compile faithfully is out of scope, with the reason. The catalog goes to the cloud job, or the build ends for want of a producer when the app has no job (section 1).
-- Two of those inputs are also reported as probable mistakes, because the user most likely did not mean them: a named file that is missing, and a damaged PNG. `actool` stops at neither (R7).
+- These of them are also reported as probable mistakes, because the user most likely did not mean them. `actool` was not seen to stop at any (R7):
+  - an image set that a missing file leaves with no image, and an app icon whose file is missing;
+  - two images at one scale in one set;
+  - a damaged PNG;
+  - a single-size icon of any wrong size other than 512 × 512 pixels.
 - A catalog with nothing to store (no image and no colour) gives no `Assets.car`, no loose PNG and an empty partial `Info.plist`. An app icon set whose entries name no file gives a warning that the app will have no icon.
 - App Store rules about the art stay in `doctor --store`, which reads the compiler's file with winCode's reader. One example: a 1,024-pixel icon with an alpha channel.
 - Catalogs made by the cloud job keep being checked through the job's `assetutil` dump.
@@ -317,7 +328,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 4. The container and the catalog blocks: writer and reader.
 5. Reading the catalog: the closed list, the settings, the partial `Info.plist`, the loose icon PNGs.
 6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
-7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own. It records `actool`'s exit code and message as well, because they decide where the compiler may stop the user (section 2). Its first part (rung 1, thinning and those catalogs) was run on 2026-12-23 (R7). Rung 2 is still to come. The B side's changes from R7 are in the spec, section 14.
+7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own. It records `actool`'s exit code and message as well, because they decide where the compiler may stop the user (section 2). Its first part (rung 1, thinning and those catalogs) was run on 2026-12-23 (R7). The B side's changes from R7 are in the spec, section 14, and the chunk cut among them comes before the next part. Rung 2 (Part B) is still to come. Its job also compiles eight more small catalogs with `actool` (the spec, section 15, "To carry in Part B's run"), so they need no run of their own.
 8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
 9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
