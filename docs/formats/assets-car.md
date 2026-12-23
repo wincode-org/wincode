@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 3, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. This draft adds no run. It answers the questions that work order step 4 raised, from the files already observed, corrects the chunk cut (section 10), and records the maintainer's limits for that step (section 1, "Until observed"). The answers and the decisions are in section 14. Nothing blocks work order step 4. Before step 5, the maintainer decides whether five kinds of input that no run has shown are in scope (section 14, "Left for the maintainer").
+Status: draft 3, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. This draft adds no run. It answers the questions that work order step 4 raised, from the files already observed, corrects the chunk cut (section 10), and records the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). The answers and the decisions are in section 14. Nothing blocks work order steps 4 and 5, and nothing is left for the maintainer to decide before them (section 14, "What still blocks the B side").
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -40,7 +40,9 @@ Offsets count from 0. Each structure says its byte order. "LE" is little-endian,
 
 The closed list of ADR-0018, section 1. Anything not on it makes the whole catalog out of scope.
 
-**The catalog folder:** `<name>.xcassets`. Its `Contents.json`, when it has one, holds only `info` (`author`, `version` 1) [S1 input]. Every `info` that `actool` compiled in R1, R2, R4, R5, R6 and S1 has the author `xcode` and the version 1. No other author, no other version and no `Contents.json` without `info` was observed (**open**). The folder itself may lack a `Contents.json` (decision 2 of 2026-12-23, section 14: Flutter's template has none).
+**The catalog folder:** `<name>.xcassets`. Its `Contents.json`, when it has one, holds only `info` [S1 input]. The folder itself may lack a `Contents.json` (decision 2 of 2026-12-23, section 14: Flutter's template has none).
+
+**`info`,** in the catalog folder's `Contents.json` and in every set's, is exactly `author` `xcode` and `version` 1. That is the only `info` that `actool` compiled in S1, R1, R2, R4, R5 and R6. Any other `info`, and a `Contents.json` without one, is out of scope until observed (below).
 
 **Set types:** `<name>.appiconset`, `<name>.imageset` and `<name>.colorset`, directly in the catalog folder. Other folders are out of scope until an observation covers them: group folders, namespaces, any other suffix. Each set folder has a `Contents.json`. Two sets with one name (a colour set and an image set, for example) were not observed, so they are out of scope.
 
@@ -59,18 +61,23 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
-**Until observed** (the maintainer's limits for work order step 4, 2026-12-23). A catalog past one of the first four is out of scope, and the reason names the limit:
+**Until observed** (the maintainer's limits for work order steps 4 and 5, 2026-12-23). A catalog past one of these is out of scope. The reason names the limit, and the set or file that is past it. The deployment target, the devices and the number of blocks belong to no single set or file, so there the reason gives the value.
 
 | Limit | What was observed |
 | --- | --- |
 | The minimum deployment target is 15.0 | 15.0 in all 35 files. What else in a file changes with another target is open (section 4) |
+| The target devices are `iphone` and `ipad`, or `iphone` alone. An iPad-only app is out | Both, and `iphone` alone (L). Never `ipad` alone |
+| The only app icon set of a catalog is `AppIcon`. One with another name is out, and so is a second one | No other name, and never two in one catalog |
+| Every `Contents.json` has an `info` of author `xcode` and version 1 | No other `info`, and no `Contents.json` without one |
 | A colour's alpha is 1 | 1 in all 608 colours, and every component is from 0 to 1 (section 10) |
 | Set names and PNG file names are ASCII, up to 127 bytes | All are ASCII. The longest set name has 16 bytes and the longest file name 25 (section 10) |
+| A PNG of colour type 2, 3 or 6 has at least one pixel that is not grey (the rule is with the PNG files, below) | No colour PNG with only grey pixels |
 | A file has at most 255 blocks | 18 to 85 blocks, and 3,025 in Q (section 3) |
-| When one name starts another, the shorter one comes first in `FACETKEYS` | No file holds such a pair (section 3) |
+
+One rule of the writer also holds until observed: when one name starts another, the shorter one comes first in `FACETKEYS`. No file holds such a pair (section 3).
 
 **PNG files** (ADR-0018, section 1, as amended on 2026-12-22 and 2026-12-23):
-- **8 bits per channel:** any colour type, interlaced or not, with no colour chunk, or only an `sRGB` chunk. Not opaque grey, though (below).
+- **8 bits per channel:** any colour type, interlaced or not, with no colour chunk, or only an `sRGB` chunk. Not opaque grey, though, and not a colour PNG with only grey pixels (both below).
 - **Nine more cases,** each exactly as it was observed. In each one, `actool`'s whole `Assets.car` is byte-identical to that of the plain control. None is interlaced and none has a `tRNS`. "Chunks" are those beside `IHDR`, `IDAT`, `IEND` and the passed-over ones below.
 
 | Case | Colour type and bits | Chunks | Observed as |
@@ -85,7 +92,9 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 | (h) | RGB, 8 | `sBIT` holding 8, 8, 8 or 5, 6, 5 | SBIT8 = SBIT565 = C |
 | (i) | RGB, 8 | `eXIf` holding exactly one entry, orientation 1: the 26 bytes `4D 4D 00 2A 00 00 00 08 00 01 01 12 00 03 00 00 00 01 00 01 00 00 00 00 00 00` | EXIF1 = C |
 
-  The limits of what was seen: the palette of (f) had two colours, and the grey of (g) was only black and white. Palettes with more colours were observed at 8 bits only: 4 colours in I and T8, up to 90 in the icons of Flutter's template (R3). So a 2 or 4-bit grey image with any level between is out of scope until observed (decision 4 of 2026-12-23).
+  The limits of what was seen: the palette of (f) had two colours, and the grey of (g) was only black and white.
+  - **A 2 or 4-bit palette with more than two colours is in scope** (answer 5 of 2026-12-23, section 14). At 8 bits, palettes of up to 90 colours were observed: all 18 lzfse renditions that come from the palette icons of Flutter's template decode to exactly their palettes' colours (R3). And with two colours the bit depth changed nothing: P1, P2, P4 and P8 give one file. Compare mode still checks it (section 15, catalog 18).
+  - **A 2 or 4-bit grey image with any level between black and white is out of scope** until observed (decision 4 of 2026-12-23).
 - **Everything else goes to the cloud job:**
   - `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, with another colour type, or in any combination not in the table;
   - a 16-bit PNG of another colour type, or with any sample whose two bytes differ;
@@ -95,7 +104,11 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
   Two inputs of this list were observed, and both change the output: an ICC profile (X2) and an `eXIf` with a rotation (EXIF6). The others were not observed.
 - **Also to the cloud job, by decision, until observed:**
   - **opaque grey** (decision 1 of 2026-12-23): a grey image, with or without an alpha channel or a `tRNS`, whose pixels are all solid. The writer refuses it, because no lzfse payload of one was observed (section 10). Every image of case (g) is one, so case (g) is refused too for now;
-  - a 2 or 4-bit grey image with a level between black and white (decision 4).
+  - a 2 or 4-bit grey image with a level between black and white (decision 4);
+  - **a colour PNG with only grey pixels** (answer 4 of 2026-12-23): colour type 2, 3 or 6, at any bit depth and in any case of the table above, with red = green = blue in every pixel. The reason names the file.
+    - The rule looks at the values that the file stores: in a palette image the colour that each pixel's index names, in case (b) the high bytes.
+    - Transparency does not matter, so clear pixels count too. An RGBA image whose pixels are all 0, 0, 0, 0 is out, for example. So is a black logo on a clear ground, unless a clear pixel holds another colour.
+    - One pixel with unequal values puts the image in scope.
 
 **Corrected in draft 2:** draft 1 said that `gAMA` with `cHRM` beside it had not been observed. It had. The 1,024 px icon of Flutter's template (flutter_template_images 5.0.0) is an 8-bit RGB PNG with exactly the two chunks of case (e), and R3 and R4 compiled it. Its rendition decodes to exactly the source's pixels. GC now shows the same with a control. The template's other 14 icons are 8-bit palette PNGs without a colour chunk, so all 15 icon files are in scope.
 
@@ -141,9 +154,9 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
 So the pixels decide whether a rendition is opaque. That the file has an alpha channel or a `tRNS` does not matter. Grey that is all solid, as T2's and T4's, goes to the cloud job (decision 1).
 
-**A colour PNG whose pixels are all grey** (colour type 2, 3 or 6 with red, green and blue equal everywhere) was not observed: none of the 58 distinct PNG inputs of S1, R1, R2, R5 and R6 is one, and none of the template's 15 icons. So whether `actool` stores it as `ARGB` or as `GA8 ` is **open**. The compiler goes by the file's colour type and writes `ARGB`.
+**A colour PNG whose pixels are all grey** (colour type 2, 3 or 6 with red, green and blue equal everywhere) was not observed: none of the 58 distinct PNG inputs of S1, R1, R2, R5 and R6 is one, and none of the template's 15 icons. So whether `actool` stores it as `ARGB` or as `GA8 ` is **open**, and such a PNG is out of scope until observed (above). The template's launch image has colour type 4, so that rule does not concern it.
 
-**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the target 15.0; both devices, or `iphone` alone (L); the app icon name `AppIcon`. **Not observed:** another target, `ipad` alone, an app icon set with another name, and a second app icon set in the catalog.
+**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the target 15.0; both devices, or `iphone` alone (L); the app icon name `AppIcon`. Any other value of these three is past a limit of "Until observed", above.
 
 ## 2. What the compiler writes
 
@@ -843,16 +856,19 @@ All of them: not interlaced and without `tRNS`.
 
 Only the deployment target 15.0, only colours with alpha 1, only ASCII names up to 127 bytes, at most 255 blocks, and the shorter name first, all until observed. Section 1, "Until observed", holds them with what was observed. The form of a larger block table is now known (question 22), but the limit of 255 stands until the maintainer lifts it.
 
+### Five answers before step 5 (the maintainer, 2026-12-23)
+
+Draft 3 found five kinds of input that no run had shown and no decision named. Section 1 holds the rules.
+
+1. **An app icon set not named `AppIcon`, and a second app icon set in the catalog:** out of scope until observed.
+2. **An iPad-only app:** out of scope until observed.
+3. **An `info` other than author `xcode` with version 1, or a `Contents.json` without `info`:** out of scope until observed. The catalog folder may still lack a `Contents.json`.
+4. **A PNG of colour type 2, 3 or 6 whose pixels all have red = green = blue:** out of scope until observed. The stored values decide, those of clear pixels included.
+5. **A 2 or 4-bit palette with more than two colours:** stays in scope, for the reason given in section 1. Compare mode still checks it.
+
 ### Left for the maintainer
 
-No run has shown these, and no decision names them. Until one does, this file does not say whether they are in scope:
-1. **An app icon set with a name other than `AppIcon`,** as apps with several flavours have, and a second app icon set in the catalog.
-2. **An iPad-only app** (`ipad` alone).
-3. **An `info` with an author other than `xcode`,** or a `Contents.json` without `info`.
-4. **A colour PNG whose pixels are all grey.** The closed list lets it in by its colour type, and `actool` may store it in another pixel format than the compiler does (question 27).
-5. **A 2 or 4-bit palette with more than two colours.** Case (f) lets it in, on evidence from two colours (question 28).
-
-Section 15's last list holds a catalog for each.
+Nothing.
 
 ### Flutter's default launch image
 
@@ -878,7 +894,7 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 
 ### What still blocks the B side
 
-**Nothing blocks work order step 4** (the container, the catalog blocks and the reader; ADR-0018, section 8). Step 5 (reading the catalog) needs the maintainer's answers to "Left for the maintainer", above, for the inputs named there and for nothing else. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
+**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8), and nothing is left for the maintainer to decide before them. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
 
 **What goes to the cloud job only until it is observed:**
 - opaque grey, and with it case (g);
@@ -886,7 +902,7 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 - a file that no `Contents.json` names (a `README.md` in a set folder aside), and a folder other than the top one without `Contents.json`;
 - a set that names no file beside sets that have something to store;
 - two sets with one name;
-- a catalog past one of the four limits of section 1, "Until observed".
+- a catalog past one of the limits of section 1, "Until observed".
 
 Section 15's last list holds the catalogs that answer them.
 
@@ -949,7 +965,7 @@ Inputs that the closed list does not include are in the same run as X1 (16 bits 
 
 So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with A, C, H, K, N and T1 as controls. L and Q are compared as R5 recorded them. The run keeps `actool`'s files and `assetutil` dumps for all of them. A case then moves into scope by the rule of section 14, "The decision after R6". No run is prepared yet.
 
-**Out of scope today,** so winCode refuses them and nothing of its own is compared:
+**Out of scope today,** so winCode refuses them and nothing of its own is compared. The numbers are those that section 14 uses, so they skip some:
 
 | | Catalog | Compared with | Answers |
 | ---: | --- | --- | --- |
@@ -965,21 +981,21 @@ So that no separate observation run is needed (the maintainer, 2026-12-23), the 
 | 10 | N, and an image set of grey with alpha, 50 × 48 pixels, each at the deployment targets 13.0, 15.0 and the newest the SDK supports (26.5 with Xcode 26.6's iphoneos SDK [R1]) | the same catalog at 15.0 | what the target changes besides its own field: the header's numbers, `KEYFORMAT`, the compression, the loose PNGs. If a target gives lzfse for image sets, they also show the chunk cut at 48 rows and the row padding of `GA8 ` (2 × 50 = 100 bytes) |
 | 11 | A with alpha 0.5 | A | how such an alpha is stored, and whether it changes the other components |
 | 12 | A with a component of 1.2 and one of −0.1 | A | whether `actool` refuses, clamps or stores them |
-
-**Not observed, but not refused by a rule of this file,** or at the edge of a limit. Where winCode compiles one, compare mode compares it as any other. A limit of section 1 still holds for those it covers:
-
-| | Catalog | Compared with | Answers |
-| ---: | --- | --- | --- |
-| 13 | Two colour sets, `Badge` and `BadgeLarge` | A | the order when one name starts the other |
 | 14 | K with its app icon set named `BrandIcon`, asked for by that name | K | the names of the loose PNGs and the values in the partial `Info.plist` |
 | 15 | K with a second app icon set, `BrandIcon`, that is not asked for | K | whether the second set is stored, and whether it gives loose PNGs |
 | 16 | K with `--target-device ipad` alone, an iPad-only app | K, L | the renditions, the loose PNGs and the partial `Info.plist` |
 | 17 | H's levels as an RGB PNG, and T1's pixels as an RGBA PNG | H, T1, byte for byte | whether grey pixels in a colour PNG are stored as `GA8 ` or as `ARGB` |
+| 23 | A with another `author`, and A without `info` | A, byte for byte | whether `info` changes anything |
+
+**The others.** winCode compiles 13, 18, 21 and the 127-byte names of 20, and compare mode compares those as any other. It refuses 19, 22 and the 130-byte names of 20, which are past a limit of section 1:
+
+| | Catalog | Compared with | Answers |
+| ---: | --- | --- | --- |
+| 13 | Two colour sets, `Badge` and `BadgeLarge` | A | the order when one name starts the other |
 | 18 | A 2-bit palette image with 4 colours and a 4-bit one with 16, each with an 8-bit image of the same pixels | the 8-bit one, byte for byte | palettes with more than two colours |
 | 19 | A with a set name that is not ASCII, and C with such a file name | A, C | how the name is stored, in the facet and in the header |
 | 20 | A with a set name of 127 and of 130 bytes, and C with file names of those lengths | A, C | what happens at the end of the 128-byte field |
 | 21 | Two colour sets, `ColourA` and `c354`. R5 gave both the identifier 5976 | A, Q | what `actool` does when two names of one catalog get the same identifier |
 | 22 | 49 colour sets: Q's `c000` to `c048` | Q | the count of the block table just past 255 blocks. The file has 258, and the rule of section 3 gives 264 pairs |
-| 23 | A with another `author`, and A without `info` | A, byte for byte | whether `info` changes anything |
 
 **No catalog answers these:** a tree without entries, because none is known to give one; and the version numbers of another Xcode, which the format-watch run shows.
