@@ -8,7 +8,6 @@ import 'package:crypto/crypto.dart';
 import 'asset_inputs.dart' show assetsContract;
 import 'build_settings.dart';
 import 'catalog_compiler.dart';
-import 'openstep.dart';
 
 /// The version of the catalog compiler: a number of its own, raised whenever the compiler makes other bytes from the same
 /// input. The build manifest and the `Assets.car` name it. `test/catalog_compiler_version_test.dart` holds what this
@@ -49,7 +48,7 @@ CatalogResult compileAppCatalog({
         _ => 'device family $family',
       },
   };
-  final region = _developmentRegion(ios, settings);
+  final region = settings['DEVELOPMENT_LANGUAGE'];
   final appIcon = settings[_iconSetting];
   final reason = [
     if (catalogs.length > 1)
@@ -107,20 +106,6 @@ CatalogResult compileAppCatalog({
     });
   }
   return result;
-}
-
-/// The project's development region, which Xcode gives `actool`: `DEVELOPMENT_LANGUAGE` where a build setting makes it
-/// something else than `en`, which [flutterGeneratedSettings] gives every app, and else the project's own
-/// `developmentRegion`, or null when it names none.
-String? _developmentRegion(Directory ios, BuildSettings settings) {
-  final set = settings['DEVELOPMENT_LANGUAGE'];
-  if (set != null && set != 'en') return set;
-  final root = parseOpenStep(
-    File('${ios.path}/Runner.xcodeproj/project.pbxproj').readAsStringSync(),
-  ) as Map<String, Object?>;
-  final objects = root['objects']! as Map<String, Object?>;
-  final project = objects[root['rootObject']]! as Map<String, Object?>;
-  return project['developmentRegion'] as String?;
 }
 
 /// The SHA-256 of each file in [catalog], by its path in it, in sorted order.

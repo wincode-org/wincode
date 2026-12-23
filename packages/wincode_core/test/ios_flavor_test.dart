@@ -95,6 +95,68 @@ void main() {
     });
   });
 
+  // Xcode gives an app the development region of its project, unless a build setting names another.
+  group('the development region', () {
+    /// The Info.plist of the flavor alpha, as text, with [region] in the project and [setting] in its configuration.
+    String infoPlist({String? region, String? setting}) {
+      final dir = Directory.systemTemp.createTempSync('region');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      for (final file in iosDir.listSync(recursive: true).whereType<File>()) {
+        final to = File(
+          '${dir.path}/${file.path.substring(iosDir.path.length + 1)}',
+        )..parent.createSync(recursive: true);
+        file.copySync(to.path);
+      }
+      final project = File('${dir.path}/Runner.xcodeproj/project.pbxproj');
+      var text = project.readAsStringSync();
+      void put(Pattern after, String line) {
+        final changed = text.replaceFirstMapped(after, (m) => '${m[0]}$line');
+        expect(changed, isNot(text));
+        text = changed;
+      }
+
+      if (region != null) {
+        put('isa = PBXProject;', '\n\t\t\tdevelopmentRegion = $region;');
+      }
+      if (setting != null) {
+        put(
+          RegExp(r'/\* Release-alpha \*/ = \{[^{]*buildSettings = \{'),
+          '\n\t\t\t\tDEVELOPMENT_LANGUAGE = $setting;',
+        );
+      }
+      project.writeAsStringSync(text);
+      return writePlist(
+        readIosFlavor(
+          iosDir: dir,
+          sdk: sdk,
+          teamId: 'TEAM000000',
+          buildName: '1.2.3',
+          buildNumber: '45',
+          flavor: 'alpha',
+        ).infoPlist,
+      );
+    }
+
+    String regionOf(String infoPlist) =>
+        (parsePlist(infoPlist) as PlistMap)['CFBundleDevelopmentRegion']!
+            as String;
+
+    test("is the project's", () {
+      expect(regionOf(infoPlist(region: 'fr')), 'fr');
+      expect(regionOf(infoPlist(region: '"pt-BR"')), 'pt-BR');
+    });
+
+    test("is a build setting's before the project's", () {
+      expect(regionOf(infoPlist(region: 'fr', setting: 'de')), 'de');
+    });
+
+    test('is en, in the same bytes, for en and for a project without one', () {
+      final none = infoPlist();
+      expect(regionOf(none), 'en');
+      expect(infoPlist(region: 'en'), none);
+    });
+  });
+
   group('xcconfig files', () {
     test('includes, comments and conditions are read in order', () {
       final dir = Directory.systemTemp.createTempSync('xcconfig');

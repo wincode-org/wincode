@@ -126,12 +126,13 @@ Map<String, String> _defaults(
   String project,
   String configuration,
   String sourceRoot,
+  String developmentRegion,
 ) => {
   'TARGET_NAME': target,
   'PROJECT_NAME': project,
   'CONFIGURATION': configuration,
   'SRCROOT': sourceRoot,
-  'DEVELOPMENT_LANGUAGE': 'en',
+  'DEVELOPMENT_LANGUAGE': developmentRegion,
   'EXECUTABLE_NAME': r'$(PRODUCT_NAME)',
   'PRODUCT_MODULE_NAME': r'$(PRODUCT_NAME:c99extidentifier)',
 };
@@ -264,7 +265,13 @@ BuildSettings resolveBuildSettings({
   }
 
   settings.addAll(
-    _defaults(target, 'Runner', configuration, iosDir.absolute.path),
+    _defaults(
+      target,
+      'Runner',
+      configuration,
+      iosDir.absolute.path,
+      project['developmentRegion'] as String? ?? 'en',
+    ),
   );
   final projectConfig = configurationOf(project['buildConfigurationList']);
   final targetConfig = configurationOf(
