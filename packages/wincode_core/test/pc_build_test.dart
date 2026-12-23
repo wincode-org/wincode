@@ -178,6 +178,7 @@ PcBuildRequest _request(
   _Wsl wsl, {
   Directory? store,
   Directory? flutter,
+  void Function(String line)? log,
 }) {
   final base = _temp('pc_folders_');
   return PcBuildRequest(
@@ -201,6 +202,7 @@ PcBuildRequest _request(
     recipeSha256: 'r' * 64,
     hashes: ArtifactHashes(File('${base.path}/hashes.json')),
     run: wsl.call,
+    log: log,
   );
 }
 
@@ -321,6 +323,77 @@ void main() {
         expect(request.folders.windows.existsSync(), isFalse);
       },
     );
+  });
+
+  group('with the catalog compiler off, buildPcLane says word for word', () {
+    // Written down before the compiler had a key, and never to change with it (ADR-0018, section 3).
+    test('that the app has no wincode-assets.json', () async {
+      await expectLater(
+        buildPcLane(_request(await _project(inputsFile: false), _Wsl())),
+        throwsA(
+          isA<PcBuildException>()
+              .having(
+                (e) => e.message,
+                'message',
+                'the Resources phase lists an asset catalog, and the app has no wincode-assets.json',
+              )
+              .having(
+                (e) => e.next,
+                'next',
+                'write wincode-assets.json (ADR-0016) and run the asset job for it; winCode compiles no catalog on the '
+                    'PC.',
+              ),
+        ),
+      );
+    });
+
+    test('that the store has no result', () async {
+      final log = <String>[];
+      final store = _temp('pc_store_');
+      final project = await _project();
+      final tree = await Process.run('git', [
+        '-C',
+        project.path,
+        'rev-parse',
+        'HEAD:ios/Runner/Assets.xcassets',
+      ]);
+      final hash = assetInputsSha256(
+        canonicalInputsText(
+          AssetInputs.parse(
+            File('${project.path}/wincode-assets.json').readAsStringSync(),
+          ),
+          recipeSha256: 'r' * 64,
+          treeIds: {'app': '${tree.stdout}'.trim()},
+        ),
+      );
+      await expectLater(
+        buildPcLane(_request(project, _Wsl(), store: store, log: log.add)),
+        throwsA(
+          isA<PcBuildException>()
+              .having(
+                (e) => e.message,
+                'message',
+                'the store has no result of the asset job for these catalogs: inputs_sha256 $hash is not in '
+                    '${store.path}',
+              )
+              .having(
+                (e) => e.next,
+                'next',
+                'run the asset job for this commit (ADR-0016; a macOS run, which needs the maintainer\'s word RUN), and '
+                    'put its checked result at ${store.path}/$hash.',
+              ),
+        ),
+      );
+      expect(
+        [for (final line in log) line.substring(line.indexOf(']') + 2)],
+        [
+          'reading the project',
+          startsWith('preparing the build folders '),
+          startsWith('copied the tracked files of commit '),
+          'hashing the inputs of the catalogs',
+        ],
+      );
+    });
   });
 
   test('buildPcLane stops when the store has no result of the asset job for the catalogs\' hash', () async {

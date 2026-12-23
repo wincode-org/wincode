@@ -252,6 +252,36 @@ void main() {
   setUp(() => fx = Fixture());
   tearDown(() => fx.dispose());
 
+  test('a cloud-job catalog is checked, and reported, word for word', () {
+    // Written down before there was a second producer of catalogs: with the compiler off, nothing here may change
+    // (ADR-0018, section 3).
+    List<String> found({required bool withManifest}) => [
+      for (final f in fx.check(withManifest: withManifest))
+        if (const {
+          'app-icon',
+          'launch-screen',
+          'build-manifest',
+        }.contains(f.rule))
+          '$f',
+    ];
+    const iconAndLaunch = [
+      'PASS app-icon: CFBundleIconName AppIcon, its icon files and Assets.car are in the bundle',
+      "SKIP app-icon: the 1,024 pixel icon is checked in the cloud job's assetutil dump (ADR-0016), which is not in the "
+          'IPA',
+      'PASS launch-screen: UILaunchScreen, no storyboard key, and the iPad orientations are complete',
+      'SKIP launch-screen: that the colour and image UILaunchScreen names are in the catalog is checked in the cloud '
+          "job's dump, not in the IPA",
+    ];
+    expect(found(withManifest: true), [
+      ...iconAndLaunch,
+      'PASS build-manifest: each of the 12 files has a producer in the manifest (8 producers), and none changed',
+    ]);
+    expect(found(withManifest: false), [
+      ...iconAndLaunch,
+      'SKIP build-manifest: no build-manifest.json: a build made by wincode build --lane pc has one beside its IPA',
+    ]);
+  });
+
   test('a store-ready app has no failure and no warning', () {
     final findings = fx.check(withManifest: true);
     expect(

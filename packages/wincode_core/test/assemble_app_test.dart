@@ -380,6 +380,66 @@ void main() {
       },
     );
 
+    test('the manifest of the cloud job output is this text', () async {
+      // Written down before there was a second producer of catalogs: with the compiler off, nothing here may change
+      // (ADR-0018, section 3).
+      final part = await AppPart.assetCatalogs(
+        resources: job,
+        expectedInputsSha256: jobInputs,
+      );
+      final manifest = assembleApp(
+        parts: [part],
+        ipa: ipa,
+        info: {'inputs_sha256': jobInputs},
+      );
+      const png =
+          '7de04c75b18992c87f37621deaa266fe7e5625864e337d0de1c20ae3a3ebc4e4';
+      final from = 'the cloud job, inputs $jobInputs';
+      expect(manifest.toJson(), '''
+{
+  "format": 1,
+  "app": "Runner.app",
+  "info": {
+    "inputs_sha256": "$jobInputs"
+  },
+  "files": [
+    {
+      "path": "AppIcon60x60@2x.png",
+      "size": 17,
+      "sha256": "$png",
+      "producer": "assetCatalogJob",
+      "row": 9,
+      "from": "$from"
+    },
+    {
+      "path": "AppIcon76x76@2x~ipad.png",
+      "size": 17,
+      "sha256": "$png",
+      "producer": "assetCatalogJob",
+      "row": 9,
+      "from": "$from"
+    },
+    {
+      "path": "Assets.car",
+      "size": 45,
+      "sha256": "cefec9a3859d16b82983905d8d8574b1ed85798847f848cc7701935ed2b1c3b3",
+      "producer": "assetCatalogJob",
+      "row": 8,
+      "from": "$from"
+    },
+    {
+      "path": "Pkg_Target.bundle/Assets.car",
+      "size": 37,
+      "sha256": "5e95a3ba5f7449d1546385b0d196e885cc80d37199893b24e28538d0ac005df1",
+      "producer": "assetCatalogJob",
+      "row": 7,
+      "from": "$from"
+    }
+  ]
+}
+''');
+    });
+
     test('output made for other inputs is not used', () async {
       await expectLater(
         AppPart.assetCatalogs(resources: job, expectedInputsSha256: 'b' * 64),
