@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 2, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. This draft adds a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of 2026-12-23 on the closed list. The answers and the decisions are in section 14. Nothing blocks the start of work order step 4, the container, the catalog blocks and the reader (section 14, "What still blocks the B side").
+Status: draft 2, 2026-12-23. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. This draft adds a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of 2026-12-23 on the closed list. The answers and the decisions are in section 14. Nothing blocks work order steps 4 and 5, and nothing is left for the maintainer to decide before them (section 14, "What still blocks the B side").
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -40,11 +40,15 @@ Offsets count from 0. Each structure says its byte order. "LE" is little-endian,
 
 The closed list of ADR-0018, section 1. Anything not on it makes the whole catalog out of scope.
 
-**The catalog folder:** `<name>.xcassets` with a `Contents.json` holding only `info` (`author`, `version` 1) [S1 input].
+**The catalog folder:** `<name>.xcassets`. Its `Contents.json`, when it has one, holds only `info` (`author`, `version` 1) [S1 input]. It may have none (decision 2 of 2026-12-23, section 14: Flutter's template has none).
 
-**Set types:** `<name>.appiconset`, `<name>.imageset` and `<name>.colorset`, directly in the catalog folder. Other folders are out of scope until an observation covers them: group folders, namespaces, any other suffix.
+**Set types:** `<name>.appiconset`, `<name>.imageset` and `<name>.colorset`, directly in the catalog folder. Other folders are out of scope until an observation covers them: group folders, namespaces, any other suffix. Each set folder has a `Contents.json`. Two sets with one name (a colour set and an image set, for example) were not observed, so they are out of scope.
 
-**`Contents.json` keys, as seen so far** (to be completed from A2 and the observation run):
+**Files and folders** (decision 2 of 2026-12-23):
+- A file named `README.md` inside a set folder is ignored.
+- **Out of scope until observed:** any other file that no `Contents.json` names (the `Contents.json` files themselves aside), a `README.md` outside a set folder and a `.DS_Store` among them, and any other folder without a `Contents.json`. The reason names the file or folder.
+
+**`Contents.json` keys, as seen so far** (any other key or value is out of scope):
 
 | Set | Keys and values seen | Source |
 | --- | --- | --- |
@@ -56,7 +60,7 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
 **PNG files** (ADR-0018, section 1, as amended on 2026-12-22 and 2026-12-23):
-- **8 bits per channel:** any colour type, interlaced or not, with no colour chunk, or only an `sRGB` chunk.
+- **8 bits per channel:** any colour type, interlaced or not, with no colour chunk, or only an `sRGB` chunk. Not opaque grey, though (below).
 - **Nine more cases,** each exactly as it was observed. In each one, `actool`'s whole `Assets.car` is byte-identical to that of the plain control. None is interlaced and none has a `tRNS`. "Chunks" are those beside `IHDR`, `IDAT`, `IEND` and the passed-over ones below.
 
 | Case | Colour type and bits | Chunks | Observed as |
@@ -67,11 +71,11 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 | (d) | RGB, 8 | `sRGB` with intent 0, `gAMA` 45,455, and `cHRM` with the sRGB values: 31,270, 32,900, 64,000, 33,000, 30,000, 60,000, 15,000, 6,000 | SGC = C |
 | (e) | RGB, 8 | `gAMA` 45,455 and the same `cHRM`, without `sRGB` | GC = C |
 | (f) | palette, 1, 2 or 4 | `PLTE` | P1 = P2 = P4 = P8 |
-| (g) | grey, 1, 2 or 4 | none | G1 = G2 = G4 = G8 |
+| (g) | grey, 1; or 2 and 4 with only black and white samples (0 and 3; 0 and 15) | none | G1 = G2 = G4 = G8 |
 | (h) | RGB, 8 | `sBIT` holding 8, 8, 8 or 5, 6, 5 | SBIT8 = SBIT565 = C |
 | (i) | RGB, 8 | `eXIf` holding exactly one entry, orientation 1: the 26 bytes `4D 4D 00 2A 00 00 00 08 00 01 01 12 00 03 00 00 00 01 00 01 00 00 00 00 00 00` | EXIF1 = C |
 
-  The limits of what was seen: the palette of (f) had two colours, and the grey of (g) was only black and white. The levels between them, at 2 and 4 bits, follow the PNG specification's scaling to 8 bits [P] (level × 85 and level × 17), and no observation shows `actool` doing the same.
+  The limits of what was seen: the palette of (f) had two colours, and the grey of (g) was only black and white. So a 2 or 4-bit grey image with any level between is out of scope until observed (decision 4 of 2026-12-23).
 - **Everything else goes to the cloud job:**
   - `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, with another colour type, or in any combination not in the table;
   - a 16-bit PNG of another colour type, or with any sample whose two bytes differ;
@@ -79,6 +83,9 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
   - any of the nine cases in an interlaced file, or with a `tRNS`.
 
   Two inputs of this list were observed, and both change the output: an ICC profile (X2) and an `eXIf` with a rotation (EXIF6). The others were not observed.
+- **Also to the cloud job, by decision, until observed:**
+  - **opaque grey** (decision 1 of 2026-12-23): a grey image, with or without an alpha channel or a `tRNS`, whose pixels are all solid. The writer refuses it, because no lzfse payload of one was observed (section 10). Every image of case (g) is one, so case (g) is refused too for now;
+  - a 2 or 4-bit grey image with a level between black and white (decision 4).
 
 **Corrected in draft 2:** draft 1 said that `gAMA` with `cHRM` beside it had not been observed. It had. The 1,024 px icon of Flutter's template (flutter_template_images 5.0.0) is an 8-bit RGB PNG with exactly the two chunks of case (e), and R3 and R4 compiled it. Its rendition decodes to exactly the source's pixels. GC now shows the same with a control. The template's other 14 icons are 8-bit palette PNGs without a colour chunk, so all 15 icon files are in scope.
 
@@ -122,7 +129,7 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 | T7: C with a `tRNS` colour that no pixel has | ARGB, and the whole file is C's | yes |
 | T8: a palette with `tRNS`: clear, partly clear and solid entries | ARGB | no |
 
-So the pixels decide whether a rendition is opaque. That the file has an alpha channel or a `tRNS` does not matter.
+So the pixels decide whether a rendition is opaque. That the file has an alpha channel or a `tRNS` does not matter. Grey that is all solid, as T2's and T4's, goes to the cloud job (decision 1).
 
 **Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3].
 
@@ -151,7 +158,13 @@ The image set and the colour set produce no loose file and no key in the partial
 | NOIMG-APP: an app icon set and an image set, no slot naming a file, compiled as the app's | exits 0, without a message |
 | EMPTY-APP: no set, compiled as the app's | exits 1. The error says, in this file's words, that no catalog it was given holds an app icon set, a stickers icon set or an icon stack with the name asked for (`AppIcon`) |
 
-So `actool` checks that the set of the app icon's name exists, not that it holds an image. What the compiler does with such a catalog is not decided (section 14, question 21).
+So `actool` checks that the set of the app icon's name exists, not that it holds an image.
+
+**What winCode does** (decision 3 of 2026-12-23, section 14):
+- **Nothing to store** (no image and no colour): no `Assets.car`, no loose PNG and an empty partial `Info.plist`, as `actool` does in EMPTY, NOIMG and NOIMG-APP. A colour is something to store: a catalog of colour sets alone gets an `Assets.car` (A).
+- **An app catalog with no app icon set** of the name asked for: an error, whose message names that name. Observed with EMPTY-APP only.
+- **An app icon set that names no file:** a warning that the app will have no icon, whether or not the catalog is in scope.
+- **Not observed:** a set that names no file beside sets that have something to store (an empty app icon set beside a launch colour, for example). Until it is, such a catalog is out of scope, by the closed list's rule, and the reason names the set.
 
 **The loose PNGs' pixels** (R5; confirmed by decoding them against the generated sources):
 - **Single-size set (K, K2, N):** they match no source file, so `actool` downscales the 1,024 px image, as section 11 expected.
@@ -508,7 +521,7 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 
 - **Examples:** 4 × 700 = 2,800 gives 2,816; 4 × 180 = 720 gives 736; 4 × 122 = 488 gives 512; 1 × 48 = 48 gives 64; 2 × 1,024 = 2,048 stays 2,048.
 - **In lzfse it is the length of a decoded row.** Where it is longer than the pixels, the decoded rows end with zero bytes (confirmed).
-- **A deepmap2 row length does not tell the lzfse one:** for grey with transparency it is 4 × the width in one and 2 × in the other. So the 1 of an opaque grey image in deepmap2 says nothing certain about lzfse (section 14, "What still blocks the B side").
+- **A deepmap2 row length does not tell the lzfse one:** for grey with transparency it is 4 × the width in one and 2 × in the other. So the 1 of an opaque grey image in deepmap2 says nothing certain about lzfse, and the writer refuses such an image until it is observed (section 1).
 
 **The link (TLV 1010), on a reference:**
 
@@ -643,6 +656,7 @@ Step A writes streams made of `bvx-` blocks and a `bvx$`; build 21 carries it. S
 | Loose icon PNGs: the pixels, from a single-size set | its own downscale | an area-average downscale, by the rules below, so the pixels differ |
 | Block numbering | an order that can vary between compiles (section 3) | one fixed order |
 | `NameIdentifier` | a number derived from the name in a way not known, not unique (section 7) | its own value: 16-bit, not 0, unique within the file, deterministic (section 7; decision of 2026-12-22) |
+| An app icon set that names no file | no message (R6, NOIMG-APP) | a warning that the app will have no icon (section 2) |
 
 **The downscale** (the maintainer's decision of 2026-12-22, merged with the PNG code in #80):
 - **Values:** the sRGB values as they are stored, with no conversion to linear light.
@@ -720,7 +734,7 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 18. **Palette indices and grey samples of 1, 2 and 4 bits.**
     - *Answer:* stored as their 8-bit siblings are; the files are byte-identical.
     - *Catalogs:* P1, P2, P4 against P8; G1, G2, G4 against G8.
-    - *Status:* confirmed for what the images hold: two palette colours, and black and white. **Open:** grey levels between black and white at 2 and 4 bits.
+    - *Status:* confirmed for what the images hold: two palette colours, and black and white. **Open:** grey levels between black and white at 2 and 4 bits. They are out of scope (decision 4 below) and in section 15's last list.
 19. **`gAMA` 45,455 beside `sRGB`, `cHRM` or both.**
     - *Answer:* no change; the files are byte-identical to C's, as with `sRGB` alone (S).
     - *Catalogs:* SG, SGC, GC, against C.
@@ -732,7 +746,7 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 21. **Empty catalogs, and sets without images.**
     - *Answer:* no `Assets.car`, no loose PNG and an empty partial `Info.plist`. It is an error only when the set of the app icon's name does not exist (section 2).
     - *Catalogs:* EMPTY, EMPTY-APP, NOIMG, NOIMG-APP.
-    - *Status:* confirmed. What the compiler does with such a catalog is for the maintainer to decide, before work order step 5.
+    - *Status:* confirmed. What winCode does with one is decision 3 below.
 
 **The closed list's edge (section 1), in R5:** an `sRGB` chunk, empty slots, `gAMA` 1/2.2 and exact 16-bit expansions change nothing; an ICC profile does. *Catalogs:* S, O, X3, X1, X2. *Status:* confirmed for those inputs.
 
@@ -762,6 +776,13 @@ All of them: not interlaced and without `tRNS`.
 
 **What did not move:** `eXIf` with a rotation, because its output differs, and every other value, colour type or combination, because none was observed.
 
+### Four more decisions (the maintainer, 2026-12-23)
+
+1. **Opaque grey:** the writer refuses it and the catalog goes to the cloud job, until it is observed (section 1).
+2. **Files and folders:** a catalog's top folder without `Contents.json` is accepted, and so is a `README.md` inside a set folder, which is ignored. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, is out of scope until observed. The reason names the file or folder (section 1).
+3. **A catalog with no image** (and no colour): as `actool` does in EMPTY, NOIMG and NOIMG-APP, no `Assets.car`, no loose PNG and an empty partial `Info.plist`. As in EMPTY-APP, a missing app icon set is an error with a clear message. An app icon set that names no file also gives a warning that the app will have no icon (section 2).
+4. **Case (g) at 2 and 4 bits:** only black and white samples are in scope. Other levels are out until observed (section 1).
+
 ### Flutter's default launch image
 
 **The image:** three PNGs of one pixel (`LaunchImage.png`, `@2x`, `@3x`), 8-bit grey with alpha, the pixel fully clear, with no chunk beside `IHDR`, `IDAT` and `IEND` (flutter_template_images 5.0.0). `actool` stores it as three `GA8 ` renditions that are not opaque, in deepmap2 [R3, R4].
@@ -778,9 +799,7 @@ All of them: not interlaced and without `tRNS`.
 
 Not observed: `GA8 ` in lzfse in an image set, because `actool` uses deepmap2 there. That is question 14, for compare mode.
 
-**For reading its catalog, two things are missing** from the closed list (section 1). Both are for the maintainer to decide, before work order step 5:
-1. **No `Contents.json` in the catalog folder.** Flutter's template has none there (3.47.5, and 3.47.7, the version that R3 and R4 used). Section 1 asks for one.
-2. **A file no `Contents.json` names.** The template puts a `README.md` in `LaunchImage.imageset`. Section 1 says nothing about such files.
+**For reading its catalog:** the template has no `Contents.json` in the catalog folder (3.47.5, and 3.47.7, the version that R3 and R4 used), and it puts a `README.md` in `LaunchImage.imageset`. Both are accepted (decision 2).
 
 R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'s only notice was the one about the 76 × 76 1x icon. Inferred: it accepts both. The run did not keep a listing of its input.
 
@@ -788,13 +807,16 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 
 ### What still blocks the B side
 
-**Nothing blocks the start of work order step 4** (the container, the catalog blocks and the reader; ADR-0018, section 8). Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
+**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8), and nothing is left for the maintainer to decide before them. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
 
-**One gap inside step 4: an opaque grey image.** The closed list lets it in, but no lzfse payload of one was observed: `actool` gave them only in image sets, in deepmap2. Its bytes per pixel in lzfse are not known, and section 10 shows that deepmap2's row length is no guide. So the spec has no form to write for a grey image whose pixels are all solid. Proposed, for the maintainer to decide: until an observation settles it, the writer refuses such an image, and the catalog goes to the cloud job. One more generated catalog would answer it: a single-size app icon in opaque grey. Grey with transparency is not affected.
+**What goes to the cloud job only until it is observed:**
+- opaque grey, and with it case (g);
+- 2 and 4-bit greys with levels between black and white;
+- a file that no `Contents.json` names (a `README.md` in a set folder aside), and a folder other than the top one without `Contents.json`;
+- a set that names no file beside sets that have something to store;
+- two sets with one name.
 
-**Before work order step 5** (reading the catalog), the maintainer decides:
-- a catalog folder without `Contents.json`, and files that no `Contents.json` names (above);
-- what the compiler does with a catalog that holds no image (question 21).
+Section 15's last list holds the catalogs that answer all but the last.
 
 The B side implements milestone 1 in the order of ADR-0018, section 8: the single-size icon set, image sets and colour sets first, then the per-size icon set.
 
@@ -849,3 +871,16 @@ Inputs that the closed list does not include are in the same run as X1 (16 bits 
 | EXIF1, EXIF6: C with `eXIf` orientation 1 and 6 | C | 20 |
 | EMPTY, EMPTY-APP: a catalog with no set, compiled as a bundle's and as the app's | — | 21 |
 | NOIMG, NOIMG-APP: sets whose slots name no file, compiled as a bundle's and as the app's | — | 21 |
+
+### To carry in the first compare-mode run
+
+So that no separate observation run is needed (the maintainer, 2026-12-23), the first compare-mode run (ADR-0018, section 8, step 7) also compiles these with `actool`, with C and A as controls. winCode refuses every one of them, so the run keeps `actool`'s files and `assetutil` dumps and compares nothing of winCode's with them. A case then moves into scope by the rule of section 14, "The decision after R6".
+
+| Catalog | Compared with | Answers |
+| --- | --- | --- |
+| A single-size app icon in 8-bit opaque grey, with several levels | its source, decoded (lzfse, as for T9) | the bytes per pixel and the row length of opaque `GA8 ` in lzfse |
+| Image sets of 2-bit and 4-bit grey that hold every level, each with an 8-bit grey image of the same levels (× 85 and × 17) | the 8-bit one, byte for byte | the levels between black and white |
+| C with one more PNG in the set folder, which no `Contents.json` names | C | whether the file changes anything |
+| C with a `.DS_Store` in the top folder and in the set folder | C | the same |
+| C with its image set moved into a subfolder without `Contents.json` | C | whether the folder counts, and the asset's name |
+| An app catalog with a colour set and an app icon set that names no file | A | whether the empty set adds anything to `Assets.car` or to the partial `Info.plist` |
