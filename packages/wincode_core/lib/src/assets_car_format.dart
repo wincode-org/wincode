@@ -13,8 +13,8 @@ const carVariables = [
   'BITMAPKEYS',
 ];
 
-/// The pairs that the block table holds, pair 0 included, which stays empty. How the table grows past them is not in the
-/// spec, so there is no larger one here.
+/// The pairs that the block table holds, pair 0 included, which stays empty. A file of more than 255 blocks is out of
+/// scope until the maintainer lifts that limit (section 1), so there is no larger table here.
 const carBlockPairs = 256;
 
 /// The block table's length: its count, its pairs and 20 bytes that are zero (section 3).
@@ -114,8 +114,8 @@ List<int> carMasks(
     },
 ];
 
-/// The order of a tree's entries: their keys compared byte by byte, as they are stored (section 3). The spec does not say
-/// which one comes first when it starts the other: the shorter one, unless [longerFirst].
+/// The order of a tree's entries: their keys compared byte by byte, as they are stored (section 3). Which one
+/// comes first when it starts the other was not observed: the shorter one (section 1), unless [longerFirst].
 int compareCarKeys(Uint8List a, Uint8List b, {bool longerFirst = false}) {
   for (var i = 0; i < a.length && i < b.length; i++) {
     if (a[i] != b[i]) return a[i] - b[i];

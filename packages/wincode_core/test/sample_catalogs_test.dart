@@ -92,7 +92,7 @@ void main() {
         final contents = jsonDecode(
           File('${catalog.path}/$set/Contents.json').readAsStringSync(),
         ) as Map<String, Object?>;
-        expect(contents['info'], {'author': 'wincode', 'version': 1});
+        expect(contents['info'], {'author': 'xcode', 'version': 1});
         for (final rendition in renditions) {
           switch (rendition) {
             case CarBitmap(:final fileName, :final scale):

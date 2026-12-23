@@ -23,7 +23,7 @@ void main(List<String> arguments) {
       utf8.encode(
         '${const JsonEncoder.withIndent('  ').convert({
           ...contents,
-          'info': {'author': 'wincode', 'version': 1},
+          'info': {'author': 'xcode', 'version': 1},
         })}\n',
       ),
     );

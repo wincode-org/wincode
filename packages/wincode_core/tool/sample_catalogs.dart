@@ -270,8 +270,8 @@ LaunchBackground: colour set, identifier 2
       _images('Badge', {1: _png(40, 40, _rgb)}),
     ],
     about:
-        'Two image sets, where the name of one starts that of the other. The spec does not say which comes first in '
-        'FACETKEYS: here it is the shorter one.\n2 renditions.',
+        'Two image sets, where the name of one starts that of the other. Which one comes first in FACETKEYS was not '
+        'observed: here it is the shorter one.\n2 renditions.',
     holds: '''
 Badge: image set, identifier 1
   universal, 1x: Badge.png, 40 x 40 pixels, colour, opaque

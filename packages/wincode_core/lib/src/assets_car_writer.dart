@@ -62,6 +62,9 @@ class CatalogOutOfScopeException implements Exception {
 /// The deployment targets whose catalogs were observed. To accept one more, observe it and add it here.
 const _deploymentTargets = {'15.0'};
 
+/// The one app icon set whose catalogs were observed, by its name.
+const _appIconName = 'AppIcon';
+
 /// The most bytes of pixels in one file. Its offsets have 32 bits, so it has to stay below 4 GiB with all else in it.
 const _mostPixelBytes = 4000000000;
 
@@ -87,7 +90,7 @@ Uint8List writeAssetsCar(
     throw ArgumentError('there is nothing to store in an Assets.car');
   }
   // In the order of the names' bytes, as every tree is sorted (section 3). Not observed: which name comes first when one
-  // starts the other (AppIcon, AppIconDev). The shorter one does here, by the maintainer's choice of 2026-12-23.
+  // starts the other (AppIcon, AppIconDev). The shorter one does here (section 1).
   final sorted = [...sets]..sort((a, b) => a.name.compareTo(b.name));
   _checkScope(sorted, deploymentTarget: deploymentTarget, ipad: ipad);
   final format = carKeyFormat(hasIcon: sorted.any((s) => s is AppIconSet));
@@ -185,8 +188,7 @@ void _checkScope(
   var blocks = 3 + 4 * 2 + 2;
   var pixelBytes = 0;
   String? before;
-  String? appIcon;
-  for (final (i, set) in sets.indexed) {
+  for (final set in sets) {
     Never refuse(String problem) => throw CatalogOutOfScopeException(
       'the set "${_shown(set.name)}": $problem',
     );
@@ -204,6 +206,9 @@ void _checkScope(
       checkName('the file name $name', file.fileName);
       final PngImage(:width, :height, :grey, :opaque) = file.image;
       if (grey && opaque) refuse('$name is grey without a transparent pixel');
+      if (!grey && file.image.onlyGrey) {
+        refuse('$name is a colour image with only grey pixels');
+      }
       pixelBytes += carRowBytes(width, grey: grey) * height;
       if (pixelBytes > _mostPixelBytes) {
         refuse(
@@ -219,8 +224,9 @@ void _checkScope(
     final int renditions;
     switch (set) {
       case AppIconSet(:final icon):
-        if (appIcon != null) refuse('a second app icon set, after "$appIcon"');
-        appIcon = set.name;
+        if (set.name != _appIconName) {
+          refuse('an app icon set that is not named "$_appIconName"');
+        }
         checkImage(icon);
         final PngImage(:width, :height) = icon.image;
         if (width != carIconSide || height != carIconSide) {
@@ -247,12 +253,13 @@ void _checkScope(
     }
     // A key and a value for each rendition and for the name's facet, and the value of its BITMAPKEYS entry.
     blocks += 2 * renditions + 2 + 1;
-    if (blocks >= carBlockPairs) {
-      throw CatalogOutOfScopeException(
-        'no block table of more than ${carBlockPairs - 1} blocks was observed, '
-        'which $i of its ${sets.length} sets fit in',
-      );
-    }
+  }
+  if (blocks >= carBlockPairs) {
+    // At least: a tree of more than one leaf has more nodes than are counted here.
+    throw CatalogOutOfScopeException(
+      'its Assets.car takes at least $blocks blocks, and only files of up to '
+      '${carBlockPairs - 1} are written',
+    );
   }
 }
 
