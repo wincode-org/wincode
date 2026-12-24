@@ -1,9 +1,9 @@
-// The finite state entropy decoding of lzfse (ADR-0018, step A): the tables and the bit stream of a `bvx1` or `bvx2` block.
+// The finite state entropy coding of lzfse (ADR-0018): the tables and the bit streams of a `bvx1` or `bvx2` block.
 //
-// This file is a Dart port of the decoding half of Apple's open-source LZFSE reference implementation
+// This file is a Dart port of parts of Apple's open-source LZFSE reference implementation
 // (https://github.com/lzfse/lzfse, commit e634ca58b4821d9f3d560cdc6df5dec02ffc93fd): `lzfse_fse.h` and `lzfse_fse.c`
-// (the decoder tables, the input stream and the decode steps). Apple's notice follows, as its licence requires of
-// redistributions of the source:
+// (the tables, the bit streams, and the steps that decode and encode), and the bit stream of the packed tables in
+// `lzfse_encode_base.c`. Apple's notice follows, as its licence requires of redistributions of the source:
 //
 //   Copyright (c) 2015-2016, Apple Inc. All rights reserved.
 //
@@ -27,6 +27,7 @@
 //   WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 //   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'lzfse_support.dart';
@@ -210,4 +211,125 @@ class FseValueDecoder {
     final value = _base[state] + (bits & ((1 << valueBits) - 1));
     return (nextState << 32) | value;
   }
+}
+
+/// Writes bits, the lowest ones first, to [_out] from [at] on (`fse_out_stream64`, and the packed frequency tables of a
+/// `bvx2` header). At most 56 bits may go in between two flushes.
+class FseOutput {
+  FseOutput(this._out, this.at);
+
+  final Uint8List _out;
+
+  /// Where the next whole byte goes.
+  int at;
+  int _accum = 0;
+  int _bits = 0;
+
+  /// Adds the [count] bits of [value], which has no others.
+  void push(int count, int value) {
+    _accum |= value << _bits;
+    _bits += count;
+  }
+
+  /// Writes the bytes that are whole, so that fewer than 8 bits are left.
+  void flush() {
+    while (_bits >= 8) {
+      _out[at++] = _accum & 0xFF;
+      _accum >>>= 8;
+      _bits -= 8;
+    }
+  }
+
+  /// Writes everything that is left. Returns the header field that [FseInput] takes: the bits of the last byte that are
+  /// not used, as a number from -7 to 0.
+  int finish() {
+    flush();
+    if (_bits == 0) return 0;
+    _out[at++] = _accum;
+    return _bits - 8;
+  }
+}
+
+/// Encodes symbols with a table of [states] states, for the frequencies [freq] (`fse_init_encoder_table`).
+class FseEncoder {
+  FseEncoder(int states, Uint16List freq)
+    : _s0 = Int32List(freq.length),
+      _k = Int32List(freq.length),
+      _delta0 = Int32List(freq.length),
+      _delta1 = Int32List(freq.length) {
+    var offset = 0;
+    for (var symbol = 0; symbol < freq.length; symbol++) {
+      final f = freq[symbol];
+      if (f == 0) continue;
+      final k =
+          states.bitLength -
+          f.bitLength; // the shift that gives states <= (f << k) < 2 * states
+      _s0[symbol] = (f << k) - states;
+      _k[symbol] = k;
+      _delta0[symbol] = offset - f + (states >> k);
+      // With a k of 0 the symbol has every state, and none is below s0: the second form is never used.
+      if (k > 0) _delta1[symbol] = offset - f + (states >> (k - 1));
+      offset += f;
+    }
+  }
+
+  final Int32List _s0;
+  final Int32List _k;
+  final Int32List _delta0;
+  final Int32List _delta1;
+
+  /// The state after the last [encode]. A stream starts from 0, and its header holds the last one.
+  int state = 0;
+
+  /// Writes [symbol], and moves to the next state (`fse_encode`).
+  void encode(FseOutput out, int symbol) => state = next(out, symbol, state);
+
+  /// [encode] from the state [from]: for streams that share one table.
+  int next(FseOutput out, int symbol, int from) {
+    final high = from >= _s0[symbol];
+    final bits = high ? _k[symbol] : _k[symbol] - 1;
+    out.push(bits, from & ((1 << bits) - 1));
+    return (high ? _delta0[symbol] : _delta1[symbol]) + (from >> bits);
+  }
+}
+
+/// Turns how often each symbol occurs into frequencies that add up to [states], none of them 0 for a symbol that occurs
+/// (`fse_normalize_freq`).
+Uint16List normalizedFrequencies(int states, Uint32List occurrences) {
+  final freq = Uint16List(occurrences.length);
+  var total = 0;
+  for (final count in occurrences) {
+    total += count;
+  }
+  final step = total == 0 ? 0 : (1 << 31) ~/ total;
+  final shift = 31 - states.bitLength;
+  var remaining = states;
+  var highest = 0;
+  var mostFrequent = 0;
+  for (var i = 0; i < freq.length; i++) {
+    var f = (((occurrences[i] * step) >> shift) + 1) >> 1;
+    if (f == 0 && occurrences[i] != 0) f = 1;
+    freq[i] = f;
+    remaining -= f;
+    if (f > highest) {
+      highest = f;
+      mostFrequent = i;
+    }
+  }
+  if (-remaining < highest >> 2) {
+    freq[mostFrequent] += remaining;
+    return freq;
+  }
+  // Too many states are given out: every symbol gives some back, in rounds that take more each time
+  // (`fse_adjust_freqs`).
+  var overrun = -remaining;
+  for (var round = 3; overrun != 0; round--) {
+    for (var i = 0; i < freq.length && overrun != 0; i++) {
+      if (freq[i] <= 1) continue;
+      final give = min((freq[i] - 1) >> round, overrun);
+      freq[i] -= give;
+      overrun -= give;
+    }
+  }
+  return freq;
 }

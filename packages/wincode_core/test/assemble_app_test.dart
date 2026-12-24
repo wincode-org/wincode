@@ -537,7 +537,7 @@ void main() {
       final zip = ZipArchive.open(ipa);
       addTearDown(zip.close);
       final car = readAssetsCar(zip.read('Payload/Runner.app/Assets.car'));
-      expect(car.authoringTool, 'winCode catalog compiler 4');
+      expect(car.authoringTool, 'winCode catalog compiler 5');
       expect(car.assets.map((a) => a.name), ['AppIcon', 'LaunchBackground']);
       expect(
         BuildManifest.parse(manifest.toJson()).toJson(),

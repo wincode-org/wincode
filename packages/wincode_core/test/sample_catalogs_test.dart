@@ -111,6 +111,7 @@ void main() {
     'icon-flavors',
     'icon-in-a-group-folder',
     'alpha-forms',
+    'noise',
   };
   const withoutCar = {'no-image-files', 'icon-in-a-package'};
 

@@ -290,6 +290,15 @@ Uint8List _png(int width, int height, int type, {int shift = 0}) =>
         ],
     ]);
 
+/// A PNG of the colour type [type] whose every byte is noise, from a 64-bit linear congruential generator.
+Uint8List _noise(int width, int height, int type) {
+  var x = 1;
+  return buildPng(width, height, type, [
+    for (var i = 0; i < width * height * (type == _rgba ? 4 : 2); i++)
+      (x = x * 6364136223846793005 + 1442695040888963407) >>> 56,
+  ]);
+}
+
 /// The picture that [_png] gives in grey, as a file in colour: RGB, or RGBA with transparency.
 Uint8List _greyAsColour(int width, int height, {required bool alpha}) =>
     buildPng(width, height, alpha ? _rgba : _rgb, [
@@ -1318,6 +1327,24 @@ Solid: colour set, identifier 3
   universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 1.000
 Third: colour set, identifier 4
   universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 0.300
+''',
+  ),
+  // For step B, the lzfse encoder (section 12 of the spec).
+  SampleCatalog(
+    'noise',
+    [
+      _images('Noise', {1: _noise(32, 30, _rgba)}),
+      _images('NoiseGrey', {1: _noise(32, 30, _greyAlpha)}),
+    ],
+    about:
+        'Two images of noise with transparency, in colour and in grey, whose rows need no padding. lzfse does not make '
+        'them smaller, so each is one uncompressed block (bvx-). The other samples have such blocks in opaque images '
+        'only.\n2 renditions.',
+    holds: '''
+Noise: image set, identifier 1
+  universal, 1x: Noise.png, 32 x 30 pixels, colour, with transparency
+NoiseGrey: image set, identifier 2
+  universal, 1x: NoiseGrey.png, 32 x 30 pixels, grey, with transparency
 ''',
   ),
 ];

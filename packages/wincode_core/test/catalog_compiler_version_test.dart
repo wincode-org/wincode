@@ -12,108 +12,109 @@ import '../tool/sample_catalogs.dart';
 
 /// The version that made [_hashes]. When the output changes: raise `catalogCompilerVersion`, then write the new version
 /// and the new hashes here, together.
-const _version = '4';
+const _version = '5';
 
 /// For each sample catalog, the SHA-256 over the names and the SHA-256s of its files.
 const _hashes = {
   'icon-opaque':
-      'c15cf5923d409e2d05030770cadfd7e9f45f61e1612920dd969fab067d4f0175',
+      'ab193db59ab11536fbfcfb2748e9c6e90ace64fc2f8260b5973a4f4c6f8b5cb8',
   'icon-transparent':
-      '49209b8952b98d1909accad0e624a7f4d2876b8421d85f2efaead587dfc5bbd8',
+      'bc22b00a5b89de74f725883ee4c131b7557e609fdc1440215e9a8dbe70dc5fbc',
   'icon-iphone-only':
-      '7921a4b26a0433223778f638cf92a55fd154d1e39c7b18aa41e7b34062ab6ae7',
+      'd80cd04717f61c8864d6b656319d08a305b9077c8ed30cf7518aa58de5f2c64a',
   'icon-grey':
-      '4927d758628cd3a1b27f9f3586bcbb03d5973922a27c216a9e0788f8f06bd14c',
+      'a28080b314c91113a83fe6cffa1aa66024c8d192bb44469b0d49f8660f81cf91',
   'images-opaque':
-      '76cb05acd69db121da3e7b372ef7114d0914f0fa62ca0108fa0f049dceaaf148',
+      '379c078cc012565c9654f952fc9d2fe288d55fe2ba047d5e68b93abb7ba5382a',
   'images-transparent':
-      '96e9e44089530bfae806154a1662d4eaeeb83490fe0f9bf1a4f4118132d49bd0',
+      '3dc8d2df987765c13b5ab328267734ed08eae61aea10d78fec63518aa63abaac',
   'grey-with-alpha':
-      '0e50346e05a67502ff0f7ac5765b7d0ac55f3d06164fa9cc873e6aa98649e3e9',
+      '1bdf98bf90c50b35010ea8647bd04c83b365ce77bb1084eca9d0be0ec16917f0',
   'flutter-launch-image':
-      '338c20e2c8ec63b31522e0b90f1ee4b573a7d6e3a33c9eb93f2b5592c96e0dbc',
+      'c9046b4703a9e34e33e6d04104010478ee065756b418b451dd4a3fea06656b29',
   'two-colours':
       'e717a875dc2ed7ac4d4c29cc5e61f0abfd04b9392c3abc400536a6aff5272619',
   'one-name-starts-another':
-      'e4f4ca291f186edc52c30385e08ab11d9d3bb9d13f315b6f993490a00b758e81',
+      '8d384cb8c0214e6998f5e7331c7e166f6129e7687f6aa0eacddbc38db7f24ca5',
   'all-together':
-      'fcaa5a929c28cf9ea0ea7232dc5f0c750ec9cffb541af455b528ffde20dad113',
+      '4e08ad8bfd07dfe88ca175b197aa1ba61b46b33b3dd2603f65bc5aae5d0cab5c',
   'no-image-files':
       '5ede64cee936c2ba445a6550caa7e4e84a11abd2a4c4efcd914bece9d2aaa9cc',
   'public-sample':
-      '212ec3c9553ff21646acaf9a9561fe105f709c071acd2f5a282f7f075bb561ed',
+      '8bb1c225ca1ce13864596d3c1aa84c83eb010547127891745bdd02b9939fb098',
   'small-images':
-      '9458ecaa5c53025c5ba6471cf519ab129e80cad50953ab0193d9d2b09ef90292',
+      'eafc8b41e034f47dde46e88f352f2bd330172c1e707ca10cd5414bd88fab6a08',
   'icon-opaque-grey':
-      'a51e065e75eef6053106e5263c8cda5157aa6a9e7b9ba5685b00dfcde26c8692',
+      '195124e2ab62dc5bb84463502910cd19025f393bc43cc6dde817d3973379ff26',
   'icon-ipad-only':
-      '042eb04408128f7a3622198742514618e786ae7e46457bef3c5b773eff242155',
+      'dbc6ea895042aaf2aec7177a91a6aec4bca55da784b558424dd795b54bb55bfa',
   'icon-other-name':
-      '5d3ce598b7d0d9fd7a9dae63c2099c228cd21a8cf6d4a69977275a9aa00515d6',
+      'a17c4a2b50d7c772594efeeb81fe170ce1d2ed7dce105368167541b547ee56ef',
   'icon-second-set':
-      'c15cf5923d409e2d05030770cadfd7e9f45f61e1612920dd969fab067d4f0175',
+      'ab193db59ab11536fbfcfb2748e9c6e90ace64fc2f8260b5973a4f4c6f8b5cb8',
   'icon-in-a-package':
       '5ede64cee936c2ba445a6550caa7e4e84a11abd2a4c4efcd914bece9d2aaa9cc',
   'icon-without-file':
       '4d859ff391419f5eec21dc0772af45037764c825b09cb5b0f5ee4358f37b89f9',
   'grey-opaque':
-      '13db6aa98e7936308e820b83ed3b8144e4ae04db37642d6b0caa6c2842424236',
+      'f04752697aee1dfe233347f6bc3c8477a9c7402f17ad67122182e89f3e4292c4',
   'grey-as-colour':
-      '9ac1d267b0e2645b7d7868bb1ab54f1194aa598d6747fc396e091ffd42dd2519',
+      'afec7a468dfc0462d31ff795195b5a44fe53f11eae33ba0a85f30b0b70b620dc',
   'colour-forms':
       '1679f0508ed9ea0bba6f170ae3fc652ddd56bb8a79b1afe4b4a032757c6ef765',
   'most-names':
       '6e8c2db833cf5aea57f03001a3b411e2dbbad5c4c2f1c21e6d23deaeae42bb94',
   'long-names':
-      '50fbc89e9f03dab66f5171db04a53fa7ecbd5d44681cfd9d0a08543555fa659c',
+      '91a4b79557fab8136e5e6a8c2d212a0dda9bfac484bbf4e6f86abc4cbc890598',
   'target-13-0':
-      '28aab202c346f705daee433d06271ac47aba08d5fe9ae0af599e9bed717a2095',
+      '2bc61c48a909da403e135279550dd38cb3715762f10ff1c9759ffcce5424fea5',
   'target-26-5':
-      '633dfbd3b3128a544f11195dbc40e8f117ee2b303fd45d53e95d5da664fa6829',
+      '00fae40296d743d901c2078d63b4c556259083dd86d28b95a314f252b2699508',
   'other-info':
       'e6ced0842178ac29f106e14503e1942c3a8528cde20be594f233bc3ebd04f248',
   'group-folder':
-      'f40fd69bbca97d96db206acd8ef64629effc8411523f39d01bbe3c3afee1e6a7',
+      '9f6f71948cd0c178698ff679639c1349d5f5c70434c7e88b8f976cad27f33133',
   'files-left-out':
-      '76cb05acd69db121da3e7b372ef7114d0914f0fa62ca0108fa0f049dceaaf148',
+      '379c078cc012565c9654f952fc9d2fe288d55fe2ba047d5e68b93abb7ba5382a',
   'image-slots':
-      'cbb7e70f37274f9e0d227b3a565eda80d959d9b73553b78b1f93f67788908609',
+      '3b3cf20d963caa410e3149a3b6dd962ffec75c4192db8b3ad2be9cae4bffaa3e',
   'colour-numbers':
       'd43ed5502636f5c6ad1596e6be06124f3e95b47c118219523de2a43a4765bc38',
   'grey-as-colour-forms':
-      'ba10c46ea167c92be27dc4cac951e646d3badc9690958188b12adffbfa10afee',
+      '37163d93ecd12d3e7012c89264cc1fbafc1890d9515543773b9792949d62e7a2',
   'target-15':
       '2842ef40751df0388150ccaff9bc30b7bbf18ff9defcf9ff2d084645ed14144a',
   'target-15-0-1':
       '9eae1ca269566cef10ea79d21e82c5d629ba14a685e29776d5c684eddbde8d55',
   'group-folders':
-      'f40fd69bbca97d96db206acd8ef64629effc8411523f39d01bbe3c3afee1e6a7',
+      '9f6f71948cd0c178698ff679639c1349d5f5c70434c7e88b8f976cad27f33133',
   'sets-without-file':
-      'f40fd69bbca97d96db206acd8ef64629effc8411523f39d01bbe3c3afee1e6a7',
+      '9f6f71948cd0c178698ff679639c1349d5f5c70434c7e88b8f976cad27f33133',
   'icon-upper-case':
-      '4dc8d5cf4fb95d86b8b9c80ff65655410d1bb0fb0598134791fcd87ce0d78a7e',
+      '6fc4c440dc261e315706af361acb1e68ed6bbf198212bd453a0f0f4ac1ccc587',
   'icon-more-sets':
-      'fcaa5a929c28cf9ea0ea7232dc5f0c750ec9cffb541af455b528ffde20dad113',
+      '4e08ad8bfd07dfe88ca175b197aa1ba61b46b33b3dd2603f65bc5aae5d0cab5c',
   'icon-each-size':
-      'd01e2acb67eb18f9d1c3a201509dcc7cbfc70447c08f98563aad2113a525053d',
+      'f8e22659554b3839c72837576e873d9d247051465af0f11d5f6e35c61992f7f3',
   'icon-each-size-iphone-only':
-      'd01e2acb67eb18f9d1c3a201509dcc7cbfc70447c08f98563aad2113a525053d',
+      'f8e22659554b3839c72837576e873d9d247051465af0f11d5f6e35c61992f7f3',
   'icon-launcher-icons':
-      '734a8e1d8533d2a976064c836b3136583b19cea368d8b0879098257f2e8c6f08',
+      'ed7da53be003cdd67ced117248536ec2837bf12f80f46b5e90296c997f2bd234',
   'icon-launcher-icons-ipad-only':
-      '734a8e1d8533d2a976064c836b3136583b19cea368d8b0879098257f2e8c6f08',
+      'ed7da53be003cdd67ced117248536ec2837bf12f80f46b5e90296c997f2bd234',
   'icon-each-size-transparent':
-      'bf339fd056969adf55dfc259d1935d50662d8c6a6d8c2c1176aafee7040c6b55',
+      '32592c2b358152de31757b925973c40a2aaca7f1ac7d3d8d0f3fea18991d7e69',
   'icon-each-size-grey':
-      '2b391f4c8405f23642ee0462766353c5e94d9950e93208876d8a69600b46e328',
+      '516fd45907cdc6ebe62df71113277a2170129496eff7398268e20a4359fc9088',
   'icon-each-size-mixed':
-      'c27f2de46f031ad16caefcf4d9cbc9029c0e0d252d7d251f4e1da764b2e90879',
+      '3426c3678c56ec65350123fc0dca85abc2641563419c6f3a1be3604ac41a9823',
   'icon-flavors':
-      'b00ec78e7e192781eb6b0cf4fc8e77fa3bb89dbf985059af4e8de0c7198f5a40',
+      '447c4654a585030b7fcc53d986203e6aafc0ec82b08600f75d7f1f27ff21a31d',
   'icon-in-a-group-folder':
-      'c15cf5923d409e2d05030770cadfd7e9f45f61e1612920dd969fab067d4f0175',
+      'ab193db59ab11536fbfcfb2748e9c6e90ace64fc2f8260b5973a4f4c6f8b5cb8',
   'alpha-forms':
       '28ef37e59b9d85e97d36205d92e9eef8fbab56381de229291d25472df71e75e2',
+  'noise': 'fa6d567bd5be83f4e2b3b34ea92ab0acd18e262e4d30c07d4897407c19367279',
 };
 
 void main() {

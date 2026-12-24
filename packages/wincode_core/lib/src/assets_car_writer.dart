@@ -4,7 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'assets_car_format.dart';
-import 'lzfse.dart';
+import 'lzfse_encode.dart';
 import 'png.dart';
 
 /// A set of an asset catalog, with what the writer stores of it.
@@ -412,7 +412,7 @@ Uint8List _bitmap(CatalogImage file, {required int scale, required int flags}) {
     for (var y = 0; y < height; y += most)
       (
         rows: min(most, height - y),
-        stream: lzfseEncodeUncompressed(
+        stream: lzfseEncode(
           Uint8List.sublistView(
             rows,
             y * rowBytes,
