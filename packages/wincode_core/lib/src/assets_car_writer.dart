@@ -32,7 +32,7 @@ class ImageSet extends CatalogSet {
   final Map<int, CatalogImage> images;
 }
 
-/// A colour set of one sRGB colour, whose components are those of its `Contents.json`.
+/// A colour set of one sRGB colour, in the numbers that the file stores (section 10).
 class ColourSet extends CatalogSet {
   ColourSet(
     super.name, {
@@ -59,41 +59,31 @@ class CatalogOutOfScopeException implements Exception {
   String toString() => 'catalog out of scope: $reason';
 }
 
-/// The deployment targets whose catalogs were observed. To accept one more, observe it and add it here.
-const _deploymentTargets = {'15.0'};
-
-/// The one app icon set whose catalogs were observed, by its name.
-const appIconSetName = 'AppIcon';
-
 /// The most bytes of pixels in one file. Its offsets have 32 bits, so it has to stay below 4 GiB with all else in it.
 const _mostPixelBytes = 4000000000;
 
-/// The longest text that a field of 128 bytes holds with a NUL after it. No longer one was observed.
-const _longestText = 127;
-
-/// Writes the `Assets.car` of a catalog that holds [sets], for the phone and, with [ipad], for the pad. The tool strings
-/// name winCode and [version]. The bytes depend on nothing else, and not on the order of [sets].
+/// Writes the `Assets.car` of a catalog that holds [sets], for [devices], which are the phone, the pad or both. The tool
+/// strings name winCode and [version]. The bytes depend on nothing else, and not on the order of [sets].
 ///
 /// Throws a [CatalogOutOfScopeException] for a catalog that the cloud job has to compile, and an [ArgumentError] when
 /// there is nothing to store (such a catalog gets no `Assets.car`) or when [version] is not printable ASCII that fits.
 Uint8List writeAssetsCar(
   List<CatalogSet> sets, {
   required String deploymentTarget,
-  required bool ipad,
+  required Set<CarIdiom> devices,
   required String version,
 }) {
   final tool = 'winCode $version';
-  if (!RegExp(r'^[ -~]+$').hasMatch(version) || tool.length > _longestText) {
+  if (!RegExp(r'^[ -~]+$').hasMatch(version) || tool.length > 127) {
     throw ArgumentError.value(version, 'version');
   }
   if (sets.every(isEmptySet)) {
     throw ArgumentError('there is nothing to store in an Assets.car');
   }
-  final sorted = checkLimits(
-    sets,
-    deploymentTarget: deploymentTarget,
-    ipad: ipad,
-  );
+  final sorted = [
+    for (final set in checkLimits(sets, deploymentTarget: deploymentTarget))
+      if (!isEmptySet(set)) set,
+  ];
   final format = carKeyFormat(hasIcon: sorted.any((s) => s is AppIconSet));
   final renditions = <(Uint8List, Uint8List)>[];
   final facets = <(Uint8List, Uint8List)>[];
@@ -102,7 +92,7 @@ Uint8List writeAssetsCar(
     // winCode's own NameIdentifier (section 7): the place of the name among the catalog's names in byte order, from 1.
     // It is never 0, no two names share one, and nothing but the names decides it.
     final identifier = i + 1;
-    final (:kind, renditions: ofSet) = _renditionsOf(set, ipad: ipad);
+    final (:kind, renditions: ofSet) = _renditionsOf(set, devices);
     final keys = [
       for (final (key, _) in ofSet)
         {
@@ -183,32 +173,34 @@ String? nameProblem(String name) {
   if (name.isEmpty) return 'is empty';
   if (name.codeUnits.any((c) => c > 0x7F)) return 'is not ASCII';
   if (_control.hasMatch(name)) return 'has a control character';
-  if (name.length > _longestText) return 'is longer than $_longestText bytes';
   return null;
 }
 
 /// Checks the limits of section 1, and gives the sets of a catalog in the order of their names' bytes, as every tree is
-/// sorted (section 3). Not observed: which name comes first when one starts the other (AppIcon, AppIconDev). The shorter
-/// one does here (section 1).
+/// sorted (section 3).
 ///
 /// Throws a [CatalogOutOfScopeException] for the first thing in them that the spec does not settle, whether or not they
-/// have something to store.
+/// have something to store. [iconSide] is the side that an app icon has to have, in pixels.
 List<CatalogSet> checkLimits(
   List<CatalogSet> sets, {
   required String deploymentTarget,
-  required bool ipad,
+  int iconSide = carIconSide,
 }) {
   final sorted = [...sets]..sort((a, b) => a.name.compareTo(b.name));
   final allEmpty = sets.every(isEmptySet);
-  if (!_deploymentTargets.contains(deploymentTarget)) {
+  if (!_isKnownTarget(deploymentTarget)) {
     throw CatalogOutOfScopeException(
-      'the deployment target "$deploymentTarget" was not observed, only '
-      '${_deploymentTargets.join(', ')}',
+      'the deployment target "$deploymentTarget" is not one from 13.0 to 26.5, written as two numbers with a point',
     );
   }
-  // What every catalog has: three plain blocks, four trees of two blocks, and the one appearance's name and number.
-  var blocks = 3 + 4 * 2 + 2;
+  final names = sets.where((set) => !isEmptySet(set)).length;
+  if (names > carMostNames) {
+    throw CatalogOutOfScopeException(
+      'the catalog has $names names, and a file of at most $carMostNames is written',
+    );
+  }
   var pixelBytes = 0;
+  String? icon;
   String? before;
   for (final set in sorted) {
     Never refuse(String problem) => throw CatalogOutOfScopeException(
@@ -222,10 +214,17 @@ List<CatalogSet> checkLimits(
     void checkImage(CatalogImage file) {
       final name = '"${_shown(file.fileName)}"';
       checkName('the file name $name', file.fileName);
-      final PngImage(:width, :height, :grey, :opaque) = file.image;
-      if (grey && opaque) refuse('$name is grey without a transparent pixel');
-      if (!grey && file.image.onlyGrey) {
-        refuse('$name is a colour image with only grey pixels');
+      final PngImage(:width, :height, :opaque) = file.image;
+      final grey = _storedGrey(file.image);
+      if (grey && !file.image.grey) {
+        // Two forms are known: RGB, and RGBA with a pixel that is not solid.
+        if (!file.image.plainColour || opaque && file.image.hasAlpha) {
+          refuse(
+            '$name is a colour image with only grey pixels, in a form that was not observed',
+          );
+        }
+      } else if (!grey && file.image.visiblyGrey) {
+        refuse('the only pixels of $name that are not grey are fully clear');
       }
       pixelBytes += carRowBytes(width, grey: grey) * height;
       if (pixelBytes > _mostPixelBytes) {
@@ -238,53 +237,53 @@ List<CatalogSet> checkLimits(
     checkName('its name', set.name);
     if (set.name == before) refuse('another set has this name');
     before = set.name;
-    if (set is AppIconSet && set.name != appIconSetName) {
-      refuse('an app icon set that is not named "$appIconSetName"');
+    if (set is AppIconSet) {
+      if (icon != null) refuse('an app icon set beside "$icon"');
+      icon = set.name;
     }
     if (isEmptySet(set)) {
       if (allEmpty) continue;
+      // Section 2: beside colour sets alone, an app icon set without an image adds nothing.
+      if (set is AppIconSet && sets.every((s) => s == set || s is ColourSet)) {
+        continue;
+      }
       refuse('it has no image, and other sets have something to store');
     }
-    final int renditions;
     switch (set) {
       case AppIconSet():
         final icon = set.icon!;
         checkImage(icon);
         final PngImage(:width, :height) = icon.image;
-        if (width != carIconSide || height != carIconSide) {
+        if (width != iconSide || height != iconSide) {
           refuse(
-            '"${icon.fileName}" is $width x $height pixels, not $carIconSide '
-            'x $carIconSide',
+            '"${icon.fileName}" is $width x $height pixels, not $iconSide '
+            'x $iconSide',
           );
         }
-        renditions = ipad ? 4 : 2;
       case ImageSet(:final images):
         for (final MapEntry(key: scale, value: file) in images.entries) {
           if (scale < 1 || scale > 3) refuse('an image at ${scale}x');
           checkImage(file);
         }
-        renditions = images.length;
-      case ColourSet(:final red, :final green, :final blue, :final alpha):
-        for (final component in [red, green, blue]) {
-          if (!(component >= 0 && component <= 1)) {
-            refuse('the component $component is not from 0 to 1');
-          }
-        }
-        if (alpha != 1) refuse('an alpha of $alpha was not observed, only 1');
-        renditions = 1;
+      case ColourSet():
     }
-    // A key and a value for each rendition and for the name's facet, and the value of its BITMAPKEYS entry.
-    blocks += 2 * renditions + 2 + 1;
-  }
-  if (blocks >= carBlockPairs) {
-    // At least: a tree of more than one leaf has more nodes than are counted here.
-    throw CatalogOutOfScopeException(
-      'its Assets.car takes at least $blocks blocks, and only files of up to '
-      '${carBlockPairs - 1} are written',
-    );
   }
   return sorted;
 }
+
+/// Whether [target] is from 13.0 to 26.5, written as two whole numbers with a point between them (section 1).
+bool _isKnownTarget(String target) {
+  final match = RegExp(r'^([1-9]\d*)\.(0|[1-9]\d*)$').firstMatch(target);
+  final (major, minor) = (
+    int.tryParse(match?[1] ?? ''),
+    int.tryParse(match?[2] ?? ''),
+  );
+  if (major == null || minor == null) return false;
+  return major >= 13 && (major < 26 || major == 26 && minor <= 5);
+}
+
+/// Whether [image] is stored as grey (section 1): a grey file, and a colour one with only grey pixels.
+bool _storedGrey(PngImage image) => image.grey || image.onlyGrey;
 
 final _control = RegExp(r'[\x00-\x1F\x7F]');
 
@@ -296,7 +295,7 @@ String _shown(String text) => text.replaceAllMapped(
 
 /// What [set] is, and each of its renditions: the attributes of its key, and its bytes (section 9).
 ({CarKind kind, List<(Map<CarAttribute, int>, Uint8List)> renditions})
-_renditionsOf(CatalogSet set, {required bool ipad}) {
+_renditionsOf(CatalogSet set, Set<CarIdiom> devices) {
   switch (set) {
     case AppIconSet(:final icon):
       final sizes = _sizeList(set.name);
@@ -304,7 +303,7 @@ _renditionsOf(CatalogSet set, {required bool ipad}) {
       return (
         kind: CarKind.appIcon,
         renditions: [
-          for (final idiom in [CarIdiom.phone, if (ipad) CarIdiom.pad]) ...[
+          for (final idiom in devices) ...[
             (
               {
                 CarAttribute.scale: 1,
@@ -371,7 +370,8 @@ Uint8List _tlvsWithoutPixels() => _join([
 
 /// An image as a bitmap of its own, in lzfse (sections 10 and 13).
 Uint8List _bitmap(CatalogImage file, {required int scale, required int flags}) {
-  final PngImage(:width, :height, :rgba, :grey, :opaque) = file.image;
+  final PngImage(:width, :height, :rgba, :opaque) = file.image;
+  final grey = _storedGrey(file.image);
   // A pixel is blue, green, red and alpha, or in a grey image the grey level and alpha. The colours are premultiplied
   // by alpha, rounded. Each row ends with zeros up to a multiple of 32 bytes.
   final channels = grey ? const [0] : const [2, 1, 0];
@@ -387,9 +387,11 @@ Uint8List _bitmap(CatalogImage file, {required int scale, required int flags}) {
       rows[to++] = alpha;
     }
   }
-  // The cut that fits every height that was observed (64 rows and more): a third of the rows, or 32, to a chunk.
-  final most = max(32, height ~/ 3);
-  final chunks = [
+  // The cut that fits every payload that was observed (section 10): a third of the rows to a chunk, or as many as hold
+  // 2,048 pixels. An image that one chunk would hold is one stream, without chunks.
+  final most = max(height ~/ 3, (2048 + width - 1) ~/ width);
+  final chunked = most < height;
+  final streams = [
     for (var y = 0; y < height; y += most)
       (
         rows: min(most, height - y),
@@ -420,11 +422,18 @@ Uint8List _bitmap(CatalogImage file, {required int scale, required int flags}) {
     ]),
     payload: _join([
       'MLEC'.codeUnits,
-      // The flags: 1 for lzfse, and 2 for an image whose every pixel is solid. Then the compression: 4, lzfse.
-      _u32s([opaque ? 3 : 1, 4, chunks.length]),
-      for (final (:rows, :stream) in chunks) ...[
-        'KCBC'.codeUnits,
-        _u32s([0, 0, rows, stream.length]),
+      // The flags: 1 for chunks, and 2 for an image whose every pixel is solid. Then the compression, which is 4 for lzfse,
+      // and how many chunks there are, or how long the one stream is.
+      _u32s([
+        (chunked ? 1 : 0) + (opaque ? 2 : 0),
+        4,
+        chunked ? streams.length : streams.single.stream.length,
+      ]),
+      for (final (:rows, :stream) in streams) ...[
+        if (chunked) ...[
+          'KCBC'.codeUnits,
+          _u32s([0, 0, rows, stream.length]),
+        ],
         stream,
       ],
     ]),
@@ -432,15 +441,8 @@ Uint8List _bitmap(CatalogImage file, {required int scale, required int flags}) {
 }
 
 Uint8List _colour(ColourSet set) {
-  // The components are rounded to float32 and stored as float64 (section 10).
-  final components = Float32List.fromList([
-    set.red,
-    set.green,
-    set.blue,
-    set.alpha,
-  ]);
   final values = ByteData(32);
-  for (final (i, value) in components.indexed) {
+  for (final (i, value) in [set.red, set.green, set.blue, set.alpha].indexed) {
     values.setFloat64(8 * i, value, Endian.little);
   }
   return _rendition(
@@ -473,7 +475,7 @@ Uint8List _rendition({
   // Its four letters are read as one number, so they are stored from the last to the first.
   pixelFormat.codeUnits.reversed.toList(),
   _u32s([colourSpace, 0, layout]),
-  _text(name, 128),
+  _text(carHeaderText(name), 128),
   _u32s([tlvs.length, 1, 0, payload.length]),
   tlvs,
   payload,
@@ -595,7 +597,8 @@ class _Store {
       ],
     ]);
     final tableAt = aligned(variablesAt + names.length);
-    final out = Uint8List(tableAt + carTableLength)
+    final pairs = carBlockPairs(_blocks.length);
+    final out = Uint8List(tableAt + carTableLength(pairs))
       ..setAll(0, 'BOMStore'.codeUnits)
       ..setAll(
         8,
@@ -603,7 +606,7 @@ class _Store {
           1,
           _blocks.length,
           tableAt,
-          carTableLength,
+          carTableLength(pairs),
           variablesAt,
           names.length,
         ], Endian.big),
@@ -612,7 +615,7 @@ class _Store {
       ..setAll(
         tableAt,
         _u32s([
-          carBlockPairs,
+          pairs,
           ...[0, 0], // pair 0
           for (final (i, block) in _blocks.indexed) ...[
             offsets[i],

@@ -53,7 +53,10 @@ void expectBitmap(CarRendition rendition, CatalogImage file, String reason) {
 void main() {
   test('an icon, images and colours in one catalog', () {
     final images = {
-      'Badge': {1: noise(1, 1, 1), 3: noise(3, 3, 2, opaque: true)},
+      'Badge': {
+        1: noise(1, 1, 1, opaque: true),
+        3: noise(3, 3, 2, opaque: true),
+      },
       'BadgeLarge': {
         1: noise(33, 31, 3),
         2: noise(66, 62, 4),
@@ -64,6 +67,7 @@ void main() {
         2: noise(34, 200, 7, grey: true),
       },
       'Photo': {2: noise(180, 184, 8, opaque: true)},
+      'Scan': {1: noise(300, 40, 10, grey: true, opaque: true)},
     };
     final sets = {
       for (final MapEntry(key: name, value: scales) in images.entries)
@@ -73,18 +77,22 @@ void main() {
         },
     };
     final icon = (fileName: 'icon.png', image: noise(1024, 1024, 9));
-    for (final ipad in [true, false]) {
+    for (final devices in [
+      {CarIdiom.phone, CarIdiom.pad},
+      {CarIdiom.phone},
+      {CarIdiom.pad},
+    ]) {
       final car = readAssetsCar(
         writeAssetsCar(
           [
             for (final MapEntry(key: name, value: files) in sets.entries)
               ImageSet(name, files),
-            ColourSet('Sky', red: 0.1, green: 0.7, blue: 1, alpha: 1),
+            ColourSet('Sky', red: 1 / 255, green: 0.75, blue: 1, alpha: 0.5),
             AppIconSet('AppIcon', icon),
-            ColourSet('Accent', red: 1, green: 0, blue: 0.333, alpha: 1),
+            ColourSet('Accent', red: 1, green: 0, blue: -0.375, alpha: 1),
           ],
           deploymentTarget: '15.0',
-          ipad: ipad,
+          devices: devices,
           version: '9.8.7',
         ),
       );
@@ -102,7 +110,8 @@ void main() {
           ('BadgeLarge', CarKind.image, 4),
           ('Mist', CarKind.image, 5),
           ('Photo', CarKind.image, 6),
-          ('Sky', CarKind.colour, 7),
+          ('Scan', CarKind.image, 7),
+          ('Sky', CarKind.colour, 8),
         ],
       );
       for (final CarAsset(:name, :renditions) in car.assets) {
@@ -118,36 +127,37 @@ void main() {
       final icons = car.assets[1].renditions;
       expect(
         [for (final r in icons) (r.idiom, r.scale)],
-        [(CarIdiom.phone, 1), if (ipad) (CarIdiom.pad, 1)],
+        [for (final device in devices) (device, 1)],
       );
       for (final rendition in icons) {
         expectBitmap(rendition, icon, 'the icon of ${rendition.idiom.name}');
       }
       for (final (i, values) in [
-        (0, (1.0, 0.0, 0.333)),
-        (6, (0.1, 0.7, 1.0)),
+        (0, (1.0, 0.0, -0.375, 1.0)),
+        (7, (1 / 255, 0.75, 1.0, 0.5)),
       ]) {
         final colour = car.assets[i].renditions.single as CarColour;
-        final (red, green, blue) = values;
-        // A float32 has 24 bits of the number.
-        expect(colour.red, closeTo(red, 1e-7));
-        expect(colour.green, closeTo(green, 1e-7));
-        expect(colour.blue, closeTo(blue, 1e-7));
-        expect(colour.alpha, 1);
+        expect((colour.red, colour.green, colour.blue, colour.alpha), values);
       }
     }
   });
 
-  test('as many sets as one block table holds', () {
-    final names = [for (var i = 0; i < 48; i++) 'c${i + 100}'];
+  test('as many names as one file holds', () {
+    final names = [for (var i = 0; i < 126; i++) 'c${i + 100}'];
     final car = readAssetsCar(
       writeAssetsCar(
         [
           for (final (i, name) in names.indexed)
-            ColourSet(name, red: i / 64, green: 0, blue: 1 - i / 64, alpha: 1),
+            ColourSet(
+              name,
+              red: i / 128,
+              green: 0,
+              blue: 1 - i / 128,
+              alpha: 1,
+            ),
         ].reversed.toList(),
         deploymentTarget: '15.0',
-        ipad: true,
+        devices: const {CarIdiom.phone},
         version: '1.0.0',
       ),
     );
@@ -159,7 +169,7 @@ void main() {
       ],
       [
         for (final (i, name) in names.indexed)
-          (name, i + 1, i / 64, 1 - i / 64), // exact as a float32
+          (name, i + 1, i / 128, 1 - i / 128), // exact as a float32
       ],
     );
   });

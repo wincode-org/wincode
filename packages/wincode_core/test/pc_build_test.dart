@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
 
+import 'png_builder.dart';
+
 Directory _temp(String name) {
   final d = Directory.systemTemp.createTempSync(name);
   addTearDown(() {
@@ -729,7 +731,7 @@ void main() {
             ],
             'info': {'author': 'xcode', 'version': 1},
           }),
-          'Broken.imageset/Contents.json': '{"images": [',
+          'Broken.imageset/Contents.json': '{"images": [,]}',
           'Logo.imageset/Contents.json': jsonEncode({
             'images': [
               {'idiom': 'universal', 'scale': '1x', 'filename': 'gone.png'},
@@ -807,6 +809,17 @@ void main() {
         for (final (what, settings, region) in [
           ("those of Flutter's template", _templateSettings, 'en'),
           ('no development region', _templateSettings, null),
+          ('another development region', _templateSettings, 'fr'),
+          (
+            'a development region set by the configuration',
+            beside('Release-alpha', 'DEVELOPMENT_LANGUAGE = de;'),
+            'en',
+          ),
+          (
+            'the iPad alone',
+            beside('Release-alpha (Runner)', 'TARGETED_DEVICE_FAMILY = 2;'),
+            'en',
+          ),
           (
             'a catalog setting of another configuration',
             beside('Release-beta (Runner)', accent),
@@ -856,18 +869,6 @@ void main() {
             ['ASSETCATALOG_COMPILER_APPICON_NAME'],
           ),
           (
-            'another development region',
-            _templateSettings,
-            'fr',
-            ['development region', '"fr"'],
-          ),
-          (
-            'a development region set by the configuration',
-            beside('Release-alpha', 'DEVELOPMENT_LANGUAGE = de;'),
-            'en',
-            ['development region', '"de"'],
-          ),
-          (
             'a device beside the iPhone and the iPad',
             beside(
               'Release-alpha (Runner)',
@@ -904,6 +905,70 @@ void main() {
             expect('${stop.message} ${stop.next}', isNot(_run));
           },
         );
+
+        test('a stop with two catalogs says what is wrong in both', () async {
+          final stop = await _compilerOn(
+            await _project(
+              inputsFile: false,
+              resources: ['Assets.xcassets', 'More.xcassets'],
+              catalog: {
+                ..._inScope,
+                'Logo.imageset/Contents.json': '{"images": [',
+                'Mark.imageset/Contents.json': '{"images": [,]}',
+                '../More.xcassets/Sky.colorset/Contents.json': '{',
+                '../More.xcassets/Sea.imageset/Contents.json':
+                    '{"images": [,]}',
+              },
+              settings: _templateSettings,
+            ),
+          );
+          expect(
+            stop.message,
+            stringContainsInOrder([
+              '"Logo.imageset/Contents.json"',
+              '"Sky.colorset/Contents.json"',
+            ]),
+          );
+          expect(stop.warnings, [
+            contains('"Mark.imageset/Contents.json"'),
+            contains('"Sea.imageset/Contents.json"'),
+          ]);
+          expect('restore'.allMatches(stop.next), hasLength(1));
+        });
+
+        // The name has to be the same letter for letter, on Windows too.
+        for (final (what, more) in [
+          ('in a group folder', 'Brand/AppIcon'),
+          ('beside one that differs in case', 'AppIcon'),
+        ]) {
+          test(
+            'the app icon set is found in the second catalog, $what',
+            () async {
+              final stop = await _compilerOn(
+                await _project(
+                  inputsFile: false,
+                  resources: ['Assets.xcassets', 'More.xcassets'],
+                  catalog: {
+                    for (final MapEntry(:key, :value) in _inScope.entries)
+                      if (key.startsWith('AppIcon.appiconset/')) ...{
+                        if (more == 'AppIcon')
+                          key.replaceFirst('AppIcon', 'appicon'): value,
+                        '../More.xcassets/${key.replaceFirst('AppIcon', more)}':
+                            value,
+                      } else
+                        key: value,
+                  },
+                  settings: _templateSettings,
+                ),
+              );
+              expect(
+                stop.message,
+                stringContainsInOrder(['out of scope', '2 asset catalogs']),
+              );
+              expect(stop.warnings, isEmpty);
+            },
+          );
+        }
 
         test('out of scope with two catalogs', () async {
           final stop = await build(
@@ -963,11 +1028,77 @@ void main() {
             stop.message,
             stringContainsInOrder(["the app's asset catalog", '"AppIcon"']),
           );
-          expect(stop.next, contains('AppIcon.appiconset'));
+          expect(
+            stop.next,
+            stringContainsInOrder(['AppIcon.appiconset', 'actool refuses']),
+          );
           expect('${stop.message} ${stop.next}', isNot(_run));
         }
       },
     );
+
+    test('stops on a cut-off Contents.json and on an icon of 512 pixels, and says what to fix', () async {
+      for (final (more, problem, fix) in [
+        (
+          <String, Object>{
+            'Logo.imageset/Contents.json': '{"images": [',
+            // Out of scope as well, which changes nothing.
+            'Font.dataset/Contents.json': '{}',
+          },
+          '"Logo.imageset/Contents.json"',
+          'Contents.json',
+        ),
+        (
+          <String, Object>{
+            'AppIcon.appiconset/icon-1024.png': buildPng(
+              512,
+              512,
+              2,
+              List.filled(512 * 512 * 3, 9)..[0] = 8,
+            ),
+          },
+          '"AppIcon.appiconset/icon-1024.png"',
+          '1024 x 1024',
+        ),
+      ]) {
+        for (final inputsFile in [true, false]) {
+          final stop = await _compilerOn(
+            await _project(
+              inputsFile: inputsFile,
+              catalog: {..._inScope, ...more},
+              settings: _templateSettings,
+            ),
+          );
+          expect(
+            stop.message,
+            stringContainsInOrder(["the app's asset catalog", problem]),
+          );
+          expect(stop.next, stringContainsInOrder([fix, 'actool refuses']));
+          expect(
+            '${stop.message} ${stop.next} ${stop.warnings} ${stop.log}',
+            isNot(_run),
+          );
+        }
+      }
+    });
+
+    test('says in the log which app icon set it leaves out', () async {
+      final stop = await _compilerOn(
+        await _project(
+          inputsFile: false,
+          catalog: {
+            ..._inScope,
+            for (final MapEntry(:key, :value) in _inScope.entries)
+              if (key.startsWith('AppIcon.appiconset/'))
+                key.replaceFirst('AppIcon', 'BrandIcon'): value,
+          },
+          settings: _templateSettings,
+        ),
+      );
+      expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+      expect(stop.log, contains('"BrandIcon.appiconset" is left out'));
+      expect(stop.warnings, isEmpty);
+    });
   });
 
   test('buildPcLane stops when the store has no result of the asset job for the catalogs\' hash', () async {

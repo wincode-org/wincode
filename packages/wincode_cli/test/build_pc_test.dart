@@ -252,7 +252,7 @@ void main() {
       final catalog = '${project.path}/ios/Runner/Assets.xcassets';
       File('$catalog/Broken.imageset/Contents.json')
         ..createSync(recursive: true)
-        ..writeAsStringSync('{"images": [');
+        ..writeAsStringSync('{"images": [],}');
       for (final args in [
         ['init', '-q'],
         ['add', '-A'],

@@ -150,12 +150,13 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - If compare mode or a Proven build shows that a reader needs Apple's string, this record is amended with that evidence.
 
 **What the compiler refuses, and what `doctor --store` checks:**
-- **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). These are three cases: an app catalog without the app icon set, and since R7 a set's `Contents.json` that is not valid JSON, and a single-size icon of 512 × 512 pixels.
+- **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). These are three cases: an app catalog without the app icon set, and since R7 a set's `Contents.json` that ends before its JSON is complete, and a single-size icon of 512 × 512 pixels. The spec's section 1 says "not valid JSON" for the second one. By the maintainer's decision when the B side built it, only the form that was observed stops the user.
 - Any other input it cannot compile faithfully is out of scope, with the reason. The catalog goes to the cloud job, or the build ends for want of a producer when the app has no job (section 1).
 - These of them are also reported as probable mistakes, because the user most likely did not mean them. `actool` was not seen to stop at any (R7):
   - an image set that a missing file leaves with no image, and an app icon whose file is missing;
   - two images at one scale in one set;
   - a damaged PNG;
+  - any other syntax error in a set's `Contents.json`;
   - a single-size icon of any wrong size other than 512 × 512 pixels.
 - A catalog with nothing to store (no image and no colour) gives no `Assets.car`, no loose PNG and an empty partial `Info.plist`. An app icon set whose entries name no file gives a warning that the app will have no icon.
 - App Store rules about the art stay in `doctor --store`, which reads the compiler's file with winCode's reader. One example: a 1,024-pixel icon with an alpha channel.
@@ -190,7 +191,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all.
 - **The per-size icon set is an exception to the flip:** builds 21 and 22 both have single-size sets (section 4), so neither proves a per-size one. Until a build with one is Proven, a per-size set is compiled only for an app that has opted in. Which build that is, is open.
 
-**As built (step 6, 2026-12-23).**
+**As built (step 6, and the changes after the first compare-mode run, 2026-12-23).**
 
 - **The key is `catalog_compiler: true`** in `wincode.yaml`: true or false without quotes, off when absent, allowed in `defaults`, and read by `--lane pc` only. With it off, the lane makes the same IPA and the same build manifest as before.
 - **What the lane does with the key on,** once the commit is copied and before anything long runs:
@@ -201,16 +202,19 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   | Out of scope | Listed, and its result is in the store | The job makes the app's catalog, whole. The reason is in the log and the notes |
   | Out of scope | Listed, with no matching result | The build stops with the reason and the hash, and says that the cloud job must run for this commit (`RUN`) |
   | Out of scope | The app's catalog is not listed, or there is no `wincode-assets.json` | The build stops with the reason, and says what to change in the catalog or how to add it to the job |
-  | In scope but for its missing app icon set, which `actool` was observed to refuse | Whatever it is | The build stops, and no run is suggested. If something else is out of scope too, the missing set is said first, as a probable mistake, and the rows above apply |
+  | In scope but for its app icon, at which `actool` was observed to stop: the set is missing, or its PNG is 512 × 512 pixels | Whatever it is | The build stops, says what to fix, and suggests no run. If something else in that catalog is out of scope too, the icon's problem is said first, as a probable mistake, and the rows above apply. A build setting that is out of scope, or a second app catalog, does not change the stop |
+  | A set's `Contents.json` ends before its JSON is complete | Whatever it is | The build stops, names each such file, and suggests no run, whatever else is found |
 
-- **Probable mistakes and warnings** are printed when they are found, and listed as WARN before the result, so they come before anything that suggests a run. winCode starts no run.
+- **Broken JSON** stops the build only in the form that was observed: a file that is cut off. Any other syntax error in a set's `Contents.json`, an empty file included, is out of scope and a probable mistake, with its line. A file that is not UTF-8, and the catalog folder's own broken `Contents.json`, are out of scope only.
+- **What the compiler leaves out on purpose** is said in the log: an app icon set that was not asked for. It takes one such set, itself a sound single-size set, and no more, because that is what was observed.
+- **Probable mistakes and warnings** are printed when they are found, and listed as WARN before the result, so they come before anything that suggests a run. Beside a cut-off `Contents.json`, the probable mistakes are listed as warnings. winCode starts no run.
 - **The settings** are read for the app's target and the configuration being built. These make the catalog out of scope, besides the limits of section 1: more than one app catalog, no app icon name, and an `ASSETCATALOG_COMPILER_*` setting other than the icon name and those that only generate names for code (`…GENERATE_…ASSET_SYMBOL…`). What Flutter's template sets is in scope.
 - **A list with both kinds.** While `wincode-assets.json` lists the app's catalog beside a package's, the app's folder stays in `inputs_sha256`, so a changed icon still asks for a new job result. The compiler's file is used and the job's copy of it left out. A build that stops for want of that result says that the `app` entry can be removed.
-- **The compiler's version** is a number of its own, `1` now. It is in the file ("winCode catalog compiler 1"), in its manifest and in the build manifest. A test pins the hashes of the sample catalogs' output beside it, and fails when the output changes and the number does not.
+- **The compiler's version** is a number of its own, `2` now. It is in the file ("winCode catalog compiler 2"), in its manifest and in the build manifest. A test pins the hashes of the sample catalogs' output beside it, and fails when the output changes and the number does not. Version 2 cuts small images into other chunks (section 2), with the same pixels. The files of every sample of version 1 without such an image are the same, but for the number. An image whose only coloured pixels are fully clear was in scope in version 1, and no longer is.
 - **The compiler's manifest** has the job's shape, with `catalog_compiler` in place of the recipe's hash. When the compiler made the app's catalog, it is kept as `catalog-manifest.json` beside `build-manifest.json`, which records its SHA-256 for each file. It is never in the app or the IPA.
 - **`assembleApp`** takes the root `Assets.car` and a loose icon PNG at the root only from the job or the compiler, and a bundle's `.car` only from the job.
 - **The path-leak check** (ADR-0017, section 4) takes winCode's own name in the compiler's files for what it is. A project folder or a git remote called `wincode` is not searched for in those files, since the tool strings must name winCode (section 2). It still is in every other file. The first build of the public sample with the key on, from winCode's own repository, stopped there.
-- **`doctor --store`** reads the compiler's file with winCode's reader: the icon that the `Info.plist` names is there at 1,024 pixels for each device family, and it is opaque. A device family whose icon key names none fails. A launch colour or image that is not in the file is a warning. It compares each of the compiler's files with `catalog-manifest.json`. A catalog of the job is checked as before.
+- **`doctor --store`** reads the compiler's file with winCode's reader: the icon that the `Info.plist` names is there at 1,024 pixels for each device family, and it is opaque. A device family whose icon key names none fails. In an app for the iPad alone, the name is read from `CFBundleIcons~ipad`, the only key that has it. A launch colour or image that is not in the file is a warning. It compares each of the compiler's files with `catalog-manifest.json`. A catalog of the job is checked as before.
 
 ## 4. Acceptance
 

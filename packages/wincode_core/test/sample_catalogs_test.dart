@@ -3,9 +3,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
 
+import '../tool/sample_catalogs.dart';
 import '../tool/write_sample_catalogs.dart' as tool;
 import 'car_builder.dart';
 
@@ -32,6 +34,21 @@ List<String> reported(AssetsCar car) => [
 String below(Directory folder, FileSystemEntity entry) =>
     Uri.decodeFull(entry.uri.path.substring(folder.uri.path.length));
 
+/// That [rendition] holds the pixels of [source]: blue, green, red and alpha, or grey and alpha, multiplied by the alpha.
+void expectPixels(CarBitmap rendition, PngImage source, String path) {
+  expect((source.width, source.height), (rendition.width, rendition.height));
+  final channels = rendition.grey ? const [0, 3] : const [2, 1, 0, 3];
+  var at = 0;
+  for (var i = 0; i < source.rgba.length; i += 4) {
+    final alpha = source.rgba[i + 3];
+    for (final channel in channels) {
+      final value = source.rgba[i + channel];
+      final stored = channel == 3 ? alpha : (value * alpha / 255).round();
+      if (rendition.pixels[at++] != stored) fail('$path: pixel ${i ~/ 4}');
+    }
+  }
+}
+
 void main() {
   late Directory folder;
   setUpAll(() {
@@ -40,7 +57,8 @@ void main() {
   });
   tearDownAll(() => folder.deleteSync(recursive: true));
 
-  const samples = {
+  /// The samples whose inputs have only what the closed list had from the start. The others each have one more form.
+  const plain = {
     'icon-opaque',
     'icon-transparent',
     'icon-iphone-only',
@@ -54,9 +72,31 @@ void main() {
     'all-together',
     'no-image-files',
     'public-sample',
+    'small-images',
+    'icon-opaque-grey',
+    'icon-ipad-only',
+    'grey-opaque',
+    'target-13-0',
+    'target-26-5',
   };
+  const samples = {
+    ...plain,
+    'icon-other-name',
+    'icon-second-set',
+    'icon-in-a-package',
+    'icon-without-file',
+    'grey-as-colour',
+    'colour-forms',
+    'most-names',
+    'long-names',
+    'other-info',
+    'group-folder',
+    'files-left-out',
+    'image-slots',
+  };
+  const withoutCar = {'no-image-files', 'icon-in-a-package'};
 
-  test('are thirteen folders', () {
+  test('are ${samples.length} folders', () {
     expect(
       {for (final entry in folder.listSync()) below(folder, entry)},
       {for (final sample in samples) '$sample/'},
@@ -67,10 +107,14 @@ void main() {
     test('$sample holds what its text says, from the sources beside it', () {
       File file(String path) => File('${folder.path}/$sample/$path');
       final text = file('what-it-should-hold.txt').readAsLinesSync();
-      final hasIcon =
-          sample.contains('icon') ||
-          sample == 'all-together' ||
-          sample == 'public-sample';
+      final hasIcon = switch (sample) {
+        'icon-in-a-package' || 'icon-without-file' => false,
+        'all-together' || 'public-sample' => true,
+        _ => sample.startsWith('icon-'),
+      };
+      final icon = sample == 'icon-other-name' ? 'BrandIcon' : 'AppIcon';
+      final phoneIcon = '${icon}60x60@2x.png';
+      final padIcon = '${icon}76x76@2x~ipad.png';
       expect(
         {
           for (final entry in file('.').parent.listSync())
@@ -80,8 +124,8 @@ void main() {
           'Assets.xcassets/',
           'what-it-should-hold.txt',
           'partial-Info.plist',
-          if (sample != 'no-image-files') 'Assets.car',
-          if (hasIcon) ...['AppIcon60x60@2x.png', 'AppIcon76x76@2x~ipad.png'],
+          if (!withoutCar.contains(sample)) 'Assets.car',
+          if (hasIcon) ...[phoneIcon, padIcon],
         },
       );
       final partial = parsePlistBytes(
@@ -92,16 +136,13 @@ void main() {
         hasIcon ? ['CFBundleIcons', 'CFBundleIcons~ipad'] : isEmpty,
       );
       for (final (name, side) in [
-        if (hasIcon) ...[
-          ('AppIcon60x60@2x.png', 120),
-          ('AppIcon76x76@2x~ipad.png', 152),
-        ],
+        if (hasIcon) ...[(phoneIcon, 120), (padIcon, 152)],
       ]) {
         final image = decodePng(file(name).readAsBytesSync());
         expect((image.width, image.height), (side, side));
         expect(text.join(' '), contains('$name, $side x $side pixels'));
       }
-      if (sample == 'no-image-files') {
+      if (withoutCar.contains(sample)) {
         expect(text.last, 'Nothing: there is no Assets.car.');
         expect(text.join(' '), isNot(contains('in Assets.car')));
         return;
@@ -113,18 +154,42 @@ void main() {
       expect(car.authoringTool, 'winCode sample');
       expect(text.join(' '), contains('"winCode sample"'));
       final count = CarParts(bytes).entries('RENDITIONS').length;
-      expect(text.join(' '), contains(' $count renditions.'));
+      expect(text.join(' '), matches(RegExp('\\b$count renditions\\.')));
+      expect(car.platformVersion, switch (sample) {
+        'target-13-0' => '13.0',
+        'target-26-5' => '26.5',
+        _ => '15.0',
+      });
 
-      // The sources: the catalog and each set have a Contents.json, and no other file is there but the images it names.
-      // Flutter's launch image has a README.md, and no Contents.json in the catalog folder (section 14 of the spec).
-      final flutters = sample == 'flutter-launch-image';
+      // The sources: the pixels of each image are those of its file, wherever its set lies.
       final catalog = Directory('${folder.path}/$sample/Assets.xcassets');
       final files = {
         for (final entry in catalog.listSync(recursive: true))
           if (entry is File) below(catalog, entry),
       };
+      for (final CarAsset(:name, :kind, :renditions) in car.assets) {
+        final set =
+            '$name.${kind == CarKind.appIcon ? 'appiconset' : 'imageset'}/';
+        for (final rendition in renditions.whereType<CarBitmap>()) {
+          final path = files.singleWhere(
+            (f) => '/$f'.contains('/$set${rendition.fileName}'),
+          );
+          expectPixels(
+            rendition,
+            decodePng(File('${catalog.path}/$path').readAsBytesSync()),
+            path,
+          );
+        }
+      }
+      if (!plain.contains(sample)) return;
+
+      // The catalog and each set have a Contents.json, and no other file is there but the images it names. Flutter's
+      // launch image has a README.md, and no Contents.json in the catalog folder (section 14 of the spec).
       final expected = {
-        if (flutters) 'LaunchImage.imageset/README.md' else 'Contents.json',
+        if (sample == 'flutter-launch-image')
+          'LaunchImage.imageset/README.md'
+        else
+          'Contents.json',
       };
       for (final CarAsset(:name, :kind, :renditions) in car.assets) {
         final set =
@@ -157,28 +222,6 @@ void main() {
                   }),
                 ),
               );
-              final source = decodePng(
-                File('${catalog.path}/$set/$fileName').readAsBytesSync(),
-              );
-              expect(source.grey, rendition.grey);
-              expect(
-                (source.width, source.height),
-                (rendition.width, rendition.height),
-              );
-              final channels = source.grey ? const [0, 3] : const [2, 1, 0, 3];
-              var at = 0;
-              for (var i = 0; i < source.rgba.length; i += 4) {
-                final alpha = source.rgba[i + 3];
-                for (final channel in channels) {
-                  final value = source.rgba[i + channel];
-                  final stored = channel == 3
-                      ? alpha
-                      : (value * alpha / 255).round();
-                  if (rendition.pixels[at++] != stored) {
-                    fail('$fileName: pixel ${i ~/ 4}');
-                  }
-                }
-              }
             case CarColour(:final red, :final green, :final blue):
               expect(contents['colors'], [
                 {
@@ -200,4 +243,48 @@ void main() {
       expect(files, expected);
     });
   }
+
+  // Section 10, "What the compiler writes": the rows of each chunk were worked out by hand in the tool.
+  test('small-images are cut into chunks as their text says', () {
+    final car = CarParts(
+      File('${folder.path}/small-images/Assets.car').readAsBytesSync(),
+    );
+    final cuts = <String, List<int>>{};
+    for (final [_, value] in car.entries('RENDITIONS')) {
+      final parts = BitmapParts(value);
+      final (_, width, height, _, _, _) = parts.header;
+      final name = String.fromCharCodes(
+        value.sublist(40, 168).takeWhile((byte) => byte != 0),
+      );
+      expect(name, startsWith('S${width}x$height'));
+      cuts[name] = parts.chunks.isEmpty
+          ? [height]
+          : [for (final (rows, _) in parts.chunks) rows];
+    }
+    expect(cuts, {
+      for (final (width, height, type, rows) in smallImages)
+        '${smallImageName(width, height, type)}.png': rows,
+    });
+  });
+
+  // What the texts of these say: every file is that of another sample.
+  test('what is left out changes no file', () {
+    for (final (sample, other) in [
+      ('icon-second-set', 'icon-opaque'),
+      ('files-left-out', 'images-opaque'),
+    ]) {
+      final files = Directory('${folder.path}/$other').listSync();
+      for (final file in files.whereType<File>()) {
+        final name = file.uri.pathSegments.last;
+        if (name == 'what-it-should-hold.txt') continue;
+        expect(
+          sha256.convert(
+            File('${folder.path}/$sample/$name').readAsBytesSync(),
+          ),
+          sha256.convert(file.readAsBytesSync()),
+          reason: '$sample: $name',
+        );
+      }
+    }
+  });
 }

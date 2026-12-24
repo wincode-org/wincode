@@ -175,7 +175,7 @@ void main() {
       (
         'more blocks than the table has pairs',
         changed(file, 12, be32(256)),
-        damaged('256 blocks, and the block table holds 255'),
+        unsupported('a block table of 2072 bytes for 256 blocks'),
       ),
       (
         'a table that does not end with the file',
@@ -195,7 +195,7 @@ void main() {
       (
         'a longer table',
         changed(Uint8List.fromList([...file, ...zeros(8)]), 20, be32(2080)),
-        unsupported('2080'),
+        unsupported('a block table of 2080 bytes for $blockCount blocks'),
       ),
       (
         'variables after the end of the file',
@@ -324,6 +324,20 @@ void main() {
     ]) {
       test(what, () => expect(() => readAssetsCar(bytes), error));
     }
+
+    // Section 3: 49 colour sets take 258 blocks, whose table has 264 pairs.
+    test('a file of more than 255 blocks is read', () {
+      final names = [for (var i = 10; i < 59; i++) 'c$i'];
+      final file = colours(names).build();
+      expect(CarParts(file).blockCount, 258);
+      expect(ByteData.sublistView(file).getUint32(20), 2136);
+      expect([for (final a in readAssetsCar(file).assets) a.name], names);
+      expect(
+        () =>
+            readAssetsCar(changed(file, CarParts(file).tableOffset, be32(256))),
+        damaged('256 pairs'),
+      );
+    });
 
     test('blocks may lie in the file in any order', () {
       final backwards = smallCatalog().build(backwards: true);
@@ -485,23 +499,20 @@ void main() {
         leaf('BITMAPKEYS', 16, be32(995)),
         damaged('BITMAPKEYS: its keys are not in order'),
       ),
+      // Section 3: the shorter comes first when one name starts another.
       (
-        'two orders for a name that starts another',
-        colours(['Logo', 'LogoDark', 'MarkDark', 'Mark']).build(),
+        'a name before the shorter one that starts it',
+        colours(['LogoDark', 'Logo']).build(),
         damaged('FACETKEYS: its keys are not in order'),
       ),
     ]) {
       test(what, () => expect(() => readAssetsCar(bytes), error));
     }
 
-    test('of names where one starts another is read in either order', () {
-      for (final names in [
-        ['Logo', 'LogoDark', 'Mark', 'MarkDark'],
-        ['LogoDark', 'Logo', 'MarkDark', 'Mark'],
-      ]) {
-        final car = readAssetsCar(colours(names).build());
-        expect([for (final asset in car.assets) asset.name], names);
-      }
+    test('of names where one starts another has the shorter first', () {
+      const names = ['Logo', 'LogoDark', 'Mark', 'MarkDark'];
+      final car = readAssetsCar(colours(names).build());
+      expect([for (final asset in car.assets) asset.name], names);
     });
   });
 
@@ -914,9 +925,16 @@ void main() {
       test(what, () => expect(() => readAssetsCar(bytes), error));
     }
 
-    test('an icon for the phone alone is read', () {
-      final [appIcon, _] = readAssetsCar(phoneCatalog().build()).assets;
-      expect(appIcon.renditions.single.idiom, CarIdiom.phone);
+    test('an icon for the phone alone, or for the pad alone, is read', () {
+      final [phone, _] = readAssetsCar(phoneCatalog().build()).assets;
+      expect(phone.renditions.single.idiom, CarIdiom.phone);
+      final [pad, _] = readAssetsCar(
+        (CarContent.app(iconPayload())
+              ..renditions.removeRange(1, 3)
+              ..bitmapKeys[1] = (6849, masks([-1, 1, 2, 4, 1, 3, -1, -1, -1])))
+            .build(),
+      ).assets;
+      expect(pad.renditions.single.idiom, CarIdiom.pad);
     });
   });
 
@@ -953,6 +971,35 @@ void main() {
       ),
     );
     List<int> padded(List<int> row) => [...row, ...zeros(-row.length % 32)];
+
+    /// DemoImage as [width] x [height] grey pixels at 2x, whose payload is all of [payload].
+    Uint8List greyOf(int width, int height, List<int> payload) => demo(
+      bitmap(
+        'demo.png',
+        width: width,
+        height: height,
+        flags: 16,
+        scale: 200,
+        pixelFormat: ' 8AG',
+        colourSpace: 2,
+        rowLength: (2 * width + 31) ~/ 32 * 32,
+        payload: payload,
+      ),
+    );
+
+    /// DemoImage as one ARGB pixel, whose payload is all of [payload].
+    Uint8List pixelOf(List<int> payload) => demo(
+      bitmap(
+        'demo.png',
+        width: 1,
+        height: 1,
+        flags: 16,
+        scale: 200,
+        rowLength: 32,
+        payload: payload,
+      ),
+    );
+    final clearPixel = uncompressedStream(padded([1, 2, 3, 4]));
 
     /// An app catalog with [change] at [at] in the phone's size list, before any pixel is read.
     Uint8List sizes(int at, List<int> change) {
@@ -1077,7 +1124,7 @@ void main() {
 
       // The payload of a bitmap starts at 288, and its first chunk at 304.
       ('another payload', at(2, 288, [0]), damaged('"DemoImage": no MLEC')),
-      for (final flags in [0, 2, 5])
+      for (final flags in [4, 5, 8])
         (
           'the payload flags $flags',
           at(2, 292, le32(flags)),
@@ -1089,6 +1136,68 @@ void main() {
           at(2, 296, le32(compression)),
           unsupported('"DemoImage": the compression $compression'),
         ),
+      // A body without chunks (section 10), whose length is where the number of chunks would be.
+      (
+        'chunks without their flag',
+        at(2, 292, le32(0)),
+        damaged('"DemoImage": a body of 2 bytes, where'),
+      ),
+      (
+        'a stream that is longer than the body',
+        pixelOf(mlecWhole(clearPixel)..[12] += 1),
+        damaged('"DemoImage": a body of ${clearPixel.length + 1} bytes'),
+      ),
+      (
+        'a byte after the one stream',
+        pixelOf([...mlecWhole(clearPixel), 0]),
+        damaged('"DemoImage": a body of ${clearPixel.length} bytes'),
+      ),
+      (
+        'one stream of too few rows',
+        pixelOf(mlecWhole(uncompressedStream(zeros(16)))),
+        damaged('"DemoImage": 16 bytes for 1 rows of 32'),
+      ),
+      (
+        'one stream of too many rows',
+        pixelOf(mlecWhole(uncompressedStream(zeros(64)))),
+        damaged('more than 32 bytes'),
+      ),
+      // A body without compression was observed in one form only: grey with transparency, without chunks.
+      (
+        'colour without compression',
+        pixelOf(mlecWhole(padded([1, 2, 3, 4]), compression: 0)),
+        unsupported('"DemoImage": the compression 0'),
+      ),
+      (
+        'opaque grey without compression',
+        greyOf(1, 1, mlecWhole(padded([9, 255]), compression: 0, flags: 2)),
+        unsupported('"DemoImage": the compression 0'),
+      ),
+      (
+        'chunks without compression',
+        greyOf(
+          1,
+          1,
+          mlec(
+            [
+              padded([9, 9]),
+            ],
+            compression: 0,
+            flags: 1,
+          ),
+        ),
+        unsupported('"DemoImage": the compression 0'),
+      ),
+      (
+        'too few bytes without compression',
+        greyOf(1, 2, mlecWhole(padded([9, 9]), compression: 0)),
+        damaged('"DemoImage": 32 bytes for 2 rows of 32'),
+      ),
+      (
+        'a byte in the padding without compression',
+        greyOf(1, 1, mlecWhole(padded([9, 9, 1]), compression: 0)),
+        damaged('"DemoImage": the padding of row 0'),
+      ),
       (
         'one chunk less',
         at(2, 300, le32(1)),
@@ -1181,7 +1290,11 @@ void main() {
         ]),
         damaged('"DemoImage": it is not called opaque'),
       ),
-      ('opaque grey', at(0, 292, le32(3)), unsupported('"Mist": opaque grey')),
+      (
+        'an opaque flag over clear grey pixels',
+        at(0, 292, le32(3)),
+        damaged('"Mist": it is called opaque'),
+      ),
 
       // A colour. Its TLVs start at 184 and 200, and its payload at 212.
       (
@@ -1218,7 +1331,8 @@ void main() {
           at(1, offset, le32(3)),
           unsupported('the payload of "LaunchBackground": 3 at'),
         ),
-      for (final component in [0.2, double.nan, double.infinity])
+      // 33 ÷ 255 as a float64: of the whole numbers, only 1 was observed.
+      for (final component in [0.2, 33 / 255, double.nan, double.infinity])
         (
           'the component $component',
           at(1, 228, f64(component)),
@@ -1258,6 +1372,77 @@ void main() {
       final car = readAssetsCar(at(1, 228, [...f64(-0.5), ...f64(1.25)]));
       final colour = car.assets[1].renditions.single as CarColour;
       expect((colour.red, colour.green), (-0.5, 1.25));
+    });
+
+    // Section 10, "As a whole number": 1 ÷ 255, which is not rounded to float32.
+    test('of the colour 1 ÷ 255 is reported as it is', () {
+      final car = readAssetsCar(at(1, 228, f64(1 / 255)));
+      final colour = car.assets[1].renditions.single as CarColour;
+      expect(colour.red, 1 / 255);
+    });
+
+    test('is read from one stream without chunks', () {
+      for (final (alpha, flags) in [(4, 0), (255, 2)]) {
+        final stream = uncompressedStream(padded([1, 2, 3, alpha]));
+        final car = readAssetsCar(pixelOf(mlecWhole(stream, flags: flags)));
+        final read = car.assets.first.renditions.single as CarBitmap;
+        expect(read.opaque, alpha == 255);
+        expect(read.pixels, [1, 2, 3, alpha]);
+      }
+    });
+
+    // The one image that was observed so: grey with transparency, 29 x 29.
+    test('is read without compression', () {
+      final rows = [
+        for (var y = 0; y < 29; y++)
+          padded([
+            for (var x = 0; x < 29; x++) ...[y, 100 + x],
+          ]),
+      ];
+      expect(rows.first, hasLength(64));
+      final car = readAssetsCar(
+        greyOf(
+          29,
+          29,
+          mlecWhole(rows.expand((r) => r).toList(), compression: 0),
+        ),
+      );
+      final read = car.assets.first.renditions.single as CarBitmap;
+      expect((read.grey, read.opaque), (true, false));
+      expect(read.pixels, [
+        for (var y = 0; y < 29; y++)
+          for (var x = 0; x < 29; x++) ...[y, 100 + x],
+      ]);
+    });
+
+    test('of opaque grey has 2 bytes a pixel, in chunks or not', () {
+      final row = padded([0, 255, 128, 255, 255, 255]);
+      for (final payload in [
+        mlecWhole(uncompressedStream([...row, ...row]), flags: 2),
+        mlec([uncompressedChunk(1, row), uncompressedChunk(1, row)], flags: 3),
+      ]) {
+        final car = readAssetsCar(greyOf(3, 2, payload));
+        final read = car.assets.first.renditions.single as CarBitmap;
+        expect((read.grey, read.opaque), (true, true));
+        expect(read.pixels, [
+          ...[0, 255, 128, 255, 255, 255], ...[0, 255, 128, 255, 255, 255], //
+        ]);
+      }
+    });
+
+    // Section 10, header offset 40: the field holds the first 127 bytes, and the facet's key all of them (section 7).
+    test('of a long name has its first 127 bytes', () {
+      final name = 'n' * 130;
+      expect(readAssetsCar(colours([name]).build()).assets.single.name, name);
+      final other = colours([name]);
+      other.renditions[0] = (
+        other.renditions[0].$1,
+        colour('n' * 126, [0, 0, 0, 1]),
+      );
+      expect(
+        () => readAssetsCar(other.build()),
+        damaged('the name "${'n' * 126}"'),
+      );
     });
 
     test('may be cut into chunks in any way', () {

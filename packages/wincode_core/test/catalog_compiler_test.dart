@@ -3,6 +3,7 @@
 // from it. An Assets.car is read with readAssetsCar, which has its own tests against the spec.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
@@ -100,12 +101,10 @@ CatalogResult compile(
   String? appIcon,
   String deploymentTarget = '15.0',
   Set<String> devices = const {'iphone', 'ipad'},
-  String? developmentRegion = 'en',
 }) => compileCatalog(
   catalog,
   deploymentTarget: deploymentTarget,
   devices: devices,
-  developmentRegion: developmentRegion,
   appIcon: appIcon,
   version: '1.2.3',
 );
@@ -122,6 +121,17 @@ Matcher outOfScope(
       for (final texts in mistakes) stringContainsInOrder(texts),
     ])
     .having((r) => r.warnings, 'warnings', warnings);
+
+/// That the build has to stop, for a problem that has the texts [problem] in their order.
+Matcher stops(List<String> problem, {List<String> fix = const []}) =>
+    isA<CatalogMistake>()
+        .having((r) => r.problem, 'problem', stringContainsInOrder(problem))
+        .having((r) => r.fix, 'fix', stringContainsInOrder(fix));
+
+/// The icon of [side] pixels, all of one colour.
+List<int> square(int side) => buildPng(side, side, 2, [
+  for (var i = 0; i < side * side; i++) ...const [200, 40, 90],
+]);
 
 /// The warning that the app will have no icon.
 final noIcon = [
@@ -253,18 +263,6 @@ void main() {
       }
     });
 
-    test('is the same for the development region en and for none', () {
-      final en = compile(catalog, appIcon: 'AppIcon') as CompiledCatalog;
-      final none = compile(
-        catalog,
-        appIcon: 'AppIcon',
-        developmentRegion: null,
-      ) as CompiledCatalog;
-      expect(none.assetsCar, en.assetsCar);
-      expect(none.iconPngs, en.iconPngs);
-      expect(none.partialInfoPlist, en.partialInfoPlist);
-    });
-
     test('gives the partial Info.plist of section 2, of 713 bytes', () {
       final result = compile(catalog, appIcon: 'AppIcon') as CompiledCatalog;
       expect(result.partialInfoPlist, hasLength(713));
@@ -317,6 +315,78 @@ void main() {
     });
   });
 
+  // Section 2, "With --target-device ipad alone": the mirror image of the iPhone alone.
+  test('the app catalog for the iPad alone keeps both PNGs and loses the other key', () {
+    final catalog = catalogOf({
+      'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+      'AppIcon.appiconset/icon.png': icon,
+    });
+    final both = compile(catalog, appIcon: 'AppIcon') as CompiledCatalog;
+    final result = compile(
+      catalog,
+      appIcon: 'AppIcon',
+      devices: {'ipad'},
+    ) as CompiledCatalog;
+    expect(
+      [
+        for (final r in readAssetsCar(
+          result.assetsCar!,
+        ).assets.single.renditions)
+          r.idiom,
+      ],
+      [CarIdiom.pad],
+    );
+    expect(result.iconPngs, both.iconPngs);
+    expect(parsePlistBytes(result.partialInfoPlist), {
+      'CFBundleIcons': {
+        'CFBundlePrimaryIcon': {
+          'CFBundleIconFiles': ['AppIcon60x60'],
+        },
+      },
+      'CFBundleIcons~ipad': {
+        'CFBundlePrimaryIcon': {
+          'CFBundleIconFiles': ['AppIcon60x60', 'AppIcon76x76'],
+          'CFBundleIconName': 'AppIcon',
+        },
+      },
+    });
+  });
+
+  // Section 2, "With another app icon name".
+  test('another app icon name takes the place of AppIcon everywhere', () {
+    final results = [
+      for (final name in ['AppIcon', 'Brand Icon-2'])
+        compile(
+          catalogOf({
+            '$name.appiconset/Contents.json': iconSet('icon.png'),
+            '$name.appiconset/icon.png': icon,
+          }),
+          appIcon: name,
+        ) as CompiledCatalog,
+    ];
+    final [usual, brand] = results;
+    expect(readAssetsCar(brand.assetsCar!).assets.single.name, 'Brand Icon-2');
+    expect(brand.iconPngs, {
+      'Brand Icon-260x60@2x.png': usual.iconPngs['AppIcon60x60@2x.png'],
+      'Brand Icon-276x76@2x~ipad.png':
+          usual.iconPngs['AppIcon76x76@2x~ipad.png'],
+    });
+    expect(parsePlistBytes(brand.partialInfoPlist), {
+      'CFBundleIcons': {
+        'CFBundlePrimaryIcon': {
+          'CFBundleIconFiles': ['Brand Icon-260x60'],
+          'CFBundleIconName': 'Brand Icon-2',
+        },
+      },
+      'CFBundleIcons~ipad': {
+        'CFBundlePrimaryIcon': {
+          'CFBundleIconFiles': ['Brand Icon-260x60', 'Brand Icon-276x76'],
+          'CFBundleIconName': 'Brand Icon-2',
+        },
+      },
+    });
+  });
+
   group('a catalog with nothing to store gives no Assets.car, no PNG and an '
       'empty partial Info.plist:', () {
     final slots = imageSet({'1x': null, '2x': null, '3x': null});
@@ -363,17 +433,34 @@ void main() {
       );
     });
 
-    test('and an app icon set, with the warning that there is no icon', () {
+    test('and an app icon set beside an image, with the warning', () {
       expect(
         compile(
           catalogOf({
             'AppIcon.appiconset/Contents.json': iconSet(null),
-            'Sky.colorset/Contents.json': colourSet('0.100', '0.200', '0.300'),
+            'Logo.imageset/Contents.json': imageSet({'1x': 'logo.png'}),
+            'Logo.imageset/logo.png': dot(1, 2, 3),
           }),
           appIcon: 'AppIcon',
         ),
         outOfScope(['AppIcon', 'no image'], warnings: noIcon),
       );
+    });
+
+    // Section 2: every file is the one that the colour set alone gives.
+    test('but an app icon set adds nothing beside a colour set', () {
+      final sky = {
+        'Sky.colorset/Contents.json': colourSet('0.100', '0.200', '0.300'),
+      };
+      final alone = compile(catalogOf(sky)) as CompiledCatalog;
+      final result = compile(
+        catalogOf({...sky, 'AppIcon.appiconset/Contents.json': iconSet(null)}),
+        appIcon: 'AppIcon',
+      ) as CompiledCatalog;
+      expect(result.assetsCar, alone.assetsCar);
+      expect(result.iconPngs, isEmpty);
+      expect(parsePlistBytes(result.partialInfoPlist), isEmpty);
+      expect(result.warnings, noIcon);
     });
   });
 
@@ -387,13 +474,391 @@ void main() {
     ]) {
       expect(
         compile(catalogOf(files), appIcon: 'AppIcon'),
-        isA<CatalogMistake>().having(
-          (r) => r.problem,
-          'problem',
-          contains('"AppIcon"'),
-        ),
+        stops(['no app icon set', '"AppIcon"'], fix: ['AppIcon.appiconset']),
       );
     }
+  });
+
+  // Section 1, "When the compiler stops the user".
+  group('an icon of 512 x 512 pixels', () {
+    final small = {
+      'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+      'AppIcon.appiconset/icon.png': square(512),
+    };
+    final said = ['"AppIcon.appiconset/icon.png"', '512 x 512', '1024 x 1024'];
+
+    test('is a mistake', () {
+      expect(
+        compile(catalogOf(small), appIcon: 'AppIcon'),
+        stops(said, fix: ['1024 x 1024']),
+      );
+    });
+
+    test('is a probable one when anything else is out of scope', () {
+      expect(
+        compile(
+          catalogOf({...small, 'Font.dataset/Contents.json': contents()}),
+          appIcon: 'AppIcon',
+        ),
+        outOfScope(['"Font.dataset"'], mistakes: [said]),
+      );
+      expect(
+        compile(catalogOf(small), appIcon: 'AppIcon', deploymentTarget: '12.0'),
+        outOfScope(['"12.0"'], mistakes: [said]),
+      );
+    });
+
+    // The limits that take the icon set itself into account: it counts as one that has an image.
+    for (final (what, more, reason) in [
+      (
+        'an image set without an image',
+        {
+          'Logo.imageset/Contents.json': imageSet({'1x': null}),
+        },
+        ['Logo', 'no image'],
+      ),
+      (
+        'another set of its name',
+        {
+          'AppIcon.imageset/Contents.json': imageSet({'1x': 'logo.png'}),
+          'AppIcon.imageset/logo.png': dot(1, 2, 3),
+        },
+        ['AppIcon', 'another set has this name'],
+      ),
+      (
+        '126 other names',
+        {
+          for (var i = 0; i < 126; i++)
+            'Sky$i.colorset/Contents.json': colourSet('0.1', '0.2', '0.3'),
+        },
+        ['127 names'],
+      ),
+    ]) {
+      test('is a probable one beside $what', () {
+        expect(
+          compile(catalogOf({...small, ...more}), appIcon: 'AppIcon'),
+          outOfScope(reason, mistakes: [said]),
+        );
+      });
+    }
+
+    test('is a probable one in a set that was not asked for', () {
+      final brand = ['"BrandIcon.appiconset/icon.png"', '512 x 512'];
+      expect(
+        compile(
+          catalogOf({
+            'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+            'AppIcon.appiconset/icon.png': icon,
+            'BrandIcon.appiconset/Contents.json': iconSet('icon.png'),
+            'BrandIcon.appiconset/icon.png': square(512),
+          }),
+          appIcon: 'AppIcon',
+        ),
+        outOfScope(brand, mistakes: [brand]),
+      );
+    });
+  });
+
+  group('a Contents.json of a set that is cut off', () {
+    final logo = jsonEncode(imageSet({'1x': 'logo.png'}));
+
+    test('is a mistake, wherever it ends', () {
+      for (var end = 1; end < logo.length; end++) {
+        expect(
+          compile(
+            catalogOf({
+              'Logo.imageset/Contents.json': logo.substring(0, end),
+              'Logo.imageset/logo.png': dot(1, 2, 3),
+            }),
+          ),
+          stops(
+            ['"Logo.imageset/Contents.json"', 'ends before'],
+            fix: ['Contents.json'],
+          ),
+          reason: logo.substring(0, end),
+        );
+      }
+    });
+
+    test('is one beside any mistake, which is a warning then', () {
+      final result = compile(
+        catalogOf({
+          'Logo.imageset/Contents.json': '{',
+          'Mark.imageset/Contents.json': imageSet({'1x': 'gone.png'}),
+        }),
+        appIcon: 'AppIcon',
+      );
+      expect(result, stops(['"Logo.imageset/Contents.json"']));
+      expect(result.warnings, [
+        stringContainsInOrder(['"Mark.imageset/Contents.json"', '"gone.png"']),
+        stringContainsInOrder(['no app icon set', '"AppIcon"']),
+      ]);
+    });
+
+    test('is one in a set of any type, and in a group folder', () {
+      for (final path in [
+        'AppIcon.appiconset',
+        'BrandIcon.appiconset',
+        'Sky.colorset',
+        'Brand/Logo.imageset',
+      ]) {
+        expect(
+          compile(
+            catalogOf({'$path/Contents.json': '{\n  "info" : {\n'}),
+            appIcon: 'AppIcon',
+          ),
+          stops(['"$path/Contents.json"', 'ends before']),
+          reason: path,
+        );
+      }
+    });
+
+    test('stops the build whatever else is found, and each is named', () {
+      expect(
+        compile(
+          catalogOf({
+            'A.imageset/Contents.json': '{',
+            'B.colorset/Contents.json': '{"colors": [',
+            'C.imageset/Contents.json': imageSet({'1x': 'gone.png'}),
+            'Font.dataset/Contents.json': contents(),
+            'D.colorset/Contents.json': '\uFEFF{',
+            'README.md': '',
+          }),
+          appIcon: 'AppIcon',
+          deploymentTarget: '12.0',
+        ),
+        stops([
+          '"A.imageset/Contents.json"',
+          '"B.colorset/Contents.json"',
+          '"D.colorset/Contents.json"',
+        ]),
+      );
+    });
+  });
+
+  group('an app icon set that was not asked for', () {
+    Map<String, Object> iconNamed(String name) => {
+      '$name.appiconset/Contents.json': iconSet('icon.png'),
+      '$name.appiconset/icon.png': icon,
+    };
+
+    // Section 2, "A second app icon set".
+    test('changes no file beside the one that was, and the log names it', () {
+      final alone = compile(
+        catalogOf(iconNamed('AppIcon')),
+        appIcon: 'AppIcon',
+      ) as CompiledCatalog;
+      expect(alone.notes, isEmpty);
+      final result = compile(
+        catalogOf({...iconNamed('AppIcon'), ...iconNamed('BrandIcon')}),
+        appIcon: 'AppIcon',
+      ) as CompiledCatalog;
+      expect(result.assetsCar, alone.assetsCar);
+      expect(result.iconPngs, alone.iconPngs);
+      expect(result.partialInfoPlist, alone.partialInfoPlist);
+      expect(result.warnings, isEmpty);
+      expect(result.notes, [
+        stringContainsInOrder(['"BrandIcon.appiconset"', '"AppIcon"']),
+      ]);
+    });
+
+    // Section 2, R7's catalog 33.
+    test('gives nothing when it is alone in a package\'s catalog', () {
+      final result = compile(
+        catalogOf({'Contents.json': contents(), ...iconNamed('AppIcon')}),
+      ) as CompiledCatalog;
+      expect(result.assetsCar, isNull);
+      expect(result.iconPngs, isEmpty);
+      expect(parsePlistBytes(result.partialInfoPlist), isEmpty);
+      expect(result.warnings, isEmpty);
+      expect(result.notes, [contains('"AppIcon.appiconset"')]);
+    });
+
+    for (final (what, files, appIcon, reason)
+        in <(String, Map<String, Object>, String?, List<String>)>[
+          (
+            'beside another set in a package\'s catalog',
+            {
+              ...iconNamed('AppIcon'),
+              'Sky.colorset/Contents.json': colourSet(
+                '0.100',
+                '0.200',
+                '0.300',
+              ),
+            },
+            null,
+            ['"AppIcon.appiconset"', 'alone'],
+          ),
+          (
+            'beside another one in a package\'s catalog',
+            {...iconNamed('AppIcon'), ...iconNamed('BrandIcon')},
+            null,
+            ['"BrandIcon.appiconset"', '"AppIcon.appiconset"'],
+          ),
+          (
+            'when there are two of them',
+            {
+              ...iconNamed('AppIcon'),
+              ...iconNamed('BrandIcon'),
+              ...iconNamed('OldIcon'),
+            },
+            'AppIcon',
+            ['"OldIcon.appiconset"', '"BrandIcon.appiconset"'],
+          ),
+          (
+            'that names no file',
+            {
+              ...iconNamed('AppIcon'),
+              'BrandIcon.appiconset/Contents.json': iconSet(null),
+            },
+            'AppIcon',
+            ['"BrandIcon.appiconset"', 'no image'],
+          ),
+          (
+            'that has an icon for each size',
+            {
+              ...iconNamed('AppIcon'),
+              'BrandIcon.appiconset/Contents.json': contents({
+                'images': [
+                  for (final scale in ['2x', '3x'])
+                    {'idiom': 'iphone', 'size': '20x20', 'scale': scale},
+                ],
+              }),
+            },
+            'AppIcon',
+            ['"BrandIcon.appiconset/Contents.json"', '2 images'],
+          ),
+          (
+            'that has the name of another set',
+            {
+              ...iconNamed('AppIcon'),
+              ...iconNamed('Sky'),
+              'Sky.colorset/Contents.json': colourSet(
+                '0.100',
+                '0.200',
+                '0.300',
+              ),
+            },
+            'AppIcon',
+            ['"Sky.appiconset"', 'name'],
+          ),
+          (
+            'whose name is not ASCII',
+            {...iconNamed('AppIcon'), ...iconNamed('Ic\u00F4ne')},
+            'AppIcon',
+            ['Ic\u00F4ne', 'ASCII'],
+          ),
+        ]) {
+      test('is out of scope $what', () {
+        expect(compile(catalogOf(files), appIcon: appIcon), outOfScope(reason));
+      });
+    }
+
+    test('does not stand for the one that was', () {
+      expect(
+        compile(catalogOf(iconNamed('BrandIcon')), appIcon: 'AppIcon'),
+        stops(['no app icon set', '"AppIcon"']),
+      );
+    });
+  });
+
+  // Section 1, `info`.
+  test('an info that is missing, or has another author, changes nothing', () {
+    CompiledCatalog withInfo(Map<String, Object?> info) {
+      Map<String, Object?> changed(Map<String, Object?> json) =>
+          {...json, ...info}..removeWhere((_, value) => value == null);
+      return compile(
+        catalogOf({
+          'Contents.json': changed(contents()),
+          'AppIcon.appiconset/Contents.json': changed(iconSet('icon.png')),
+          'AppIcon.appiconset/icon.png': icon,
+          'Logo.imageset/Contents.json': changed(imageSet({'1x': 'logo.png'})),
+          'Logo.imageset/logo.png': dot(1, 2, 3),
+          'Sky.colorset/Contents.json': changed(
+            colourSet('0.100', '0.200', '0.300'),
+          ),
+        }),
+        appIcon: 'AppIcon',
+      ) as CompiledCatalog;
+    }
+
+    final usual = withInfo({});
+    for (final info in [
+      {'info': null},
+      for (final author in ['someone', '', 'caf\u00E9'])
+        {
+          'info': {'author': author, 'version': 1},
+        },
+    ]) {
+      final result = withInfo(info);
+      expect(result.assetsCar, usual.assetsCar);
+      expect(result.iconPngs, usual.iconPngs);
+      expect(result.partialInfoPlist, usual.partialInfoPlist);
+      expect(result.warnings, isEmpty);
+    }
+  });
+
+  // Section 10, "The colour payload". The float32 values are written out by hand from IEEE 754, in hexadecimal.
+  test('the number that a colour stores for each text', () {
+    double float32(int bits) => (ByteData(4)..setUint32(0, bits)).getFloat32(0);
+    for (final (text, number) in [
+      ('0.200', float32(0x3E4CCCCD)),
+      ('0.2', float32(0x3E4CCCCD)),
+      ('0.20', float32(0x3E4CCCCD)),
+      ('0.000', 0.0),
+      ('0.0', 0.0),
+      ('1.000', 1.0),
+      ('1.200', float32(0x3F99999A)),
+      ('-0.100', float32(0xBDCCCCCD)),
+      ('-0.1', float32(0xBDCCCCCD)),
+      ('0.001', float32(0x3A83126F)),
+      ('9.999', float32(0x411FFBE7)),
+      ('-9.999', float32(0xC11FFBE7)),
+      ('1', 1 / 255),
+      ('255', 1.0),
+      ('0xFF', 1.0),
+    ]) {
+      for (final at in [0, 1, 2]) {
+        final texts = List.filled(3, '0.500')..[at] = text;
+        final result = compile(
+          catalogOf({
+            'Sky.colorset/Contents.json': colourSet(
+              texts[0],
+              texts[1],
+              texts[2],
+            ),
+          }),
+        ) as CompiledCatalog;
+        final colour =
+            readAssetsCar(result.assetsCar!).assets.single.renditions.single
+                as CarColour;
+        expect(
+          [colour.red, colour.green, colour.blue, colour.alpha],
+          [...List.filled(3, 0.5)..[at] = number, 1.0],
+          reason: text,
+        );
+      }
+    }
+  });
+
+  test('a colour with the alpha 0.500 is not multiplied by it', () {
+    final result = compile(
+      catalogOf({
+        'Sky.colorset/Contents.json': colourSet(
+          '1.000',
+          '0.250',
+          '0.000',
+          '0.500',
+        ),
+      }),
+    ) as CompiledCatalog;
+    final colour =
+        readAssetsCar(result.assetsCar!).assets.single.renditions.single
+            as CarColour;
+    expect(
+      (colour.red, colour.green, colour.blue, colour.alpha),
+      (1.0, 0.25, 0.0, 0.5),
+    );
   });
 
   group('a key or a value that is not on the closed list is out of scope:', () {
@@ -434,13 +899,29 @@ void main() {
     for (final (what, path, json, reason)
         in <(String, String, Object, List<String>)>[
           (
-            'another author',
+            'an author that is no text',
             'Contents.json',
             {
-              ...contents(),
-              'info': {'author': 'someone', 'version': 1},
+              'info': {'author': 1, 'version': 1},
             },
-            ['"author"', '"someone"'],
+            ['"author"', '1'],
+          ),
+          (
+            'an author that is null',
+            'Contents.json',
+            {
+              'info': {'author': null, 'version': 1},
+            },
+            ['"author"', 'null'],
+          ),
+          (
+            'an info without its author',
+            logo,
+            {
+              'images': [slot],
+              'info': {'version': 1},
+            },
+            ['"author"', 'missing'],
           ),
           (
             'another version',
@@ -488,20 +969,6 @@ void main() {
             'Contents.json',
             {'info': 'xcode'},
             ['"info"'],
-          ),
-          (
-            'a set without info',
-            logo,
-            {
-              'images': [slot],
-            },
-            ['"info"', 'missing'],
-          ),
-          (
-            'a catalog folder without info',
-            'Contents.json',
-            <String, Object>{},
-            ['"info"', 'missing'],
           ),
           (
             'one more key for the catalog',
@@ -609,11 +1076,11 @@ void main() {
             ['"filename"', 'null'],
           ),
           (
-            'two images at one scale',
+            'two slots at one scale, of which one is empty',
             logo,
             images([
               slot,
-              {...slot, 'filename': 'other.png'},
+              {'idiom': 'universal', 'scale': '1x'},
             ]),
             ['image 2', '1x'],
           ),
@@ -625,15 +1092,6 @@ void main() {
               {'idiom': 'universal', 'scale': '2x'},
             ]),
             ['image 2', '2x'],
-          ),
-          (
-            'one file in two slots',
-            logo,
-            images([
-              slot,
-              {...slot, 'scale': '2x'},
-            ]),
-            ['image 2', '"logo.png"'],
           ),
           (
             'an icon set of two images',
@@ -779,37 +1237,28 @@ void main() {
             }),
             ['"blue"', 'missing'],
           ),
-          (
-            'an alpha below 1',
-            sky,
-            colourSet('0.100', '0.200', '0.300', '0.500'),
-            [],
-          ),
-          (
-            'a component above 1',
-            sky,
-            colourSet('1.200', '0.200', '0.300'),
-            [],
-          ),
           for (final value in [
-            '0xFF',
-            '255',
-            '0.2',
-            '1',
-            '0.2000',
-            '.200',
-            '-0.100',
-            '0,200',
-            ' 0.200',
-            '0.200\n',
-            '1e0',
-            '',
+            ...['0', '2', '33', '254', '256', '-1', '01', '1255', '+1'],
+            ...['0xff', '0XFF', '0x21', '0x00', 'FF', '0xFFF'],
+            ...['-0.0', '-0.00', '-0.000', '+0.2', '10.0', '--0.1'],
+            ...['0.2000', '0.', '.200', '0,200', '0.2 ', ' 0.200', '0.200\n'],
+            ...['1e0', '0.1e1', '\u0661.0', ''],
           ])
             (
               'the component ${jsonEncode(value)}',
               sky,
               colourSet('0.100', value, '0.300'),
               ['"green"', jsonEncode(value), '"0.200"'],
+            ),
+          for (final value in [
+            ...['1', '1.0', '1.00', '0.5', '0.50', '0.300', '0.000', '255'],
+            ...['0xFF', '-1.000', '1.0000', '1.001', ''],
+          ])
+            (
+              'the alpha ${jsonEncode(value)}',
+              sky,
+              colourSet('0.100', '0.200', '0.300', value),
+              ['"alpha"', jsonEncode(value), '"1.000"', '"0.500"'],
             ),
           (
             'a component that is a number',
@@ -842,16 +1291,13 @@ void main() {
             if (path == appIcon) 'AppIcon.appiconset/icon.png': icon,
             'Logo.imageset/Contents.json': imageSet({'1x': 'logo.png'}),
             'Logo.imageset/logo.png': dot(1, 2, 3),
-            if (jsonEncode(json).contains('other.png'))
-              'Logo.imageset/other.png': dot(4, 5, 6),
             'Sky.colorset/Contents.json': colourSet('0.100', '0.200', '0.300'),
             path: json,
           }),
           appIcon: path == appIcon ? 'AppIcon' : null,
         );
-        // The reasons of the writer's own limits name the set, and those of the reader the file.
-        final place = reason.isEmpty ? '"Sky"' : '"$path"';
-        expect(result, outOfScope([place, ...reason]));
+        // The image that no slot of a changed set names is warned about.
+        expect(result, outOfScope(['"$path"', ...reason], warnings: anything));
       });
     }
   });
@@ -868,12 +1314,72 @@ void main() {
       for (final (what, more, reason)
           in <(String, Map<String, Object>, List<String>)>[
             (
-              'a group folder',
+              'a group folder with a Contents.json',
               {
                 'Brand/Contents.json': contents(),
-                'Brand/Sky.colorset/Contents.json': sky,
+                'Brand/Badge.imageset/Contents.json': imageSet({'1x': null}),
               },
-              ['"Brand"'],
+              ['"Brand/Contents.json"', 'group folder'],
+            ),
+            (
+              'a group folder with a colour set',
+              {'Brand/Sky.colorset/Contents.json': sky},
+              ['"Brand/Sky.colorset"', 'group folder'],
+            ),
+            (
+              'a group folder with an image set and an app icon set',
+              {
+                'Brand/Badge.imageset/Contents.json': imageSet({'1x': 'b.png'}),
+                'Brand/Badge.imageset/b.png': dot(1, 2, 3),
+                'Brand/AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+                'Brand/AppIcon.appiconset/icon.png': icon,
+              },
+              ['"Brand/AppIcon.appiconset"', 'group folder'],
+            ),
+            (
+              'a group folder in another',
+              {
+                'Brand/Old/Badge.imageset/Contents.json': imageSet({
+                  '1x': null,
+                }),
+              },
+              ['"Brand/Old"', 'group folder'],
+            ),
+            for (final file in ['README.md', '.DS_Store', 'logo.png'])
+              (
+                'a $file in a group folder',
+                {
+                  'Brand/Badge.imageset/Contents.json': imageSet({
+                    '1x': 'b.png',
+                  }),
+                  'Brand/Badge.imageset/b.png': dot(1, 2, 3),
+                  'Brand/$file': '',
+                },
+                ['"Brand/$file"'],
+              ),
+            (
+              'a group folder whose name has a point',
+              {
+                'Brand.v2/Badge.imageset/Contents.json': imageSet({'1x': null}),
+              },
+              ['"Brand.v2"'],
+            ),
+            (
+              'a group folder whose name is not ASCII',
+              {
+                'Marqu\u00E9/Badge.imageset/Contents.json': imageSet({
+                  '1x': null,
+                }),
+              },
+              ['Marqu\u00E9', 'ASCII'],
+            ),
+            (
+              'two sets with one name, one of them in a group folder',
+              {
+                'Brand/Logo.imageset/Contents.json': imageSet({'1x': 'b.png'}),
+                'Brand/Logo.imageset/b.png': dot(1, 2, 3),
+              },
+              ['"Logo"', 'name'],
             ),
             (
               'a set of another type',
@@ -901,23 +1407,30 @@ void main() {
               ['"README.md"'],
             ),
             (
-              'a .DS_Store in the catalog folder',
-              {'.DS_Store': ''},
-              ['".DS_Store"'],
+              'a .DS_Store in a colour set',
+              {'Sky.colorset/Contents.json': sky, 'Sky.colorset/.DS_Store': ''},
+              ['"Sky.colorset/.DS_Store"'],
             ),
             (
-              'a .DS_Store in a set folder',
-              {'Logo.imageset/.DS_Store': ''},
+              'a folder named .DS_Store',
+              {'Logo.imageset/.DS_Store/x': ''},
               ['"Logo.imageset/.DS_Store"'],
             ),
+            ('a .ds_store in another case', {'.ds_store': ''}, ['".ds_store"']),
             (
               'a readme.md in another case',
               {'Logo.imageset/readme.md': ''},
               ['"Logo.imageset/readme.md"'],
             ),
+            for (final file in ['old.PNG', 'old.jpg', 'png', 'notes.txt'])
+              (
+                'a $file that no slot names',
+                {'Logo.imageset/$file': dot(1, 2, 3)},
+                ['"Logo.imageset/$file"', 'no Contents.json names'],
+              ),
             (
-              'an image that no slot names',
-              {'Logo.imageset/old.png': dot(1, 2, 3)},
+              'a folder named like an image',
+              {'Logo.imageset/old.png/x': ''},
               ['"Logo.imageset/old.png"'],
             ),
             (
@@ -947,16 +1460,46 @@ void main() {
               {'Logo.colorset/Contents.json': sky},
               ['"Logo"', 'name'],
             ),
-            (
-              'an app icon set in a package catalog',
-              {'AppIcon.appiconset/Contents.json': iconSet(null)},
-              ['"AppIcon.appiconset"'],
-            ),
           ]) {
         test(what, () {
           expect(compile(catalogOf({...logo, ...more})), outOfScope(reason));
         });
       }
+
+      test('a file that an app icon set does not name', () {
+        for (final file in ['old.png', '.DS_Store']) {
+          expect(
+            compile(
+              catalogOf({
+                'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+                'AppIcon.appiconset/icon.png': icon,
+                'AppIcon.appiconset/$file': dot(1, 2, 3),
+              }),
+              appIcon: 'AppIcon',
+            ),
+            outOfScope(['"AppIcon.appiconset/$file"', 'no Contents.json']),
+          );
+        }
+      });
+
+      test('an empty group folder', () {
+        final catalog = catalogOf(logo);
+        Directory('${catalog.path}/Brand').createSync();
+        expect(compile(catalog), outOfScope(['"Brand"', 'image set']));
+      });
+
+      test('an app icon set in a group folder, which is not missing', () {
+        expect(
+          compile(
+            catalogOf({
+              'Brand/AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+              'Brand/AppIcon.appiconset/icon.png': icon,
+            }),
+            appIcon: 'AppIcon',
+          ),
+          outOfScope(['"Brand/AppIcon.appiconset"', 'group folder']),
+        );
+      });
 
       test('a catalog folder that is not named .xcassets', () {
         final catalog = catalogOf(logo);
@@ -1032,7 +1575,7 @@ void main() {
         for (final name in [
           'logo.jpg',
           'logo.pdf',
-          'logo.PNG',
+          'logo.Png',
           'logo',
           '.',
           '..',
@@ -1061,7 +1604,11 @@ void main() {
                 'Logo.imageset/$onDisk': dot(1, 2, 3),
               }),
             ),
-            outOfScope(['Logo.imageset', 'caf\u00E9.png', 'ASCII']),
+            outOfScope([
+              'Logo.imageset',
+              'caf\u00E9.png',
+              'ASCII',
+            ], warnings: anything),
           );
         }
       });
@@ -1080,18 +1627,240 @@ void main() {
           compile(catalogOf({...logo, 'Logo.imageset/logo.png': profile})),
           outOfScope(['"Logo.imageset/logo.png"', 'iCCP']),
         );
+        for (final (rgba, reason) in [
+          ([7, 7, 7, 255], 'only grey'),
+          ([7, 8, 7, 0, 7, 7, 7, 255], 'fully clear'),
+        ]) {
+          expect(
+            compile(
+              catalogOf({
+                ...logo,
+                'Logo.imageset/logo.png': buildPng(
+                  rgba.length ~/ 4,
+                  1,
+                  6,
+                  rgba,
+                ),
+              }),
+            ),
+            outOfScope(['"Logo"', reason]),
+          );
+        }
+        // The same with a tRNS, which clears the only colour.
         expect(
           compile(
             catalogOf({
               ...logo,
-              'Logo.imageset/logo.png': buildPng(1, 1, 0, [5]),
+              'Logo.imageset/logo.png': buildPng(
+                2,
+                1,
+                2,
+                [7, 8, 7, 7, 7, 7],
+                before: [
+                  chunk('tRNS', [0, 7, 0, 8, 0, 7]),
+                ],
+              ),
             }),
           ),
-          outOfScope(['"Logo"', '"logo.png"', 'grey']),
+          outOfScope(['"Logo"', '"logo.png"', 'fully clear']),
+        );
+        // A JPEG by another name is no mistake that is known of.
+        expect(
+          compile(
+            catalogOf({
+              ...logo,
+              'Logo.imageset/logo.png': [
+                ...[0xFF, 0xD8, 0xFF, 0xE0, 0, 16], ...'JFIF'.codeUnits, //
+              ],
+            }),
+          ),
+          outOfScope(['"Logo.imageset/logo.png"', 'JPEG']),
         );
       });
     },
   );
+
+  test('an icon named .PNG is out of scope', () {
+    expect(
+      compile(
+        catalogOf({
+          'AppIcon.appiconset/Contents.json': iconSet('icon.PNG'),
+          'AppIcon.appiconset/icon.PNG': icon,
+        }),
+        appIcon: 'AppIcon',
+      ),
+      outOfScope(['AppIcon.appiconset', '"icon.PNG"', '.png']),
+    );
+  });
+
+  // Section 1: each of these gives the files of the same catalog without it.
+  group('adds nothing:', () {
+    final logo = {
+      'Logo.imageset/Contents.json': imageSet({'1x': 'logo.png'}),
+      'Logo.imageset/logo.png': dot(1, 2, 3),
+    };
+    for (final (what, files, warnings)
+        in <(String, Map<String, Object>, Object)>[
+          (
+            'a .DS_Store in the catalog folder and in an image set',
+            {...logo, '.DS_Store': 'x', 'Logo.imageset/.DS_Store': 'x'},
+            isEmpty,
+          ),
+          (
+            'an image that no slot names, which is not opened',
+            {...logo, 'Logo.imageset/old.png': 'no PNG at all'},
+            [contains('"Logo.imageset/old.png"')],
+          ),
+          (
+            'a group folder around the set',
+            {for (final path in logo.keys) 'Brand 2/$path': logo[path]!},
+            isEmpty,
+          ),
+          (
+            'a group folder whose set has files that change nothing',
+            {
+              for (final path in logo.keys) 'Brand/$path': logo[path]!,
+              'Brand/Logo.imageset/Contents.json': imageSet({
+                '1x': 'logo.png',
+                '2x': 'gone.png',
+              }),
+              'Brand/Logo.imageset/.DS_Store': 'x',
+              'Brand/Logo.imageset/README.md': 'x',
+              'Brand/Logo.imageset/old.png': 'no PNG at all',
+            },
+            unorderedEquals([
+              contains('"Brand/Logo.imageset/old.png"'),
+              stringContainsInOrder([
+                '"Brand/Logo.imageset/Contents.json"',
+                '"gone.png"',
+              ]),
+            ]),
+          ),
+          (
+            'an entry whose file is not there, when another\'s is',
+            {
+              ...logo,
+              'Logo.imageset/Contents.json': imageSet({
+                '1x': 'logo.png',
+                '2x': 'gone.png',
+                '3x': 'gone.png',
+              }),
+            },
+            [
+              stringContainsInOrder([
+                '"Logo.imageset/Contents.json"',
+                '"gone.png"',
+              ]),
+            ],
+          ),
+          (
+            'an entry whose file has a name in another case, when another\'s is '
+                'there',
+            {
+              ...logo,
+              'Logo.imageset/Contents.json': imageSet({
+                '1x': 'logo.png',
+                '2x': 'Large.png',
+              }),
+              'Logo.imageset/large.png': dot(4, 5, 6),
+            },
+            [
+              stringContainsInOrder(['"Large.png"', '"large.png"', 'case']),
+            ],
+          ),
+          (
+            'an entry that differs only in case from another\'s file',
+            {
+              ...logo,
+              'Logo.imageset/Contents.json': imageSet({
+                '1x': 'logo.png',
+                '2x': 'Logo.png',
+              }),
+            },
+            [
+              stringContainsInOrder(['"Logo.png"', '"logo.png"', 'case']),
+            ],
+          ),
+        ]) {
+      test(what, () {
+        final alone = compile(catalogOf(logo)) as CompiledCatalog;
+        final result = compile(catalogOf(files)) as CompiledCatalog;
+        expect(result.assetsCar, alone.assetsCar);
+        expect(result.iconPngs, isEmpty);
+        expect(result.partialInfoPlist, alone.partialInfoPlist);
+        expect(result.warnings, warnings);
+        expect(result.notes, isEmpty);
+      });
+    }
+  });
+
+  test('two group folders and a set beside them are one catalog', () {
+    Map<String, Object> set(String path, int blue) => {
+      '$path/Contents.json': imageSet({'1x': 'dot.png'}),
+      '$path/dot.png': dot(0, 0, blue),
+    };
+    final result = compile(
+      catalogOf({
+        ...set('B.imageset', 2),
+        ...set('One/C.imageset', 3),
+        ...set('One/A.imageset', 1),
+        ...set('Two/D.imageset', 4),
+      }),
+    ) as CompiledCatalog;
+    expect(
+      [
+        for (final asset in readAssetsCar(result.assetsCar!).assets)
+          (asset.name, (asset.renditions.single as CarBitmap).pixels.first),
+      ],
+      [('A', 1), ('B', 2), ('C', 3), ('D', 4)],
+    );
+  });
+
+  test('one file at two scales gives a rendition for each', () {
+    final result = compile(
+      catalogOf({
+        'Logo.imageset/Contents.json': imageSet({
+          '1x': 'logo.png',
+          '3x': 'logo.png',
+        }),
+        'Logo.imageset/logo.png': dot(1, 2, 3),
+      }),
+    ) as CompiledCatalog;
+    expect(result.warnings, isEmpty);
+    expect(
+      [
+        for (final r in readAssetsCar(
+          result.assetsCar!,
+        ).assets.single.renditions.cast<CarBitmap>())
+          (r.scale, r.fileName, r.pixels.join(' ')),
+      ],
+      [(1, 'logo.png', '3 2 1 255'), (3, 'logo.png', '3 2 1 255')],
+    );
+  });
+
+  test('an image named .PNG is stored under its name, with a warning', () {
+    final result = compile(
+      catalogOf({
+        'Logo.imageset/Contents.json': imageSet({
+          '1x': 'logo.PNG',
+          '2x': 'logo.PNG',
+        }),
+        'Logo.imageset/logo.PNG': dot(1, 2, 3),
+      }),
+    ) as CompiledCatalog;
+    expect(
+      [
+        for (final r in readAssetsCar(
+          result.assetsCar!,
+        ).assets.single.renditions.cast<CarBitmap>())
+          (r.scale, r.fileName),
+      ],
+      [(1, 'logo.PNG'), (2, 'logo.PNG')],
+    );
+    expect(result.warnings, [
+      stringContainsInOrder(['"Logo.imageset/logo.PNG"', '.PNG']),
+    ]);
+  });
 
   test('a README.md in a set folder of any type is ignored', () {
     final result = compile(
@@ -1135,6 +1904,7 @@ void main() {
         ('logo.png', 'Logo.png'),
         ('Logo.png', 'logo.png'),
         ('LOGO.png', 'logo.PNG'),
+        ('logo.PNG', 'logo.png'),
       ]) {
         final wrong = [
           '"$logo/Contents.json"',
@@ -1154,58 +1924,116 @@ void main() {
       }
     });
 
-    test('that file also when another slot names it as it is on disk', () {
-      final wrong = ['"Logo.png"', '"logo.png"', 'case'];
+    test('a missing file once, in a set where no other file is there', () {
+      final missing = [
+        ['"gone.png"'],
+        ['"lost.png"'],
+      ];
       expect(
         compile(
           catalogOf({
             '$logo/Contents.json': imageSet({
-              '1x': 'Logo.png',
-              '2x': 'logo.png',
+              '1x': 'gone.png',
+              '2x': 'gone.png',
+              '3x': 'lost.png',
             }),
-            '$logo/logo.png': png,
           }),
         ),
-        outOfScope(wrong, mistakes: [wrong]),
+        outOfScope(missing.first, mistakes: missing),
       );
     });
 
-    test('either of these also for a name that does not end in .png', () {
-      for (final (named, onDisk, mistake) in [
-        ('logo.PNG', 'logo.png', ['"logo.PNG"', '"logo.png"', 'case']),
-        ('logo.jpg', null, ['"logo.jpg"', 'not in']),
+    test('a missing icon', () {
+      final missing = ['AppIcon.appiconset', '"icon.png"', 'not in'];
+      expect(
+        compile(
+          catalogOf({'AppIcon.appiconset/Contents.json': iconSet('icon.png')}),
+          appIcon: 'AppIcon',
+        ),
+        outOfScope(missing, mistakes: [missing]),
+      );
+    });
+
+    test('but not the sizes of a set that has an icon for each size', () {
+      Map<String, Object> icon(String file, String size) => {
+        'size': size, 'idiom': 'iphone', 'filename': file, 'scale': '2x', //
+      };
+      for (final (images, reason) in [
+        ([icon('a.png', '20x20'), icon('b.png', '40x40')], '2 images'),
+        ([icon('a.png', '20x20')], '"20x20"'),
       ]) {
         expect(
           compile(
             catalogOf({
-              '$logo/Contents.json': imageSet({'1x': named}),
-              if (onDisk != null) '$logo/$onDisk': png,
+              'AppIcon.appiconset/Contents.json': contents({'images': images}),
+              'AppIcon.appiconset/a.png': square(40),
+              if (images.length > 1) 'AppIcon.appiconset/b.png': square(80),
             }),
+            appIcon: 'AppIcon',
           ),
-          outOfScope(['"$named"', 'does not end in .png'], mistakes: [mistake]),
+          outOfScope(['AppIcon.appiconset', reason]),
         );
       }
+    });
+
+    test('two images at one scale, whatever their files are', () {
+      for (final second in ['other.png', 'logo.png']) {
+        final twice = ['$logo/Contents.json', 'image 2', '"$second"', '1x'];
+        expect(
+          compile(
+            catalogOf({
+              '$logo/Contents.json': contents({
+                'images': [
+                  for (final file in ['logo.png', second])
+                    {'filename': file, 'idiom': 'universal', 'scale': '1x'},
+                ],
+              }),
+              '$logo/logo.png': png,
+              '$logo/other.png': png,
+            }),
+          ),
+          outOfScope(
+            twice,
+            mistakes: [twice],
+            warnings: second == 'other.png'
+                ? isEmpty
+                : [contains('"$logo/other.png"')],
+          ),
+        );
+      }
+    });
+
+    test('a missing file also when its name does not end in .png', () {
+      expect(
+        compile(
+          catalogOf({
+            '$logo/Contents.json': imageSet({'1x': 'logo.jpg'}),
+          }),
+        ),
+        outOfScope(
+          ['"logo.jpg"', 'does not end in .png'],
+          mistakes: [
+            ['"logo.jpg"', 'not in'],
+          ],
+        ),
+      );
     });
 
     test('and the limits of the other sets are still checked', () {
       expect(
         compile(
           catalogOf({
-            '$logo/Contents.json': imageSet({
-              '1x': 'gone.png',
-              '2x': 'logo.png',
-            }),
-            '$logo/logo.png': png,
+            '$logo/Contents.json': imageSet({'1x': 'gone.png'}),
             'Sky.colorset/Contents.json': colourSet(
               '0.100',
               '0.200',
               '0.300',
-              '0.500',
+              '0.400',
             ),
           }),
         ),
         outOfScope(
-          ['"Sky"', '0.5'],
+          ['"Sky.colorset/Contents.json"', '0.400'],
           mistakes: [
             ['gone.png'],
           ],
@@ -1231,37 +2059,53 @@ void main() {
     test('a JSON file that is broken, with the line where it is', () {
       for (final (text, line) in [
         ('{\n  "images": [\n    {"scale": "1x",}\n  ]\n}', 'line 3'),
+        ('{"images": []}}', 'line 1'),
+        ("{\n'images': []}", 'line 2'),
+        // Nothing at all was not observed: only a text that starts and does not end.
         ('', 'line 1'),
-        ('{"images": []', 'line 1'),
-        ('\uFEFF{', null), // which has a byte order mark too
+        ('\n \n', 'line 3'),
       ]) {
-        final broken = ['"$logo/Contents.json"', 'not JSON', ?line];
+        final broken = ['"$logo/Contents.json"', 'not JSON', line];
         expect(
           compile(
             catalogOf({'$logo/Contents.json': text, '$logo/logo.png': png}),
           ),
-          outOfScope(
-            line == null ? ['byte order mark'] : broken,
-            mistakes: [broken],
-          ),
+          outOfScope(broken, mistakes: [broken]),
           reason: text,
         );
       }
-      final notUtf8 = ['"Contents.json"', 'not JSON'];
-      expect(
-        compile(
-          catalogOf({
-            'Contents.json': [0x7B, 0x22, 0xE9, 0x22, 0x7D],
-          }),
-        ),
-        outOfScope(notUtf8, mistakes: [notUtf8]),
-      );
+    });
+
+    test('an icon that is neither 1024 x 1024 nor 512 x 512 pixels', () {
+      for (final (width, height) in [
+        (1023, 1023), (120, 120), (1024, 512), (512, 1024), //
+      ]) {
+        final wrong = [
+          '"AppIcon.appiconset/icon.png"',
+          '$width x $height',
+          '1024 x 1024',
+        ];
+        expect(
+          compile(
+            catalogOf({
+              'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+              'AppIcon.appiconset/icon.png': buildPng(
+                width,
+                height,
+                2,
+                List.filled(width * height * 3, 9)..[0] = 8,
+              ),
+            }),
+            appIcon: 'AppIcon',
+          ),
+          outOfScope(wrong, mistakes: [wrong]),
+        );
+      }
     });
 
     test('a damaged PNG, and a .png that is none', () {
       final cut = png.sublist(0, png.length - 1);
-      final jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16, ...'JFIF'.codeUnits];
-      for (final bytes in [cut, jpeg, <int>[]]) {
+      for (final bytes in [cut, 'GIF89a'.codeUnits, <int>[]]) {
         final damaged = ['"$logo/logo.png"', 'PNG'];
         expect(
           compile(
@@ -1280,9 +2124,10 @@ void main() {
               '1x': 'a.png',
               '2x': 'b.png',
             }),
-            'B.colorset/Contents.json': '{',
+            'B.colorset/Contents.json': '{,}',
             'C.imageset/Contents.json': imageSet({
               '1x': 'c.png',
+              '2x': 'gone.png',
               '3x': 'd.png',
             }),
             'C.imageset/c.png': png,
@@ -1290,6 +2135,7 @@ void main() {
           }),
         ),
         outOfScope(
+          warnings: [contains('"gone.png"')],
           ['A.imageset', 'a.png'],
           mistakes: [
             ['A.imageset', 'a.png'],
@@ -1348,7 +2194,7 @@ void main() {
         ({'AppIcon.icon/icon.json': contents()}, ['"AppIcon.icon"']),
         (
           {'appicon.appiconset/Contents.json': iconSet(null)},
-          ['"appicon"', 'AppIcon'],
+          ['"appicon.appiconset"', 'no image'],
         ),
         (
           {
@@ -1356,10 +2202,10 @@ void main() {
               '0.100',
               '0.200',
               '0.300',
-              '0.500',
+              '0.400',
             ),
           },
-          ['"Sky"', '0.5'],
+          ['"Sky.colorset/Contents.json"', '0.400'],
         ),
       ]) {
         expect(
@@ -1382,7 +2228,7 @@ void main() {
       final broken = ['AppIcon.appiconset', 'JSON'];
       expect(
         compile(
-          catalogOf({'AppIcon.appiconset/Contents.json': '{'}),
+          catalogOf({'AppIcon.appiconset/Contents.json': '{,}'}),
           appIcon: 'AppIcon',
         ),
         outOfScope(broken, mistakes: [broken]),
@@ -1390,39 +2236,59 @@ void main() {
     },
   );
 
+  test('a broken Contents.json that is not a set\'s is no known mistake', () {
+    for (final (path, bytes, reason) in [
+      ('Contents.json', utf8.encode('{'), ['not JSON', 'line 1']),
+      ('Contents.json', utf8.encode('{\n"info",}'), ['not JSON', 'line 2']),
+      // A file that is not UTF-8, a set's too.
+      ('Contents.json', [0x7B, 0x22, 0xE9, 0x22, 0x7D], ['not UTF-8']),
+      ('Sky.colorset/Contents.json', [0x7B, 0x22, 0xE9], ['not UTF-8']),
+    ]) {
+      expect(
+        compile(catalogOf({path: bytes})),
+        outOfScope(['"$path"', ...reason]),
+      );
+    }
+  });
+
   group('a setting past a limit is out of scope, with its value:', () {
     final sky = {
       'Sky.colorset/Contents.json': colourSet('0.100', '0.200', '0.300'),
     };
 
-    test('another deployment target, for an empty catalog too', () {
-      for (final files in [sky, <String, Object>{}]) {
+    test(
+      'a deployment target below 13.0 or above 26.5, for an empty catalog too',
+      () {
+        for (final target in ['12.0', '26.6', '15']) {
+          for (final files in [sky, <String, Object>{}]) {
+            expect(
+              compile(catalogOf(files), deploymentTarget: target),
+              outOfScope(['"$target"', '13.0', '26.5']),
+            );
+          }
+        }
         expect(
-          compile(catalogOf(files), deploymentTarget: '13.0'),
-          outOfScope(['"13.0"', '15.0']),
+          compile(
+            catalogOf({
+              'Logo.imageset/Contents.json': imageSet({'1x': 'logo.png'}),
+            }),
+            deploymentTarget: '9.0',
+          ),
+          outOfScope(
+            ['"9.0"'],
+            mistakes: [
+              ['logo.png'],
+            ],
+          ),
         );
-      }
-      expect(
-        compile(
-          catalogOf({
-            'Logo.imageset/Contents.json': imageSet({'1x': 'logo.png'}),
-          }),
-          deploymentTarget: '16.0',
-        ),
-        outOfScope(
-          ['"16.0"'],
-          mistakes: [
-            ['logo.png'],
-          ],
-        ),
-      );
-    });
+      },
+    );
 
-    test('other devices than iphone and ipad, or iphone alone', () {
+    test('other devices than iphone and ipad, or none', () {
       for (final (devices, shown) in [
-        ({'ipad'}, '"ipad"'),
         (<String>{}, 'none'),
         ({'mac', 'iphone'}, '"iphone", "mac"'),
+        ({'tv'}, '"tv"'),
       ]) {
         for (final files in [sky, <String, Object>{}]) {
           expect(
@@ -1433,36 +2299,39 @@ void main() {
       }
     });
 
-    test('a development region other than en', () {
-      for (final region in ['fr', 'en-GB', 'EN', '']) {
-        for (final files in [sky, <String, Object>{}]) {
-          expect(
-            compile(catalogOf(files), developmentRegion: region),
-            outOfScope(['development region', '"$region"', '"en"']),
-          );
-        }
-      }
-    });
-
-    test('another app icon name, whether or not its set is there', () {
+    test('more than 126 names', () {
+      Map<String, Object> skies(int count) => {
+        for (var i = 0; i < count; i++)
+          'Sky$i.colorset/Contents.json': sky.values.single,
+      };
+      expect(compile(catalogOf(skies(126))), isA<CompiledCatalog>());
+      expect(compile(catalogOf(skies(127))), outOfScope(['127 names', '126']));
+      // The app icon set is one of them.
+      final app = {
+        'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+        'AppIcon.appiconset/icon.png': icon,
+      };
       expect(
-        compile(
-          catalogOf({'BrandIcon.appiconset/Contents.json': iconSet(null)}),
-          appIcon: 'BrandIcon',
-        ),
-        outOfScope(
-          ['"BrandIcon"', '"AppIcon"'],
-          warnings: [contains('BrandIcon.appiconset')],
-        ),
+        compile(catalogOf({...app, ...skies(125)}), appIcon: 'AppIcon'),
+        isA<CompiledCatalog>(),
       );
       expect(
-        compile(catalogOf(sky), appIcon: 'BrandIcon'),
-        outOfScope(
-          ['"BrandIcon"', '"AppIcon"'],
-          mistakes: [
-            ['"BrandIcon"'],
-          ],
+        compile(catalogOf({...app, ...skies(126)}), appIcon: 'AppIcon'),
+        outOfScope(['127 names', '126']),
+      );
+    });
+
+    test('an app icon name that is not ASCII', () {
+      const name = 'Ic\u00F4ne';
+      expect(
+        compile(
+          catalogOf({
+            '$name.appiconset/Contents.json': iconSet('icon.png'),
+            '$name.appiconset/icon.png': icon,
+          }),
+          appIcon: name,
         ),
+        outOfScope([name, 'ASCII']),
       );
     });
   });
@@ -1646,7 +2515,9 @@ void main() {
       };
       expect(
         compile(catalogOf(files)),
-        outOfScope(['"Logo.imageset/logo.png"', 'no Contents.json']),
+        isA<CompiledCatalog>().having((r) => r.warnings, 'warnings', [
+          contains('"Logo.imageset/logo.png"'),
+        ]),
       );
       files['Logo.imageset/Contents.json'] = imageSet({
         '1x': 'Logo.png',

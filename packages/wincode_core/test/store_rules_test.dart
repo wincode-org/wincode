@@ -143,15 +143,17 @@ class Fixture {
       'AppIcon60x60@2x.png',
       'AppIcon76x76@2x~ipad.png',
     ]);
-    final files = _compiledSamples[name] ??= sampleCatalogs
-        .singleWhere((s) => s.name == name)
-        .compileIn(Directory('${temp.path}/$name'));
-    files.remove('partial-Info.plist');
+    final files = {
+      ..._compiledSamples[name] ??= sampleCatalogs
+          .singleWhere((s) => s.name == name)
+          .compileIn(Directory('${temp.path}/$name')),
+    };
+    partialInfoPlist = files.remove('partial-Info.plist')!;
     catalogManifest = bytes(
       jsonEncode({
         'format': 1,
         'inputs_sha256': 'c' * 64,
-        'catalog_compiler': '1',
+        'catalog_compiler': catalogCompilerVersion,
         'files': [
           for (final MapEntry(key: name, value: data) in files.entries)
             {
@@ -171,7 +173,7 @@ class Fixture {
           data,
           producer: Producer.catalogCompiler,
           from:
-              'the catalog compiler 1, manifest ${sha256.convert(catalogManifest!)}',
+              'the catalog compiler $catalogCompilerVersion, manifest ${sha256.convert(catalogManifest!)}',
         ),
       ),
     );
@@ -180,6 +182,9 @@ class Fixture {
 
   /// What each sample gives, made once: the icons take most of this file's time.
   static final _compiledSamples = <String, Map<String, Uint8List>>{};
+
+  /// The partial `Info.plist` of the compiler, after [useCompiler].
+  late Uint8List partialInfoPlist;
 
   /// `catalog-manifest.json`, when there is one.
   Uint8List? catalogManifest;
@@ -362,6 +367,35 @@ void main() {
         ]);
       },
     );
+
+    /// What the icon rule says of the sample [name] in an app for the device [families], whose Info.plist has the keys that
+    /// the compiler gives for it.
+    List<String> icon(String name, List<int> families) {
+      fx.useCompiler(name);
+      fx.info['UIDeviceFamily'] = families;
+      fx.info.addAll(parsePlistBytes(fx.partialInfoPlist) as PlistMap);
+      return [
+        for (final f in fx.check(withManifest: true))
+          if (f.rule == 'app-icon') '$f',
+      ];
+    }
+
+    // The Info.plist of an app for the iPad alone has its icon's name in CFBundleIcons~ipad only (section 2 of the spec).
+    for (final (sample, families, name) in [
+      ('icon-opaque', [1, 2], 'AppIcon'),
+      ('icon-iphone-only', [1], 'AppIcon'),
+      ('icon-ipad-only', [2], 'AppIcon'),
+      ('icon-other-name', [1, 2], 'BrandIcon'),
+      ('icon-opaque-grey', [1, 2], 'AppIcon'),
+    ]) {
+      test('passes the icon rule as $sample, for the families $families', () {
+        expect(icon(sample, families), [
+          'PASS app-icon: CFBundleIconName $name, its icon files and Assets.car are in the bundle',
+          "PASS app-icon: the catalog compiler's Assets.car has the 1,024 pixel icon $name for each device, and it is "
+              'opaque',
+        ]);
+      });
+    }
 
     for (final (what, sample, change, reasons) in [
       (
@@ -784,6 +818,48 @@ void main() {
         messages(fx.check(), 'app-icon', StoreStatus.fail).single,
         contains('CFBundleIconName'),
       );
+    });
+
+    /// Takes the icon's name out of [key], which keeps its files.
+    void unname(String key) =>
+        ((fx.info[key]! as Map)['CFBundlePrimaryIcon'] as Map).remove(
+          'CFBundleIconName',
+        );
+
+    test('finds the icon name of an app for the iPad alone in its own key', () {
+      fx.info['UIDeviceFamily'] = [2];
+      unname('CFBundleIcons');
+      expect(
+        messages(fx.check(), 'app-icon', StoreStatus.pass).single,
+        contains('CFBundleIconName AppIcon'),
+      );
+      unname('CFBundleIcons~ipad');
+      expect(
+        messages(fx.check(), 'app-icon', StoreStatus.fail).single,
+        contains('no CFBundleIconName'),
+      );
+    });
+
+    // What it said before it knew of the iPad alone.
+    test('still needs CFBundleIcons to have it in an app for the iPhone', () {
+      for (final families in [
+        [1],
+        [1, 2],
+      ]) {
+        fx = Fixture()..info['UIDeviceFamily'] = families;
+        expect(
+          messages(fx.check(), 'app-icon', StoreStatus.pass).single,
+          'CFBundleIconName AppIcon, its icon files and Assets.car are in the bundle',
+        );
+        unname('CFBundleIcons');
+        expect(messages(fx.check(), 'app-icon', StoreStatus.fail), [
+          'no CFBundleIconName: the app icon comes from the asset catalog, by its name',
+        ]);
+      }
+      // The iPad's key without the name is no failure of this rule.
+      fx = Fixture();
+      unname('CFBundleIcons~ipad');
+      expect(verdict(fx.check(), 'app-icon'), StoreStatus.pass);
     });
 
     test('needs each icon file that the plist names', () {

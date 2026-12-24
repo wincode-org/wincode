@@ -19,16 +19,17 @@ void main(List<String> arguments) {
     files.forEach(
       (name, bytes) => File('${folder.path}/$name').writeAsBytesSync(bytes),
     );
+    final icon = sample.iconName;
     final icons = [
-      if (files.containsKey('AppIcon60x60@2x.png')) ...[
-        'AppIcon60x60@2x.png, 120 x 120 pixels',
-        'AppIcon76x76@2x~ipad.png, 152 x 152 pixels',
+      if (files.containsKey('${icon}60x60@2x.png')) ...[
+        '${icon}60x60@2x.png, 120 x 120 pixels',
+        '${icon}76x76@2x~ipad.png, 152 x 152 pixels',
       ],
     ];
     File('${folder.path}/what-it-should-hold.txt').writeAsStringSync(
       '${sample.name}\n\n${sample.about}\n\n'
-      'winCode\'s catalog compiler made the other files here from Assets.xcassets, for iOS 15.0 and '
-      '${sample.ipad ? 'for iphone and ipad' : 'for iphone alone'}, as ${sample.isApp ? 'the app\'s catalog' : 'a package\'s catalog'}.\n'
+      'winCode\'s catalog compiler made the other files here from Assets.xcassets, for iOS ${sample.deploymentTarget} '
+      'and for ${sample.devices.length == 1 ? '${sample.devices.single} alone' : sample.devices.join(' and ')}, as ${sample.isApp ? 'the app\'s catalog' : 'a package\'s catalog'}.\n'
       '${files.containsKey('Assets.car') ? 'The three texts in Assets.car that name its tools are "winCode sample". Every bitmap is lzfse, in uncompressed blocks.\n' : ''}'
       '${icons.isEmpty ? 'There is no loose PNG, and the partial Info.plist is an empty dictionary.' : 'The loose PNGs: ${icons.join('; ')}.'}\n\n'
       '${sample.holds}',

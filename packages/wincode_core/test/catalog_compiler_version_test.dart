@@ -12,7 +12,7 @@ import '../tool/sample_catalogs.dart';
 
 /// The version that made [_hashes]. When the output changes: raise `catalogCompilerVersion`, then write the new version
 /// and the new hashes here, together.
-const _version = '1';
+const _version = '2';
 
 /// For each sample catalog, the SHA-256 over the names and the SHA-256s of its files.
 const _hashes = {
@@ -25,23 +25,59 @@ const _hashes = {
   'icon-grey':
       '4927d758628cd3a1b27f9f3586bcbb03d5973922a27c216a9e0788f8f06bd14c',
   'images-opaque':
-      'e319ba30b2143825971775c8b337a44630382101785423101272c9f04735fbef',
+      '76cb05acd69db121da3e7b372ef7114d0914f0fa62ca0108fa0f049dceaaf148',
   'images-transparent':
-      'd65c4b14b64b95f1e69e616a4c9241e16da0deb8b7d92494343626d0de688b0b',
+      '96e9e44089530bfae806154a1662d4eaeeb83490fe0f9bf1a4f4118132d49bd0',
   'grey-with-alpha':
-      'f75aa83a528ecaf45862fc6ae77e0765b6d78309b8f83ba6a0982044516edd5c',
+      '0e50346e05a67502ff0f7ac5765b7d0ac55f3d06164fa9cc873e6aa98649e3e9',
   'flutter-launch-image':
-      'abb06736955103ff2561213d2417514965fd29c87b33af8710ee3820dc861293',
+      '338c20e2c8ec63b31522e0b90f1ee4b573a7d6e3a33c9eb93f2b5592c96e0dbc',
   'two-colours':
       'e717a875dc2ed7ac4d4c29cc5e61f0abfd04b9392c3abc400536a6aff5272619',
   'one-name-starts-another':
-      'f1304c6cd00c3b5ec2954c30f2a14888318eb1af4384e0f6cf43dcd89191908f',
+      'e4f4ca291f186edc52c30385e08ab11d9d3bb9d13f315b6f993490a00b758e81',
   'all-together':
-      'ae9ecf2c4a513b500da3dbdbc64f1702d017de0a8c2b1ae000e1bcb8d54e2808',
+      'fcaa5a929c28cf9ea0ea7232dc5f0c750ec9cffb541af455b528ffde20dad113',
   'no-image-files':
       '5ede64cee936c2ba445a6550caa7e4e84a11abd2a4c4efcd914bece9d2aaa9cc',
   'public-sample':
       '212ec3c9553ff21646acaf9a9561fe105f709c071acd2f5a282f7f075bb561ed',
+  'small-images':
+      '9458ecaa5c53025c5ba6471cf519ab129e80cad50953ab0193d9d2b09ef90292',
+  'icon-opaque-grey':
+      'a51e065e75eef6053106e5263c8cda5157aa6a9e7b9ba5685b00dfcde26c8692',
+  'icon-ipad-only':
+      '042eb04408128f7a3622198742514618e786ae7e46457bef3c5b773eff242155',
+  'icon-other-name':
+      '5d3ce598b7d0d9fd7a9dae63c2099c228cd21a8cf6d4a69977275a9aa00515d6',
+  'icon-second-set':
+      'c15cf5923d409e2d05030770cadfd7e9f45f61e1612920dd969fab067d4f0175',
+  'icon-in-a-package':
+      '5ede64cee936c2ba445a6550caa7e4e84a11abd2a4c4efcd914bece9d2aaa9cc',
+  'icon-without-file':
+      '4d859ff391419f5eec21dc0772af45037764c825b09cb5b0f5ee4358f37b89f9',
+  'grey-opaque':
+      '13db6aa98e7936308e820b83ed3b8144e4ae04db37642d6b0caa6c2842424236',
+  'grey-as-colour':
+      '9ac1d267b0e2645b7d7868bb1ab54f1194aa598d6747fc396e091ffd42dd2519',
+  'colour-forms':
+      '1679f0508ed9ea0bba6f170ae3fc652ddd56bb8a79b1afe4b4a032757c6ef765',
+  'most-names':
+      '6e8c2db833cf5aea57f03001a3b411e2dbbad5c4c2f1c21e6d23deaeae42bb94',
+  'long-names':
+      '50fbc89e9f03dab66f5171db04a53fa7ecbd5d44681cfd9d0a08543555fa659c',
+  'target-13-0':
+      '28aab202c346f705daee433d06271ac47aba08d5fe9ae0af599e9bed717a2095',
+  'target-26-5':
+      '633dfbd3b3128a544f11195dbc40e8f117ee2b303fd45d53e95d5da664fa6829',
+  'other-info':
+      'e6ced0842178ac29f106e14503e1942c3a8528cde20be594f233bc3ebd04f248',
+  'group-folder':
+      'f40fd69bbca97d96db206acd8ef64629effc8411523f39d01bbe3c3afee1e6a7',
+  'files-left-out':
+      '76cb05acd69db121da3e7b372ef7114d0914f0fa62ca0108fa0f049dceaaf148',
+  'image-slots':
+      'cbb7e70f37274f9e0d227b3a565eda80d959d9b73553b78b1f93f67788908609',
 };
 
 void main() {

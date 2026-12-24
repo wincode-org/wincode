@@ -15,7 +15,9 @@ class SampleCatalog {
     List<SampleSet> sets, {
     required this.about,
     required this.holds,
-    this.ipad = true,
+    this.devices = const {'iphone', 'ipad'},
+    this.deploymentTarget = '15.0',
+    this.iconName = 'AppIcon',
     bool hasContents = true,
   }) : inputs = {
          if (hasContents) 'Contents.json': _json(const {}),
@@ -28,7 +30,9 @@ class SampleCatalog {
     String path, {
     required this.about,
     required this.holds,
-  }) : ipad = true,
+  }) : devices = const {'iphone', 'ipad'},
+       deploymentTarget = '15.0',
+       iconName = 'AppIcon',
        inputs = {
          for (final entry in Directory(path).listSync(recursive: true))
            if (entry is File)
@@ -43,7 +47,13 @@ class SampleCatalog {
 
   /// The files of its `Assets.xcassets`, by their path in it.
   final Map<String, Uint8List> inputs;
-  final bool ipad;
+
+  /// What it is compiled for.
+  final Set<String> devices;
+  final String deploymentTarget;
+
+  /// The app icon set that is asked for, or null to compile a catalog with one as a package's.
+  final String? iconName;
 
   /// What it is, and what its `Assets.car` should hold. Both are written by hand, for whoever checks the file.
   final String about;
@@ -51,7 +61,7 @@ class SampleCatalog {
 
   /// Whether it is compiled as the app's catalog, or else as a package's.
   late final bool isApp = inputs.keys.any(
-    (path) => path.contains('.appiconset/'),
+    (path) => path.startsWith('$iconName.appiconset/'),
   );
 
   /// Writes its inputs to `Assets.xcassets` in [folder], compiles that, and returns the files it gives by name.
@@ -64,10 +74,9 @@ class SampleCatalog {
     );
     final result = compileCatalog(
       catalog,
-      deploymentTarget: '15.0',
-      devices: {'iphone', if (ipad) 'ipad'},
-      developmentRegion: 'en',
-      appIcon: isApp ? 'AppIcon' : null,
+      deploymentTarget: deploymentTarget,
+      devices: devices,
+      appIcon: isApp ? iconName : null,
       version: 'sample',
     );
     return switch (result) {
@@ -98,9 +107,9 @@ Uint8List _json(Map<String, Object> contents) => utf8.encode(
   })}\n',
 );
 
-/// The app icon set, or one that names no file.
-SampleSet _appIcon(Uint8List? png) => {
-  'AppIcon.appiconset/Contents.json': _json({
+/// The app icon set [name], or one that names no file.
+SampleSet _appIcon(Uint8List? png, {String name = 'AppIcon'}) => {
+  '$name.appiconset/Contents.json': _json({
     'images': [
       {
         if (png != null) 'filename': 'icon-1024.png',
@@ -110,7 +119,7 @@ SampleSet _appIcon(Uint8List? png) => {
       },
     ],
   }),
-  'AppIcon.appiconset/icon-1024.png': ?png,
+  '$name.appiconset/icon-1024.png': ?png,
 };
 
 /// The image set [name], whose PNG at each scale is `name.png`, `name@2x.png` or `name@3x.png`, or null in an empty slot.
@@ -133,7 +142,13 @@ SampleSet _images(String name, Map<int, Uint8List?> pngs) {
 }
 
 /// The colour set [name], whose components are as its `Contents.json` has them.
-SampleSet _colour(String name, String red, String green, String blue) => {
+SampleSet _colour(
+  String name,
+  String red,
+  String green,
+  String blue, [
+  String alpha = '1.000',
+]) => {
   '$name.colorset/Contents.json': _json({
     'colors': [
       {
@@ -144,7 +159,7 @@ SampleSet _colour(String name, String red, String green, String blue) => {
             'red': red,
             'green': green,
             'blue': blue,
-            'alpha': '1.000',
+            'alpha': alpha,
           },
         },
       },
@@ -152,6 +167,15 @@ SampleSet _colour(String name, String red, String green, String blue) => {
   }),
 };
 
+/// An image set whose slots name the files as given: the scale and the name of each.
+Uint8List _slots(List<(int, String)> slots) => _json({
+  'images': [
+    for (final (scale, file) in slots)
+      {'filename': file, 'idiom': 'universal', 'scale': '${scale}x'},
+  ],
+});
+
+const _grey = 0;
 const _rgb = 2;
 const _greyAlpha = 4;
 const _rgba = 6;
@@ -163,16 +187,63 @@ Uint8List _png(int width, int height, int type) =>
     buildPng(width, height, type, [
       for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++) ...[
-          if (type == _greyAlpha)
+          if (type == _grey || type == _greyAlpha)
             (3 * x + 5 * y) % 256
           else ...[
             x * 255 ~/ width,
             y * 255 ~/ height,
             (7 * x + 13 * y) % 256,
           ],
-          if (type != _rgb) (x * 340 ~/ width - 40).clamp(0, 255),
+          if (type == _greyAlpha || type == _rgba)
+            (x * 340 ~/ width - 40).clamp(0, 255),
         ],
     ]);
+
+/// The picture that [_png] gives in grey, as a file in colour: RGB, or RGBA with transparency.
+Uint8List _greyAsColour(int width, int height, {required bool alpha}) =>
+    buildPng(width, height, alpha ? _rgba : _rgb, [
+      for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++) ...[
+          for (var i = 0; i < 3; i++) (3 * x + 5 * y) % 256,
+          if (alpha) (x * 340 ~/ width - 40).clamp(0, 255),
+        ],
+    ]);
+
+/// A grey PNG of [bits] bits a pixel, 16 pixels to each of its levels, in rows that start one level later each time.
+Uint8List _greyLevels(int bits) {
+  final levels = 1 << bits;
+  return buildPng(16 * levels, 24, _grey, bitDepth: bits, [
+    for (var y = 0; y < 24; y++)
+      for (var x = 0; x < 16 * levels; x++) (x ~/ 16 + y) % levels,
+  ]);
+}
+
+/// Images on both sides of the chunk cut (section 10), each in a set of its own: the width, the height, the colour type,
+/// and how many rows each chunk has by the rule there. One number is one stream without chunks.
+const smallImages = [
+  (1, 1, _greyAlpha, [1]),
+  (2048, 1, _rgb, [1]),
+  (2048, 2, _rgb, [1, 1]),
+  (2047, 2, _rgb, [2]),
+  (1024, 3, _rgba, [2, 1]),
+  (100, 21, _rgb, [21]),
+  (100, 22, _rgb, [21, 1]),
+  (29, 29, _greyAlpha, [29]),
+  (40, 40, _rgba, [40]),
+  (45, 45, _rgb, [45]),
+  (46, 46, _rgb, [45, 1]),
+  (60, 60, _rgba, [35, 25]),
+  (64, 64, _rgb, [32, 32]),
+  (64, 64, _greyAlpha, [32, 32]),
+  (87, 87, _rgb, [29, 29, 29]),
+  (88, 88, _grey, [29, 29, 29, 1]),
+  (2, 1024, _rgb, [1024]),
+  (3, 700, _rgba, [683, 17]),
+];
+
+/// The set's name for an image of [smallImages].
+String smallImageName(int width, int height, int type) =>
+    'S${width}x$height${const {_grey: 'Grey', _rgb: 'Colour', _greyAlpha: 'GreyAlpha', _rgba: 'ColourAlpha'}[type]}';
 
 /// The same at 1x, 2x and 3x.
 Map<int, Uint8List> _scales(int width, int height, int type) => {
@@ -229,7 +300,7 @@ AppIcon: app icon, identifier 1
   SampleCatalog(
     'icon-iphone-only',
     [_opaqueIcon],
-    ipad: false,
+    devices: const {'iphone'},
     about:
         'The icon of icon-opaque, for the iPhone alone.\n'
         '2 renditions. $_sizeLists',
@@ -329,8 +400,8 @@ LaunchBackground: colour set, identifier 2
       _images('Badge', {1: _png(40, 40, _rgb)}),
     ],
     about:
-        'Two image sets, where the name of one starts that of the other. Which one comes first in FACETKEYS was not '
-        'observed: here it is the shorter one.\n2 renditions.',
+        'Two image sets, where the name of one starts that of the other. The shorter one comes first in FACETKEYS.\n'
+        '2 renditions.',
     holds: '''
 Badge: image set, identifier 1
   universal, 1x: Badge.png, 40 x 40 pixels, colour, opaque
@@ -396,6 +467,345 @@ AppIcon: app icon, identifier 1
   pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
 LaunchBackground: colour set, identifier 2
   universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+''',
+  ),
+
+  // What the first compare-mode run (R7) brought into scope: section 14 of the spec, "What the B side changes after R7".
+  SampleCatalog(
+    'small-images',
+    [
+      for (final (width, height, type, _) in smallImages)
+        _images(smallImageName(width, height, type), {
+          1: _png(width, height, type),
+        }),
+    ],
+    about:
+        'Images on both sides of the chunk cut (section 10 of the spec), one to a set. The rows of each chunk, where one '
+        'number is one stream without KCBC:\n'
+        '${[for (final (width, height, type, rows) in smallImages) '  ${smallImageName(width, height, type)}: ${rows.join(', ')}'].join('\n')}\n'
+        '18 renditions.',
+    holds: '''
+S100x21Colour: image set, identifier 1
+  universal, 1x: S100x21Colour.png, 100 x 21 pixels, colour, opaque
+S100x22Colour: image set, identifier 2
+  universal, 1x: S100x22Colour.png, 100 x 22 pixels, colour, opaque
+S1024x3ColourAlpha: image set, identifier 3
+  universal, 1x: S1024x3ColourAlpha.png, 1024 x 3 pixels, colour, with transparency
+S1x1GreyAlpha: image set, identifier 4
+  universal, 1x: S1x1GreyAlpha.png, 1 x 1 pixels, grey, with transparency
+S2047x2Colour: image set, identifier 5
+  universal, 1x: S2047x2Colour.png, 2047 x 2 pixels, colour, opaque
+S2048x1Colour: image set, identifier 6
+  universal, 1x: S2048x1Colour.png, 2048 x 1 pixels, colour, opaque
+S2048x2Colour: image set, identifier 7
+  universal, 1x: S2048x2Colour.png, 2048 x 2 pixels, colour, opaque
+S29x29GreyAlpha: image set, identifier 8
+  universal, 1x: S29x29GreyAlpha.png, 29 x 29 pixels, grey, with transparency
+S2x1024Colour: image set, identifier 9
+  universal, 1x: S2x1024Colour.png, 2 x 1024 pixels, colour, opaque
+S3x700ColourAlpha: image set, identifier 10
+  universal, 1x: S3x700ColourAlpha.png, 3 x 700 pixels, colour, with transparency
+S40x40ColourAlpha: image set, identifier 11
+  universal, 1x: S40x40ColourAlpha.png, 40 x 40 pixels, colour, with transparency
+S45x45Colour: image set, identifier 12
+  universal, 1x: S45x45Colour.png, 45 x 45 pixels, colour, opaque
+S46x46Colour: image set, identifier 13
+  universal, 1x: S46x46Colour.png, 46 x 46 pixels, colour, opaque
+S60x60ColourAlpha: image set, identifier 14
+  universal, 1x: S60x60ColourAlpha.png, 60 x 60 pixels, colour, with transparency
+S64x64Colour: image set, identifier 15
+  universal, 1x: S64x64Colour.png, 64 x 64 pixels, colour, opaque
+S64x64GreyAlpha: image set, identifier 16
+  universal, 1x: S64x64GreyAlpha.png, 64 x 64 pixels, grey, with transparency
+S87x87Colour: image set, identifier 17
+  universal, 1x: S87x87Colour.png, 87 x 87 pixels, colour, opaque
+S88x88Grey: image set, identifier 18
+  universal, 1x: S88x88Grey.png, 88 x 88 pixels, grey, opaque
+''',
+  ),
+  SampleCatalog(
+    'icon-opaque-grey',
+    [_appIcon(_png(1024, 1024, _grey))],
+    about:
+        'An app icon of a single size, from an image in grey without transparency. It is stored as "GA8 " and opaque: 2 '
+        'bytes a pixel, grey and then 255.\n'
+        '4 renditions. $_sizeLists',
+    holds: '''
+AppIcon: app icon, identifier 1
+  phone, 1x: icon-1024.png, 1024 x 1024 pixels, grey, opaque
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, grey, opaque
+''',
+  ),
+  SampleCatalog(
+    'icon-ipad-only',
+    [_opaqueIcon],
+    devices: const {'ipad'},
+    about:
+        'The icon of icon-opaque, for the iPad alone. In the partial Info.plist, CFBundleIcons has no CFBundleIconName.\n'
+        '2 renditions. $_sizeLists',
+    holds: '''
+AppIcon: app icon, identifier 1
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+''',
+  ),
+  SampleCatalog(
+    'icon-other-name',
+    [_appIcon(_png(1024, 1024, _rgb), name: 'BrandIcon'), _launchBackground],
+    iconName: 'BrandIcon',
+    about:
+        'The icon of icon-opaque in a set named BrandIcon, which is the app icon asked for. The name takes the place of '
+        'AppIcon everywhere.\n'
+        '5 renditions. $_sizeLists',
+    holds: '''
+BrandIcon: app icon, identifier 1
+  phone, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+LaunchBackground: colour set, identifier 2
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+''',
+  ),
+  SampleCatalog(
+    'icon-second-set',
+    [_opaqueIcon, _appIcon(_png(1024, 1024, _rgba), name: 'BrandIcon')],
+    about:
+        'The icon of icon-opaque, and a second app icon set that is not asked for. Every file is the one of icon-opaque.\n'
+        '4 renditions. $_sizeLists',
+    holds: '''
+AppIcon: app icon, identifier 1
+  phone, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+''',
+  ),
+  SampleCatalog(
+    'icon-in-a-package',
+    [_opaqueIcon],
+    iconName: null,
+    about:
+        'An app icon set alone in a catalog that is compiled as a package\'s, so that no app icon is asked for. Nothing '
+        'is stored for it.',
+    holds: 'Nothing: there is no Assets.car.\n',
+  ),
+  SampleCatalog(
+    'icon-without-file',
+    [_appIcon(null), _launchBackground],
+    about:
+        'An app icon set that names no file, beside a colour set. Every file is the one that the colour set alone gives. '
+        'winCode warns that the app will have no icon.\n1 renditions.',
+    holds: '''
+LaunchBackground: colour set, identifier 1
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+''',
+  ),
+  SampleCatalog(
+    'grey-opaque',
+    [
+      _images('Scan', _scales(50, 40, _grey)),
+      _images('Levels', {
+        1: _greyLevels(1),
+        2: _greyLevels(2),
+        3: _greyLevels(4),
+      }),
+    ],
+    about:
+        'Two image sets in grey without transparency. The files of Levels have 1, 2 and 4 bits a pixel and every level '
+        'that those can hold.\n6 renditions.',
+    holds: '''
+Levels: image set, identifier 1
+  universal, 1x: Levels.png, 32 x 24 pixels, grey, opaque
+  universal, 2x: Levels@2x.png, 64 x 24 pixels, grey, opaque
+  universal, 3x: Levels@3x.png, 256 x 24 pixels, grey, opaque
+Scan: image set, identifier 2
+  universal, 1x: Scan.png, 50 x 40 pixels, grey, opaque
+  universal, 2x: Scan@2x.png, 100 x 80 pixels, grey, opaque
+  universal, 3x: Scan@3x.png, 150 x 120 pixels, grey, opaque
+''',
+  ),
+  SampleCatalog(
+    'grey-as-colour',
+    [
+      _images('Scan', {1: _greyAsColour(50, 40, alpha: false)}),
+      _images('Mist', {1: _greyAsColour(50, 40, alpha: true)}),
+    ],
+    about:
+        'An RGB image and an RGBA image with transparency, whose pixels are all grey. Each is stored as the grey image '
+        'with the same pixels: "GA8 ", 2 bytes a pixel.\n2 renditions.',
+    holds: '''
+Mist: image set, identifier 1
+  universal, 1x: Mist.png, 50 x 40 pixels, grey, with transparency
+Scan: image set, identifier 2
+  universal, 1x: Scan.png, 50 x 40 pixels, grey, opaque
+''',
+  ),
+  SampleCatalog(
+    'colour-forms',
+    [
+      _colour('Decimals', '0.2', '-0.100', '1.200'),
+      _colour('Half', '1.000', '0.250', '0.000', '0.500'),
+      _colour('Whole', '1', '255', '0xFF'),
+    ],
+    about:
+        'Colours in each form that is read: "0.2", "-0.100" and "1.200"; the alpha "0.500", by which nothing is '
+        'multiplied; and "1", "255" and "0xFF", which are 1 / 255 as a float64, 1 and 1.\n3 renditions.',
+    holds: '''
+Decimals: colour set, identifier 1
+  universal, 1x: red 0.200, green -0.100, blue 1.200, alpha 1.000
+Half: colour set, identifier 2
+  universal, 1x: red 1.000, green 0.250, blue 0.000, alpha 0.500
+Whole: colour set, identifier 3
+  universal, 1x: red 0.004, green 1.000, blue 1.000, alpha 1.000
+''',
+  ),
+  SampleCatalog(
+    'most-names',
+    [
+      for (var i = 101; i <= 226; i++)
+        _colour('Shade$i', '0.${i - 100}', '0.500', '1.000'),
+    ],
+    about:
+        'As many names as one file holds: 126 colour sets, in 643 blocks, whose block table has 648 pairs.\n'
+        '126 renditions.',
+    holds: [
+      for (var i = 101; i <= 226; i++)
+        'Shade$i: colour set, identifier ${i - 100}\n'
+            '  universal, 1x: red ${'0.${i - 100}'.padRight(5, '0')}, green 0.500, blue 1.000, alpha 1.000\n',
+    ].join(),
+  ),
+  SampleCatalog(
+    'long-names',
+    [
+      {
+        'Logo${'o' * 126}.imageset/Contents.json': _slots([(1, 'logo.png')]),
+        'Logo${'o' * 126}.imageset/logo.png': _png(20, 10, _rgb),
+        'Photo.imageset/Contents.json': _slots([(1, 'photo${'o' * 121}.png')]),
+        'Photo.imageset/photo${'o' * 121}.png': _png(10, 20, _rgb),
+      },
+      _colour('Tint${'t' * 123}', '0.100', '0.200', '0.300'),
+      _colour('Tint${'t' * 124}', '0.400', '0.500', '0.600'),
+    ],
+    about:
+        'A set name and a file name of 130 bytes, and colour sets with names of 127 and 128. Each name is whole in '
+        'FACETKEYS. The header of a rendition has its first 127 bytes, so the file name below is cut.\n4 renditions.',
+    holds:
+        '''
+Logo${'o' * 126}: image set, identifier 1
+  universal, 1x: logo.png, 20 x 10 pixels, colour, opaque
+Photo: image set, identifier 2
+  universal, 1x: photo${'o' * 121}., 10 x 20 pixels, colour, opaque
+Tint${'t' * 123}: colour set, identifier 3
+  universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 1.000
+Tint${'t' * 124}: colour set, identifier 4
+  universal, 1x: red 0.400, green 0.500, blue 0.600, alpha 1.000
+''',
+  ),
+  for (final target in ['13.0', '26.5'])
+    SampleCatalog(
+      'target-${target.replaceAll('.', '-')}',
+      [_launchBackground, _launchImage],
+      deploymentTarget: target,
+      about:
+          'A colour and an image for iOS $target. Only the version text in EXTENDED_METADATA depends on it.\n'
+          '4 renditions.',
+      holds: '''
+LaunchBackground: colour set, identifier 1
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+LaunchImage: image set, identifier 2
+  universal, 1x: LaunchImage.png, 1 x 1 pixels, grey, with transparency
+  universal, 2x: LaunchImage@2x.png, 1 x 1 pixels, grey, with transparency
+  universal, 3x: LaunchImage@3x.png, 1 x 1 pixels, grey, with transparency
+''',
+    ),
+  SampleCatalog(
+    'other-info',
+    [
+      {
+        'Contents.json': utf8.encode('{}\n'),
+        for (final (name, info) in [
+          ('None', null),
+          ('Other', {'author': 'someone', 'version': 1}),
+        ])
+          '$name.colorset/Contents.json': utf8.encode(
+            '${jsonEncode({...jsonDecode(utf8.decode(_colour(name, '0.100', '0.200', '0.300').values.single)) as Map<String, Object?>, 'info': info}..removeWhere((_, value) => value == null))}\n',
+          ),
+      },
+    ],
+    about:
+        'Two colour sets: the Contents.json of None has no info, and neither has that of the catalog folder. The author '
+        'of Other is "someone".\n2 renditions.',
+    holds: '''
+None: colour set, identifier 1
+  universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 1.000
+Other: colour set, identifier 2
+  universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 1.000
+''',
+  ),
+  SampleCatalog(
+    'group-folder',
+    [
+      _photo.map((path, bytes) => MapEntry('Pictures/$path', bytes)),
+      _launchBackground,
+    ],
+    about:
+        'An image set in a folder without a Contents.json, and a colour set beside that folder. The image is stored as '
+        'if its set lay in the catalog folder.\n4 renditions.',
+    holds: '''
+LaunchBackground: colour set, identifier 1
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+Photo: image set, identifier 2
+  universal, 1x: Photo.png, 100 x 70 pixels, colour, opaque
+  universal, 2x: Photo@2x.png, 200 x 140 pixels, colour, opaque
+  universal, 3x: Photo@3x.png, 300 x 210 pixels, colour, opaque
+''',
+  ),
+  SampleCatalog(
+    'files-left-out',
+    [
+      _photo,
+      {
+        '.DS_Store': Uint8List(4),
+        'Photo.imageset/.DS_Store': Uint8List(4),
+        'Photo.imageset/Old.png': _png(30, 30, _rgb),
+      },
+    ],
+    about:
+        'The image set of images-opaque, with a .DS_Store in the catalog folder and in the set, and with a PNG that no '
+        'Contents.json names, which winCode warns about. Every file is the one of images-opaque.\n3 renditions.',
+    holds: '''
+Photo: image set, identifier 1
+  universal, 1x: Photo.png, 100 x 70 pixels, colour, opaque
+  universal, 2x: Photo@2x.png, 200 x 140 pixels, colour, opaque
+  universal, 3x: Photo@3x.png, 300 x 210 pixels, colour, opaque
+''',
+  ),
+  SampleCatalog(
+    'image-slots',
+    [
+      {
+        'Missing.imageset/Contents.json': _slots([
+          (1, 'here.png'),
+          (2, 'gone.png'),
+        ]),
+        'Missing.imageset/here.png': _png(30, 20, _rgb),
+        'Twice.imageset/Contents.json': _slots([
+          (1, 'both.png'),
+          (2, 'both.png'),
+        ]),
+        'Twice.imageset/both.png': _png(20, 30, _rgb),
+        'Upper.imageset/Contents.json': _slots([(1, 'UPPER.PNG')]),
+        'Upper.imageset/UPPER.PNG': _png(20, 20, _rgba),
+      },
+    ],
+    about:
+        'Three image sets: one names a file at 2x that is not there, which winCode warns about and leaves out; one has '
+        'the same file at two scales; and one has a file that ends in .PNG, which winCode warns about too.\n'
+        '4 renditions.',
+    holds: '''
+Missing: image set, identifier 1
+  universal, 1x: here.png, 30 x 20 pixels, colour, opaque
+Twice: image set, identifier 2
+  universal, 1x: both.png, 20 x 30 pixels, colour, opaque
+  universal, 2x: both.png, 20 x 30 pixels, colour, opaque
+Upper: image set, identifier 3
+  universal, 1x: UPPER.PNG, 20 x 20 pixels, colour, with transparency
 ''',
   ),
 ];

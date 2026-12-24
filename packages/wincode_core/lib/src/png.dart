@@ -30,8 +30,14 @@ class RgbaImage {
   }
 
   /// Whether every pixel's red, green and blue are equal, those of clear pixels included.
-  bool get onlyGrey {
+  bool get onlyGrey => _isGrey(clearToo: true);
+
+  /// Whether every pixel that is not fully clear has its red, green and blue equal.
+  bool get visiblyGrey => _isGrey(clearToo: false);
+
+  bool _isGrey({required bool clearToo}) {
     for (var i = 0; i < rgba.length; i += 4) {
+      if (!clearToo && rgba[i + 3] == 0) continue;
       if (rgba[i] != rgba[i + 1] || rgba[i] != rgba[i + 2]) return false;
     }
     return true;
@@ -46,6 +52,7 @@ class PngImage extends RgbaImage {
     super.rgba, {
     required this.grey,
     required this.hasAlpha,
+    this.plainColour = true,
   });
 
   /// Whether the file is greyscale (colour type 0 or 4).
@@ -53,10 +60,14 @@ class PngImage extends RgbaImage {
 
   /// Whether the file has an alpha channel (colour type 4 or 6) or a `tRNS` chunk. Its pixels can still all be opaque.
   final bool hasAlpha;
+
+  /// Whether a colour file is RGB or RGBA with 8 bits a sample, no `tRNS`, and no chunk beside an `sRGB` that says how to
+  /// read its colours. How a file with only grey pixels is stored is known for no other (section 1).
+  final bool plainColour;
 }
 
-/// A PNG that is sound but not on the closed list (docs/formats/assets-car.md, section 1), so the cloud job compiles
-/// its catalog. A damaged file is a [FormatException] instead.
+/// A PNG that is sound but not on the closed list (docs/formats/assets-car.md, section 1), or a JPEG, so the cloud job
+/// compiles its catalog. A damaged file is a [FormatException] instead.
 class PngOutOfScopeException implements Exception {
   PngOutOfScopeException(this.reason);
 
@@ -153,8 +164,8 @@ Uint8List? _bodyOf(List<_Chunk> chunks, String type) =>
 /// [PngOutOfScopeException] for one that is not on the list. The image data of a file out of scope is not inflated, so
 /// damage inside it is not found.
 ///
-/// Two rules of the list are left to writeAssetsCar, because winCode's own loose icons can be past them: opaque grey, and
-/// a colour image with only grey pixels.
+/// The rule for a colour image with only grey pixels is left to writeAssetsCar, because winCode's own loose icons can be
+/// past it.
 PngImage decodePng(Uint8List bytes) {
   final chunks = _chunks(bytes);
   final header = _checkStructure(chunks);
@@ -225,15 +236,10 @@ PngImage decodePng(Uint8List bytes) {
     samples = Uint8List.sublistView(samples, 0, samples.length ~/ 2);
   }
   if (bitDepth < 8 && colourType == 0) {
-    final white = (1 << bitDepth) - 1;
+    // × 255, × 85 or × 17, so that the highest level is 255.
+    final step = 255 ~/ ((1 << bitDepth) - 1);
     for (var i = 0; i < samples.length; i++) {
-      if (samples[i] == 0) continue;
-      if (samples[i] != white) {
-        throw PngOutOfScopeException(
-          '$bitDepth-bit grey with a level between black and white',
-        );
-      }
-      samples[i] = 255;
+      samples[i] *= step;
     }
   }
   return PngImage(
@@ -242,6 +248,13 @@ PngImage decodePng(Uint8List bytes) {
     _toRgba(samples, colourType, palette, trns),
     grey: colourType == 0 || colourType == 4,
     hasAlpha: colourType == 4 || colourType == 6 || trns != null,
+    plainColour:
+        bitDepth == 8 &&
+        (colourType == 2 || colourType == 6) &&
+        trns == null &&
+        !_listedChunks.keys.any(
+          (type) => type != 'sRGB' && _bodyOf(chunks, type) != null,
+        ),
   );
 }
 
@@ -334,6 +347,9 @@ RgbaImage downscalePng(RgbaImage image, int width, int height) {
 
 /// The chunks of a file, in order, each with its CRC checked: from the signature to `IEND`.
 List<_Chunk> _chunks(Uint8List bytes) {
+  if (bytes case [0xFF, 0xD8, 0xFF, ...]) {
+    throw PngOutOfScopeException('it is a JPEG');
+  }
   if (bytes.length < 8 ||
       !Iterable<int>.generate(8).every((i) => bytes[i] == _signature[i])) {
     throw const FormatException('not a PNG file');

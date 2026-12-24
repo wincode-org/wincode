@@ -637,6 +637,8 @@ List<StoreFinding> _appIcon(_Bundle b, _ReadCatalog? compiled) {
     ('CFBundleIcons', true),
     ('CFBundleIcons~ipad', families.contains(2)),
   ];
+  // For the iPad alone, actool and the catalog compiler give the name in the iPad's key only.
+  final padOnly = families.contains(2) && !families.contains(1);
   for (final (key, needed) in sets) {
     if (!needed) continue;
     final icons = b.info[key];
@@ -645,8 +647,9 @@ List<StoreFinding> _appIcon(_Bundle b, _ReadCatalog? compiled) {
       out.add(_fail(rule, '$key has no CFBundlePrimaryIcon'));
       continue;
     }
-    if (key == 'CFBundleIcons' && primary['CFBundleIconName'] is String) {
-      iconName = primary['CFBundleIconName'] as String;
+    if (primary['CFBundleIconName'] case final String name
+        when key == 'CFBundleIcons' || padOnly) {
+      iconName = name;
     }
     final names = (primary['CFBundleIconFiles'] as List<Object?>?) ?? const [];
     for (final name in names.whereType<String>()) {

@@ -12,7 +12,7 @@ import 'catalog_compiler.dart';
 /// The version of the catalog compiler: a number of its own, raised whenever the compiler makes other bytes from the same
 /// input. The build manifest and the `Assets.car` name it. `test/catalog_compiler_version_test.dart` holds what this
 /// version makes.
-const catalogCompilerVersion = '1';
+const catalogCompilerVersion = '2';
 
 const _iconSetting = 'ASSETCATALOG_COMPILER_APPICON_NAME';
 
@@ -64,7 +64,9 @@ CatalogResult compileAppCatalog({
   // Each catalog is read whatever the reason is, so that its probable mistakes are found. The app icon set is asked of one
   // of them: the first that has it, or the first when none does.
   final withIcon = catalogs.firstWhere(
-    (path) => Directory('${ios.path}/$path/$appIcon.appiconset').existsSync(),
+    (path) =>
+        appIcon != null &&
+        hasAppIconSet(Directory('${ios.path}/$path'), appIcon),
     orElse: () => catalogs.first,
   );
   final results = [
@@ -73,25 +75,34 @@ CatalogResult compileAppCatalog({
         Directory('${ios.path}/$path'),
         deploymentTarget: deploymentTarget,
         devices: devices,
-        developmentRegion: region,
         appIcon: path == withIcon ? appIcon : null,
         version: 'catalog compiler $catalogCompilerVersion',
       ),
   ];
-  if (reason != null && results.every((r) => r is! CatalogMistake)) {
-    return CatalogOutOfScope(
-      reason: reason,
-      probableMistakes: [
-        for (final r in results)
-          if (r is CatalogOutOfScope) ...r.probableMistakes,
-      ],
-      warnings: [for (final r in results) ...r.warnings],
+  final warnings = [for (final r in results) ...r.warnings];
+  final notes = [for (final r in results) ...r.notes];
+  final probableMistakes = [
+    for (final r in results)
+      if (r is CatalogOutOfScope) ...r.probableMistakes,
+  ];
+  final stops = results.whereType<CatalogMistake>();
+  if (stops.isNotEmpty) {
+    return CatalogMistake(
+      problem: stops.map((r) => r.problem).join('; '),
+      fix: {for (final r in stops) r.fix}.join(', and '),
+      warnings: [...warnings, ...probableMistakes],
+      notes: notes,
     );
   }
-  final result = results.firstWhere(
-    (r) => r is CatalogMistake,
-    orElse: () => results.first,
-  );
+  if (reason != null) {
+    return CatalogOutOfScope(
+      reason: reason,
+      probableMistakes: probableMistakes,
+      warnings: warnings,
+      notes: notes,
+    );
+  }
+  final result = results.single;
   if (result is CompiledCatalog) {
     _write(result, into, {
       'name': 'app',

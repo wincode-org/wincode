@@ -13,7 +13,7 @@ import 'dart:io';
 
 import 'package:wincode_core/wincode_core.dart';
 
-const version = 'catalog compiler 1';
+const version = 'catalog compiler $catalogCompilerVersion';
 
 void compileAll(Directory prepared) {
   final plan = jsonDecode(File('${prepared.path}/catalogs.json').readAsStringSync()) as Map<String, Object?>;
@@ -44,7 +44,6 @@ Map<String, Object?> compileOne(Directory prepared, Map<String, Object?> catalog
     Directory('${prepared.path}/catalogs/${catalog['folder']}/Assets.xcassets'),
     deploymentTarget: catalog['minimum'] as String,
     devices: {...(catalog['devices'] as List).cast<String>()},
-    developmentRegion: catalog['region'] as String?,
     appIcon: catalog['app_icon'] as String?,
     version: version,
   );
@@ -121,7 +120,7 @@ int selfTest() {
           entry('not-there', 'not-there'),
           entry('sample', 'sample', kind: 'app'),
           entry('tint', 'tint'),
-          entry('ipad-only', 'tint', devices: ['ipad']),
+          entry('tv-only', 'tint', devices: ['tv']),
           entry('no-icon-set', 'tint', kind: 'app'),
           entry('broken', 'broken'),
         ],
@@ -159,11 +158,11 @@ int selfTest() {
       return base.join(' ') != File('${tmp.path}/wincode/wrong-colour/Assets.car').readAsBytesSync().join(' ');
     }(), result('wrong-colour'));
     expect(
-      'an iPad-only app is out of scope, with the reason and no file',
-      result('ipad-only')['outcome'] == 'out_of_scope' &&
-          (result('ipad-only')['reason'] as String).isNotEmpty &&
-          files('ipad-only').join() == 'result.json',
-      result('ipad-only'),
+      'a TV app is out of scope, with the reason and no file',
+      result('tv-only')['outcome'] == 'out_of_scope' &&
+          (result('tv-only')['reason'] as String).isNotEmpty &&
+          files('tv-only').join() == 'result.json',
+      result('tv-only'),
     );
     expect(
       'an app catalog without its icon set stops the user',
@@ -171,9 +170,8 @@ int selfTest() {
       result('no-icon-set'),
     );
     expect(
-      'broken JSON is out of scope, and a probable mistake that names the file',
-      result('broken')['outcome'] == 'out_of_scope' &&
-          '${result('broken')['probable_mistakes']}'.contains('Tint.colorset'),
+      'a Contents.json that is cut off stops the user, with a problem that names the file',
+      result('broken')['outcome'] == 'stop' && '${result('broken')['problem']}'.contains('Tint.colorset'),
       result('broken'),
     );
     expect(
