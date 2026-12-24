@@ -49,7 +49,7 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 
 **Files and folders** (decision 2 of 2026-12-23):
 - A file named `README.md` inside a set folder is ignored.
-- **Ignored too, since R7:** a `.DS_Store` in the catalog folder or in an image set's folder (4), and a PNG in an image set's folder that no `Contents.json` names (3). `actool` warns about the PNG and not about the `.DS_Store`. The compiler does the same.
+- **Ignored too, since R7:** a `.DS_Store` in the catalog folder or in an image set's folder (4), and a PNG in an image set's folder that no `Contents.json` names (3). `actool` warns about the PNG and not about the `.DS_Store`. The compiler does the same. The unnamed PNG was called `unnamed.png`; one whose name ends in `.PNG` stays out until it is observed (section 15, 57).
 - **Out of scope until observed:** any other file that no `Contents.json` names (the `Contents.json` files themselves aside), a `README.md` outside a set folder among them, and any other folder without a `Contents.json`. The reason names the file or folder.
 
 **`Contents.json` keys, as seen so far** (any other key or value is out of scope):
@@ -166,7 +166,7 @@ In each of the three cases that stop the user, the compiler stops with a message
   | --- | --- | --- |
   | Colour type 2, 8 bits, without a `tRNS` | the 8-bit grey PNG (colour type 0) of the same levels: `GA8 `, opaque | Confirmed: the whole file is H's (17). In scope |
   | Colour type 6, 8 bits, with at least one pixel that is not solid | the 8-bit grey PNG with alpha (colour type 4) of the same pixels: `GA8 `, not opaque | Confirmed: the whole file is T1's (17). In scope |
-  | Colour type 6 with every pixel solid; colour type 3; a 16-bit PNG of case (b); colour type 2 with a `tRNS`; any other case of the table above | the same, by the same rule | Inferred, not observed. Out of scope until Part B's run shows it (section 15, 36 to 38; the last two have no catalog). The reason names the file |
+  | Colour type 6 with every pixel solid; colour type 3; a 16-bit PNG of case (b); colour type 2 with a `tRNS`; any other case of the table above | the same, by the same rule | Inferred, not observed. Out of scope until Part B's run shows it (section 15, 36 to 38, 66 and, for one other case of the table, 67). The reason names the file |
 
 - **A colour PNG whose only pixels that are not grey are fully clear is out of scope until observed** (decision 6 after R7), whatever its colour type. The stored values say colour, and what is visible is grey. R7's image had grey values in its clear pixels too, so it does not show which of the two decides. The reason names the file. Catalog 39 of section 15 can lift this.
 
@@ -1314,7 +1314,7 @@ So that no separate observation run is needed (the maintainer, 2026-12-23), the 
 
 ### To carry in Part B's run
 
-**Planned, not made** (the maintainer, 2026-12-23). Part B is rung 2, the Simulator (ADR-0018, section 3). Its job runs `actool` anyway, so these eight need no run of their own. winCode refuses all of them, so nothing of its own is compared. As in R7, the run keeps `actool`'s files, its exit code and message, and the `assetutil` dumps. The numbers go on from the list above:
+**Planned, not made** (the maintainer, 2026-12-23). Part B is rung 2, the Simulator (ADR-0018, section 3). Part A's checks run again in the same dispatch, because the compiler's version 2 writes other bytes for small images, and that job runs `actool` on every catalog anyway. So these need no run of their own. winCode refuses all of them (66's grey twin aside), so nothing of its own is compared, and an `actool` that fails on one is a result, not a failure of the run. As in R7, the run keeps `actool`'s files, its exit code and message, and the `assetutil` dumps. The numbers go on from the list above:
 
 | | Catalog | Compared with | Answers |
 | ---: | --- | --- | --- |
@@ -1327,9 +1327,43 @@ So that no separate observation run is needed (the maintainer, 2026-12-23), the 
 | 42 | A with an image set whose only named file is not there | A, byte for byte | whether `actool` stops, and whether the set leaves anything in the files |
 | 43 | A with a single-size app icon set whose named file is not there, compiled as the app's | A, and 6 (the same with an entry that names no file) | whether `actool` stops, and what the partial `Info.plist` holds |
 
+**Added on 2026-12-24** (the maintainer). Each is one small catalog, or two where a second form is named:
+
+| | Catalog | Compared with | Answers |
+| ---: | --- | --- | --- |
+| 44 | A with a red of `"33"` and a green of `"0x21"`, which is 33 too | A, and the stored numbers | which of the two rules for a whole number holds, and whether a hexadecimal one follows it (section 10) |
+| 45 | A with a red of `"128"`, a green of `"0xC4"` and a blue of `"196"` | the same | the same, with other numbers. The two rules differ for 196 and not for 128 |
+| 46, 47 | A with an alpha of `"0.300"`, and of `"0.700"` | A, and the stored numbers | whether an alpha is rounded to float32 |
+| 48 | K with two more app icon sets that are not asked for, one of them per size | K, byte for byte | whether 15 holds for several, and for another kind |
+| 49 | K with a second app icon set that names no file | K, byte for byte | the same, for an empty one |
+| 50 | K with a second app icon set whose PNG is 512 × 512 | K, byte for byte | whether `actool` stops, as it does when it is the asked one (34) |
+| 51 | N with a second app icon set named `Image`, as its image set | N, byte for byte | whether a set that is not asked for takes part in 7's question |
+| 52 | C, compiled as the app's, with an app icon set that names no file | C, byte for byte | whether 6 holds beside an image set |
+| 53 | N with an image set `Empty` whose three entries name no file | N, byte for byte | whether such a set leaves anything beside sets that are stored |
+| 54 | N, its image set's `Contents.json` with a comma after the last entry | N | whether `actool` reads it, or stops as in 25 |
+| 55 | N, its image set's `Contents.json` an empty file | N | the same |
+| 56 | K with its file named `icon-1024.PNG` | K | whether 32 holds for an app icon |
+| 57 | C with `unnamed.PNG` in the set folder, which no `Contents.json` names | C, byte for byte | whether 3 holds for that suffix |
+| 58 | C with an empty folder in the catalog folder | C, byte for byte | whether the folder counts |
+| 59 | C with its image set two folders down | C, byte for byte | whether 5 holds for nested folders |
+| 60 | 5 with a `Contents.json` in the folder that holds only `info` | C, byte for byte | whether that changes the set's name or place |
+| 61 | A with its colour set in a folder | A, byte for byte | whether 5 holds for a colour set |
+| 62 | 5 with a text file in the folder | C, byte for byte | whether the file counts |
+| 63 | 5 with the folder named `Group.v2` | C, byte for byte | whether a point makes it another kind of folder |
+| 64 | 5 with the folder named `Größe` | C, byte for byte | whether its name matters |
+| 65 | C with an entry before its own, at 1x too, that names no file | C, byte for byte | whether the entry without a file takes the place (29 had a file in both) |
+| 66 | H's levels as an 8-bit RGB PNG with a `tRNS` colour that some pixels have, and as an 8-bit grey PNG with the same level | each other, byte for byte | whether a colour PNG with only grey pixels and a `tRNS` is stored as `GA8 ` |
+| 67 | H's levels as an 8-bit RGB PNG with `sRGB` and `gAMA` 45,455 (case (c)) | H, byte for byte | the same, with a colour chunk beside `sRGB` |
+| 68 | N at a deployment target written `15`, and `15.0.1` | N | the text that `actool` stores for it, and whether it stops |
+
+Three more were asked for and are not in the list, because 36 to 38 cover them: grey pixels in a palette PNG, in an RGBA PNG with every pixel solid, and in a 16-bit PNG.
+
 What a result can change:
-- **36 to 39:** a case moves into scope by the standing rule (section 14, "The decision after R7").
+- **36 to 39, 66 and 67:** a case moves into scope by the standing rule (section 14, "The decision after R7").
 - **40, 41 and 43:** where `actool` exits 1 with an error, the compiler may stop the user as well (section 1).
 - **42 and 43:** otherwise they stay probable mistakes, unless the maintainer decides again.
+- **44 to 47:** where one rule is left that explains every value seen, the whole range of that form moves into scope (decision 1 after R7).
+- **54 and 55:** where `actool` exits 1 with an error, the compiler may stop the user as well.
+- **The others:** a case moves into scope by the standing rule.
 
 **No catalog answers these:** a tree without entries, because none is known to give one; and the version numbers of another Xcode, which the format-watch run shows.
