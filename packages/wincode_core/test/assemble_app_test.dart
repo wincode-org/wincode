@@ -721,6 +721,260 @@ void main() {
     });
   });
 
+  group("the git remote's name in what the app declares", () {
+    final remote = [LeakWord(LeakKind.remoteName, 'myapp')];
+
+    AppPart infoPlist(PlistMap values) => AppPart.bytes(
+      'Info.plist',
+      bytes(writePlist(values)),
+      producer: Producer.infoPlist,
+      from: 'test',
+    );
+    List<String> found(List<AppPart> parts, [List<LeakWord>? words]) => [
+      for (final f in checkPartLeaks(parts, words ?? remote).findings) '$f',
+    ];
+
+    test('is no leak in the bundle ID', () {
+      expect(
+        found([
+          infoPlist({'CFBundleIdentifier': 'com.company.myapp'}),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('is no leak in the display name, in any case', () {
+      expect(
+        found([
+          infoPlist({'CFBundleDisplayName': 'MyApp Notes'}),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test(
+      'is a leak in a path in the same file, and the finding names the key',
+      () {
+        expect(
+          found([
+            infoPlist({'SourceRoot': 'work/myapp/ios'}),
+          ]),
+          ["Info.plist, key SourceRoot: the project's git remote name"],
+        );
+      },
+    );
+
+    test('stops for the path only, when the bundle ID has the name too', () {
+      final report = checkPartLeaks([
+        infoPlist({
+          'CFBundleIdentifier': 'com.company.myapp',
+          'CFBundleDisplayName': 'MyApp',
+          'SourceRoot': 'work/myapp/ios',
+        }),
+      ], remote);
+      final message = PathLeakException(report).message;
+      expect(
+        message,
+        contains("  Info.plist, key SourceRoot: the project's git remote name"),
+      );
+      expect('Info.plist'.allMatches(message), hasLength(1));
+      expect(message, isNot(contains('CFBundle')));
+      expect(message.toLowerCase(), isNot(contains('myapp')));
+    });
+
+    test(
+      "is a leak as the remote's address, or in a path, in a declared key too",
+      () {
+        for (final key in ['CFBundleIdentifier', 'CFBundleDisplayName']) {
+          for (final value in [
+            'https://github.com/company/myapp',
+            'git@github.com:company/myapp.git',
+            'host:myapp.git',
+            'work/myapp',
+            r'work\myapp',
+          ]) {
+            expect(
+              found([
+                infoPlist({key: value}),
+              ]),
+              ["Info.plist, key $key: the project's git remote name"],
+              reason: '$key: $value',
+            );
+          }
+        }
+      },
+    );
+
+    test('is a leak in a file with more than its values', () {
+      final file = writePlist({'CFBundleIdentifier': 'com.company.myapp'});
+      expect(
+        found([
+          AppPart.bytes(
+            'Info.plist',
+            bytes(file.replaceFirst('<dict>', '<!-- myapp --><dict>')),
+            producer: Producer.infoPlist,
+            from: 'test',
+          ),
+        ]),
+        ["Info.plist: the project's git remote name (2 times)"],
+      );
+    });
+
+    test(
+      "is no leak in the bundle name, nor in a URL type's name and schemes",
+      () {
+        expect(
+          found([
+            infoPlist({
+              'CFBundleName': 'myapp',
+              'CFBundleURLTypes': [
+                {
+                  'CFBundleTypeRole': 'Editor',
+                  'CFBundleURLName': 'com.company.myapp',
+                  'CFBundleURLSchemes': ['myapp', 'myapp-dev'],
+                },
+              ],
+            }),
+          ]),
+          isEmpty,
+        );
+      },
+    );
+
+    test('is a leak in the rest of a URL type', () {
+      for (final type in [
+        {'CFBundleURLName': 'https://github.com/company/myapp'},
+        {
+          'CFBundleURLSchemes': ['myapp', 'work/myapp'],
+        },
+        {
+          'CFBundleURLSchemes': ['myapp'],
+          'Source': 'myapp',
+        },
+      ]) {
+        expect(
+          found([
+            infoPlist({
+              'CFBundleURLTypes': [type],
+            }),
+          ]),
+          ["Info.plist, key CFBundleURLTypes: the project's git remote name"],
+          reason: '$type',
+        );
+      }
+    });
+
+    test('is no leak as the name of the folder that the repository was cloned into', () {
+      final parts = [
+        infoPlist({'CFBundleIdentifier': 'com.company.myapp'}),
+      ];
+      expect(
+        found(parts, [...remote, LeakWord(LeakKind.projectName, 'MyApp')]),
+        isEmpty,
+      );
+      // A folder with another name is the PC's own.
+      expect(
+        found(parts, [...remote, LeakWord(LeakKind.projectName, 'company')]),
+        ["Info.plist: the project's folder name"],
+      );
+      expect(found(parts, [LeakWord(LeakKind.projectName, 'myapp')]), [
+        "Info.plist: the project's folder name",
+      ]);
+    });
+
+    test('covers no other private word in the same value', () {
+      final parts = [
+        infoPlist({'CFBundleIdentifier': 'com.company.myapp'}),
+      ];
+      for (final kind in LeakKind.values) {
+        if (kind == LeakKind.remoteName || kind == LeakKind.projectName) {
+          continue;
+        }
+        expect(found(parts, [...remote, LeakWord(kind, 'myapp')]), [
+          'Info.plist: ${kind.label}',
+        ], reason: kind.name);
+      }
+    });
+
+    test('is a leak in a key that declares nothing where it is', () {
+      expect(
+        found([
+          infoPlist({
+            'CFBundleURLSchemes': ['myapp'],
+            'CFBundleURLTypes': [
+              {'CFBundleIdentifier': 'com.company.myapp'},
+            ],
+          }),
+        ]),
+        [
+          "Info.plist, key CFBundleURLSchemes: the project's git remote name",
+          "Info.plist, key CFBundleURLTypes: the project's git remote name",
+        ],
+      );
+    });
+
+    test('is no leak in the Dart package name, where the snapshot names a library of it', () {
+      List<String> inApp(String text, [String? package = 'myapp_client']) => [
+        for (final f in checkPartLeaks(
+          [one('Frameworks/App.framework/App', text, Producer.appSnapshot)],
+          remote,
+          dartPackage: package,
+        ).findings)
+          '$f',
+      ];
+      const leak =
+          "Frameworks/App.framework/App: the project's git remote name";
+      expect(inApp('\u0000package:myapp_client/main.dart\u0000'), isEmpty);
+      for (final text in [
+        'package:myapp_client/myapp/main.dart',
+        'package:myapp_client2/main.dart',
+        'package:myapp/main.dart',
+        'file:///work/myapp_client/lib/main.dart',
+        'myapp_client',
+      ]) {
+        expect(inApp(text), [leak], reason: text);
+      }
+      expect(inApp('package:myapp_client/main.dart', null), [leak]);
+      // Another producer's file has no library of the app.
+      expect(
+        [
+          for (final f in checkPartLeaks(
+            [one('other', 'package:myapp_client/main.dart')],
+            remote,
+            dartPackage: 'myapp_client',
+          ).findings)
+            '$f',
+        ],
+        ["other: the project's git remote name"],
+      );
+    });
+
+    test('shows a key without any private word in it', () {
+      final shown = found(
+        [
+          infoPlist({'ZebrafishMyappRoot': 'work/myapp'}),
+        ],
+        [...remote, LeakWord(LeakKind.listedWord, 'zebrafish')],
+      ).join('\n');
+      expect(shown, contains('Info.plist, key ******Root: the project'));
+      expect(shown.toLowerCase(), isNot(contains('zebrafish')));
+    });
+
+    test('is a leak in a binary Info.plist, which is searched whole', () {
+      expect(
+        found([
+          AppPart.bytes(
+            'Info.plist',
+            writePlistBinary({'CFBundleIdentifier': 'com.company.myapp'}),
+            producer: Producer.infoPlist,
+            from: 'test',
+          ),
+        ]),
+        ["Info.plist: the project's git remote name"],
+      );
+    });
+  });
+
   group('the build manifest', () {
     test('is text that reads back as itself', () {
       final manifest = assembleApp(

@@ -81,6 +81,17 @@ class PathLeakException implements Exception {
         '${lines.join('\n')}${more > 0 ? '\n  and $more more' : ''}';
   }
 
+  /// What the user can do about it.
+  String get next =>
+      'find what puts it in each file listed, such as a path, an address or a text in the code, in a package or in '
+      'ios/Runner/Info.plist, and take it out.${_names ? " The name of the git remote may stay in the app's own names: "
+                'the bundle ID, the display name, the bundle name and the URL types of Info.plist, and the Dart package '
+                'name.' : ''}';
+
+  bool get _names => report.findings.any(
+    (f) => f.kind == LeakKind.remoteName || f.kind == LeakKind.projectName,
+  );
+
   @override
   String toString() => 'PathLeakException: $message';
 }

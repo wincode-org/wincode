@@ -165,8 +165,13 @@ Future<List<Finding>> pcBuildFindings(
             .last
             .replaceFirst(RegExp(r'\.git$'), '')
       : null;
+  final dartPackage = RegExp(
+    r'^name:\s*(\S+)',
+    multiLine: true,
+  ).firstMatch(pubspec.existsSync() ? pubspec.readAsStringSync() : '')?[1];
   final request = PcBuildRequest(
     project: project,
+    dartPackage: dartPackage,
     flutterRoot: flutterRoot,
     folders:
         folders ??
@@ -195,9 +200,7 @@ Future<List<Finding>> pcBuildFindings(
         machineName: Platform.localHostname,
         projectPath: project.absolute.path,
         remoteName: remoteName,
-        appName: RegExp(r'^name:\s*(\S+)', multiLine: true).firstMatch(
-          pubspec.existsSync() ? pubspec.readAsStringSync() : '',
-        )?[1],
+        appName: dartPackage,
       ),
       if (wordList.existsSync()) ...readLeakWordList(wordList),
     ],
@@ -241,6 +244,7 @@ Future<List<Finding>> pcBuildFindings(
       fail(
         e.message,
         why: 'nothing that names a person, a home folder or the project may go to Apple (ADR-0017, section 4).',
+        next: e.next,
       ),
     ];
   } on AssetInputsException catch (e) {
