@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 9, 2026-12-24. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. Draft 3 (2026-12-23) added no run. It answered the questions that work order step 4 raised, corrected the chunk cut (section 10), and recorded the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). Draft 4 (2026-12-23) added no run either. It recorded what is out of scope for good and when the compiler stops the user (section 1), said what the observed files show about the development region and about icons of another size (section 14, questions 36 to 38), corrected section 11 on premultiplied icons, and added twelve entries to the first compare-mode run (section 15). Draft 5 (2026-12-23) added that run (R7). It answered the questions that the run settles (section 14, "Questions answered by the first compare-mode run"), corrected what sections 9 and 10 said about small images, moved cases into scope by the standing rule (section 14, "The decision after R7"), recorded the maintainer's six decisions on what the run left open (section 14, "Six decisions after R7"), planned eight catalogs for Part B's run (section 15), and told the B side what to change (section 14). Draft 6 (2026-12-24) added no run. It recorded two decisions of the maintainer that made rules of draft 5 narrower, about a broken `Contents.json` and about `.PNG` (section 14, "Two corrections to draft 5"), and planned 25 more numbers for Part B's run (section 15). Draft 7 (2026-12-24) added that run (R8): what `actool` does with catalogs 36 to 68, and what Apple's loader does with winCode's files. It moved cases into scope by the standing rule (section 14, "What moves after R8"), recorded the maintainer's decisions of the same day on what that rule does not settle (section 14, "Decisions after R8"), and told the B side what to change for the compiler's version 3 (section 14). Draft 8 (2026-12-24) added no run. It answered the B side's questions about the per-size icon set from the files already observed (section 14, "Questions before the per-size step"), wrote its 19 entries and its four size lists out in full (sections 1 and 9), described a second list that milestone 1 is to support (section 1), recorded what build 21 showed, and planned the third observation run (section 15). This draft adds that run (R9). It answers catalogs 69 to 90 (section 14, "Questions answered by the third observation run") and records the maintainer's decisions about them ("Decisions after R9"). The second per-size list is in scope, with everything about it (sections 1 and 9). Two rules are corrected: what an icon's index is (section 9), and how `actool` cuts a payload into chunks (section 10). Section 12 says what step B, the lzfse encoder, has to give, and section 14 what the B side changes for the compiler's version 4.
+Status: draft 10, 2026-12-24. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. Draft 3 (2026-12-23) added no run. It answered the questions that work order step 4 raised, corrected the chunk cut (section 10), and recorded the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). Draft 4 (2026-12-23) added no run either. It recorded what is out of scope for good and when the compiler stops the user (section 1), said what the observed files show about the development region and about icons of another size (section 14, questions 36 to 38), corrected section 11 on premultiplied icons, and added twelve entries to the first compare-mode run (section 15). Draft 5 (2026-12-23) added that run (R7). It answered the questions that the run settles (section 14, "Questions answered by the first compare-mode run"), corrected what sections 9 and 10 said about small images, moved cases into scope by the standing rule (section 14, "The decision after R7"), recorded the maintainer's six decisions on what the run left open (section 14, "Six decisions after R7"), planned eight catalogs for Part B's run (section 15), and told the B side what to change (section 14). Draft 6 (2026-12-24) added no run. It recorded two decisions of the maintainer that made rules of draft 5 narrower, about a broken `Contents.json` and about `.PNG` (section 14, "Two corrections to draft 5"), and planned 25 more numbers for Part B's run (section 15). Draft 7 (2026-12-24) added that run (R8): what `actool` does with catalogs 36 to 68, and what Apple's loader does with winCode's files. It moved cases into scope by the standing rule (section 14, "What moves after R8"), recorded the maintainer's decisions of the same day on what that rule does not settle (section 14, "Decisions after R8"), and told the B side what to change for the compiler's version 3 (section 14). Draft 8 (2026-12-24) added no run. It answered the B side's questions about the per-size icon set from the files already observed (section 14, "Questions before the per-size step"), wrote its 19 entries and its four size lists out in full (sections 1 and 9), described a second list that milestone 1 is to support (section 1), recorded what build 21 showed, and planned the third observation run (section 15). Draft 9 (2026-12-24) added that run (R9). It answered catalogs 69 to 90 (section 14, "Questions answered by the third observation run") and recorded the maintainer's decisions about them ("Decisions after R9"). It took the second per-size list into scope, with everything about it (sections 1 and 9), and corrected two rules: what an icon's index is (section 9), and how `actool` cuts a payload into chunks (section 10). It said what step B, the lzfse encoder, has to give (section 12), and what the B side changes for the compiler's version 4 (section 14). This draft adds no run. It records three decisions of the maintainer (section 14, "Three decisions after draft 9"): an app icon set with the 25 entries that is not asked for is left out like one with 19 (section 2), the compiler keeps its own chunk cut (section 10), and the message about the `ios` setting of flutter_launcher_icons says "probably" (section 1).
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -174,8 +174,13 @@ So the 25 entries give seven notices, one for each of these. None is given when 
 | It writes `<name>` as the app icon name (`ASSETCATALOG_COMPILER_APPICON_NAME`) | into the project file, from the first build configuration on that is based on an `.xcconfig` file. In Flutter's template (3.47.5) that reaches all three of the app |
 
 - **So** the app asks for `<name>`, and every file that this set names is missing there. The whole set without a file was not tried with `actool`. With one file missing, `actool` leaves that icon out (88), and a single-size set without its file gives an app without an icon (43).
-- **How to recognise it:** an app icon set, not named `AppIcon`, whose `Contents.json` names files, none of which is in its folder, while every one of them is in the `AppIcon.appiconset` beside it. That is enough. The prefix, the number of entries and the name asked for need not be checked: the sign is the same with a dark or tinted icon, and when the project file still asks for `AppIcon`.
-- **What the message says,** in the compiler's words: flutter_launcher_icons was run with `ios: "<name>"`. That setting put the pictures into `AppIcon.appiconset` and only their list into `<name>.appiconset`, so the icon `<name>` has no pictures. **To fix it,** move the files `<name>-*.png` from `AppIcon.appiconset` into `<name>.appiconset`. Then `<name>` is a complete set of the 25 entries, and `AppIcon` is again what it was before.
+- **How to recognise it:** an app icon set, not named `AppIcon`, whose `Contents.json` names files, none of which is in its folder, while every one of them is in the `AppIcon.appiconset` beside it. That is enough for the message below. The prefix, the number of entries and the name asked for need not be checked: the sign is the same with a dark or tinted icon, and when the project file still asks for `AppIcon`.
+- **The sign does not prove the cause.** A set that was copied by hand can look the same, for example when a `Contents.json` was copied into a new set without its pictures. So the message keeps what the compiler sees apart from what it supposes (decision 3 after draft 9).
+- **What the message says,** in the compiler's words:
+  - **As a fact:** the set `<name>` names files, none of them is in its folder, and all of them are in the `AppIcon.appiconset` beside it. So the icon `<name>` has no pictures.
+  - **As a guess, with the word "probably":** flutter_launcher_icons was probably run with `ios: "<name>"`. That setting puts the pictures into `AppIcon.appiconset` and only their list into `<name>.appiconset`. The message never says that the package was run, or that the setting did this here.
+  - **How to fix it:** put the files that the set names into `<name>.appiconset`. Move them, or copy them when `AppIcon` names them too. That is right for both causes.
+- **After a run of the package** the files are `<name>-*.png`, and `AppIcon` does not name them. Once they are moved, `<name>` is a complete set of the 25 entries, and `AppIcon` is again what it was before.
 - **The other way,** `ios: true` and a second run of the package, replaces the pictures of `AppIcon` and sets the name back to it. It leaves the files `<name>-*.png` and the folder `<name>.appiconset` behind, and both keep the catalog out of scope until the user deletes them.
 - **Not a mistake:** `ios: "AppIcon"`. Then pictures and list land in one folder, with the prefix `AppIcon`. A flavor's do as well.
 
@@ -369,14 +374,15 @@ The image set and the colour set produce no loose file and no key in the partial
 
 **With another app icon name** (R7, 14 against K; confirmed): the name takes the place of `AppIcon` everywhere. The loose PNGs are `<name>60x60@2x.png` and `<name>76x76@2x~ipad.png`, with K's bytes. In the partial `Info.plist` the values are `<name>60x60`, `<name>76x76` and `<name>`. In `Assets.car` only the facet, the identifier and the name in the size lists' headers differ.
 
-**An app icon set that is not the one asked for, in the app's catalog,** changes nothing: every file is the one that the catalog gives without it. In scope, in any number. One, two and three were observed (R7, 15; R8, 48; R9, 72). That more of them change nothing either is inferred, and accepted by decision 6 after R8. Each has to be of a kind that was observed:
+**An app icon set that is not the one asked for, in the app's catalog,** changes nothing: every file is the one that the catalog gives without it. In scope, in any number. One, two and three were observed (R7, 15; R8, 48; R9, 72). That more of them change nothing either is inferred, and accepted by decision 6 after R8. Each has to be of one of these kinds:
 - a single-size set, a per-size set with Flutter's 19 entries (48), or a single-size set that names no file (49);
+- a per-size set with the 25 entries of flutter_launcher_icons. No catalog had one that was not asked for, so this is inferred from the 19 entries, and accepted by decision 1 after draft 9. An app with flavors has several, one for each flavor;
 - a single-size set whose PNG is 512 × 512 (50). `actool` does not stop, as it does when that set is the one asked for. It warns about the size, and the compiler does the same. No other wrong size was observed in such a set, so any other is out of scope. None stops the user;
 - a set with the name of an image set (51).
 
-The order of a per-size set's entries does not matter here either (decision 5 after R9).
+In both lists every entry needs its file, with the pixels of section 1's table, and the order of the entries does not matter here either (decision 5 after R9). The compiler says in the log which sets it left out.
 
-Out of scope until observed: such a set with the name of a colour set, one with any other fault, such as a missing file, and a per-size one that names no file (decision 2 before the per-size step, section 14). **So is one with the 25 entries of flutter_launcher_icons:** no catalog had one that was not asked for. An app with flavors has several, one for each flavor, so this waits for the maintainer (section 14, "What still blocks the B side").
+Out of scope until observed: such a set with the name of a colour set, one with any other fault, such as a missing file, and a per-size one that names no file (decision 2 before the per-size step, section 14).
 
 **In a package's catalog,** where no app icon name is asked for, an app icon set is in scope only when it is the only set there (33). Beside other sets it was not observed, and is out of scope. Section 1 says the same.
 
@@ -973,7 +979,7 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 | ⌊height / 2⌋ up to 64 rows, ⌊height / 3⌋ above | 40 rows: it gives 20 and 20 |
 | max(⌊height / 3⌋, as many rows as hold 2,048 pixels), the compiler's rule since R7 | 92 × 60 (R9, the phone's 1x atlas of 80 to 84): it gives 23, 23 and 14. It fits the other 15 sizes |
 
-**What the compiler writes: its rule since R7, unchanged** (decision 5 after R7; section 14, "Decisions after R9"). For a bitmap of `width` × `height` pixels:
+**What the compiler writes: its rule since R7, unchanged** (decision 5 after R7, and decision 2 after draft 9). For a bitmap of `width` × `height` pixels:
   1. rows = max(⌊height ÷ 3⌋, ⌈2,048 ÷ width⌉), with the width in pixels, not the padded row;
   2. when rows is at least the height, the payload is one lzfse stream of all the rows, without `KCBC`. The flag of value 1 is not set, and the third u32 is the stream's length;
   3. otherwise the chunks hold that many rows each, the last one what remains. The flag of value 1 is set, and the third u32 is the number of chunks.
@@ -1557,9 +1563,17 @@ Taken before the results were read, each on the condition that the files do not 
 7. **One file in two entries** (89): in scope, when its pixels fit both.
 8. **Colour icons with transparency** in a per-size set (90): in scope.
 9. **Any other per-size list** is out of scope, and the reason says which entries are missing or extra.
-10. **The set that flutter_launcher_icons makes with `ios: "<name>"`:** out of scope and a probable mistake. The message says what the setting did and how to fix it.
+10. **The set that flutter_launcher_icons makes with `ios: "<name>"`:** out of scope and a probable mistake. The message says what the setting did and how to fix it. Decision 3 after draft 9 changes its words.
 
-**One older decision no longer says what it said.** Decision 5 after R7 gave the compiler the chunk cut that fits every payload observed. R9 shows a payload that it does not fit (section 10). Until the maintainer decides otherwise, the compiler keeps its cut: the pixels are the same under any cut, Apple's loader reads this one, and the bytes of today's files stay as they are.
+**One older decision no longer says what it said.** Decision 5 after R7 gave the compiler the chunk cut that fits every payload observed. R9 shows a payload that it does not fit (section 10). The maintainer has decided that the compiler keeps its cut (below).
+
+### Three decisions after draft 9 (the maintainer, 2026-12-24)
+
+Draft 9 left the first two open. None of the three rests on a new observation.
+
+1. **An app icon set with the 25 entries of flutter_launcher_icons that is not the one asked for** is left out of every file, and the log says so, like one with Flutter's 19 entries (section 2). What speaks for it: sets of 19 entries that are not asked for change nothing (48, 72), and nothing of such a set is stored. It is inferred for the 25.
+2. **The compiler keeps its own chunk cut** (section 10). It is not `actool`'s, and does not become so: the pixels are the same under any cut, Apple's loader reads this one (R8), and the bytes of today's files stay as they are.
+3. **The message about the `ios` setting of flutter_launcher_icons** (section 1). The sign stays as it is: a set with none of its files, all of them in the `AppIcon.appiconset` beside it. But a set copied by hand can look the same, so the message says "probably", and never states as a fact that the package was run.
 
 ### Flutter's default launch image
 
@@ -1587,9 +1601,9 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 
 **Nothing blocks the compiler's version 4,** the per-size set with both lists (below), **or step B,** the lzfse encoder (section 12). R9 showed no new block, layout or TLV type.
 
-**One question is left for the maintainer,** and neither waits for it: whether an app icon set with the 25 entries is ignored when it is not the one asked for (section 2). An app with flavors has one for each flavor. Until it is decided, such a catalog is out of scope. What speaks for it: per-size sets of 19 entries that are not asked for change nothing (48, 72), and nothing of such a set is stored.
+**No question is left for the maintainer.** The two that draft 9 left open are decided ("Three decisions after draft 9"), and "What the B side changes after draft 9" has what follows.
 
-**What goes to the cloud job** is what section 1 leaves out. "The decision after R7", "Six decisions after R7" and "What moves after R8" list what stays out, with the reasons. "Decisions after R8" and "Decisions after R9" have the maintainer's decisions on what those runs left open.
+**What goes to the cloud job** is what section 1 leaves out. "The decision after R7", "Six decisions after R7" and "What moves after R8" list what stays out, with the reasons. "Decisions after R8", "Decisions after R9" and "Three decisions after draft 9" have the maintainer's decisions on what those runs left open.
 
 The B side implements milestone 1 in the order of ADR-0018, section 8: the single-size icon set, image sets and colour sets first, then the per-size icon set.
 
@@ -1645,7 +1659,7 @@ For each accepted input, a test from the rule in this file. For each input that 
 
 ### What the B side changes after R8 (the compiler's version 3)
 
-This list made the compiler's version 3. Where the list after R9, below, says otherwise, that one holds.
+This list made the compiler's version 3. Where a list below says otherwise, that one holds.
 
 By section of this file, as for R7. Each line names a rule, and the section has it in full.
 
@@ -1676,6 +1690,8 @@ By section of this file, as for R7. Each line names a rule, and the section has 
 For each accepted input, a test from the rule in this file. For each input that stays out, a test that it still does, and that the reason names it.
 
 ### What the B side changes after R9 (the compiler's version 4)
+
+This list made the compiler's version 4. Where the list after draft 9, below, says otherwise, that one holds.
 
 By section of this file, as before. Each line names a rule, and the section has it in full. Version 4 is milestone 1's second step, the per-size set with both lists, and the other cases that R9 settled.
 
@@ -1711,6 +1727,18 @@ By section of this file, as before. Each line names a rule, and the section has 
 **Not to change in version 4:** what the compiler does with a missing file in an image set, with two entries at one scale, and with a wrong size in an icon set that is not asked for. R9 says nothing about these.
 
 For each accepted input, a test from the rule in this file. For each input that stays out, a test that it still does, and that the reason names it. For both lists, one test that reads back every key, index, size list and mask of sections 8 and 9.
+
+### What the B side changes after draft 9
+
+**No file changes,** so the compiler's version stays 5. Only a message does.
+
+| Section | Change |
+| --- | --- |
+| 1, the package's `ios` setting | Keep the sign. Change the message: say as a fact only what the compiler sees, say "probably" about flutter_launcher_icons, and tell the user to move the files, or to copy them when `AppIcon` names them too |
+| 2, icon sets not asked for | A per-size one with the 25 entries is left out and logged, like one with the 19. Versions 4 and 5 do so already (ADR-0018, section 3), so the rule of the list above, that such a set stays out of scope, is gone |
+| 10, the chunk cut | Nothing |
+
+Two tests for the message: a set as the package leaves it, and one whose `Contents.json` was copied by hand from `AppIcon`, so that `AppIcon` names the same files. Both get the same words, "probably" among them.
 
 ## 15. The observation runs
 
