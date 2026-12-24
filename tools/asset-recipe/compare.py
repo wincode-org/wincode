@@ -11,6 +11,7 @@ what winCode's catalog compiler made of the same catalog: as `assetutil --info` 
 device class. OUT then holds report.txt, results.json, and actool's files, messages and dumps. README.md says more.
 """
 import argparse
+import base64
 import contextlib
 import hashlib
 import io
@@ -20,10 +21,12 @@ import plistlib
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -138,6 +141,58 @@ def compare_dumps(actool, wincode, whole=None):
 def entries_of(text):
     """The entries of a dump as `assetutil --info` prints it. 1 and 1.0 are one number: a value counts, not how it is written."""
     return json.loads(text, parse_float=lambda digits: int(float(digits)) if float(digits).is_integer() else float(digits))
+
+
+KINDS = ("bvx2", "bvxn", "bvx-")         # the lzfse blocks that winCode writes
+DAMAGED = {"cut in half": "cut.car", **{f"broken {kind}": f"broken-{kind}.car" for kind in KINDS}}     # what --validate-file has to refuse
+
+
+def blocks_of(data, at, end):
+    """The blocks of the lzfse stream from `at` to `end`: each as (kind, its start, the start of its content, its end). The headers
+    are those of Apple's reference implementation (github.com/lzfse/lzfse, src/lzfse_internal.h)."""
+    blocks = []
+    while data[at:at + 4] != b"bvx$":
+        start, kind = at, bytes(data[at:at + 4]).decode("latin-1")
+        raw, packed = struct.unpack_from("<2I", data, at + 4)
+        header, length = {"bvx-": (8, raw), "bvxn": (12, packed)}.get(kind, (0, 0))
+        if kind == "bvx2":
+            fields = struct.unpack_from("<3Q", data, at + 8)
+            header, length = fields[2] & 0xFFFFFFFF, (fields[0] >> 20 & 0xFFFFF) + (fields[1] >> 40 & 0xFFFFF)
+        if not header:
+            raise ValueError(f"no lzfse block that winCode writes at byte {start}: {kind!r}")
+        at += header + length
+        blocks.append((kind, start, start + header, at))
+    if at + 4 != end or not blocks:
+        raise ValueError(f"the lzfse stream does not end at byte {end}")
+    return blocks
+
+
+def bitmaps_of(data):
+    """The bitmaps of an Assets.car that winCode wrote, in the file's order, each with the blocks of its streams
+    (docs/formats/assets-car.md, section 10). ValueError for one that is not as the spec says."""
+    bitmaps, at = [], data.find(b"ISTC")
+    try:
+        while at >= 0:
+            flags, _, _, scale, pixels, _, _, layout = struct.unpack_from("<4I4s3I", data, at + 8)
+            tlvs, _, _, length = struct.unpack_from("<4I", data, at + 168)
+            file, body = bytes(data[at + 40:at + 168]).split(b"\0")[0], at + 184 + tlvs
+            at = body + length
+            if layout == 12:
+                magic, form, compression, count = struct.unpack_from("<4s3I", data, body)
+                if (magic, compression) != (b"MLEC", 4):
+                    raise ValueError(f"the bitmap {file.decode('utf-8', 'replace')} is not in lzfse")
+                body, streams = body + 16, []
+                for _ in range(count if form & 1 else 1):
+                    size = struct.unpack_from("<I", data, body + 16)[0] if form & 1 else count
+                    body += 20 if form & 1 else 0
+                    streams.append(blocks_of(data, body, body + size))
+                    body += size
+                bitmaps.append({"file": file, "scale": scale // 100, "in_set": flags == 16, "chunked": bool(form & 1), "streams": streams,
+                                "form": f"{'grey' if pixels == b' 8AG' else 'colour'}, {'opaque' if form & 2 else 'with transparency'}"})
+            at = data.find(b"ISTC", at)
+    except struct.error as error:
+        raise ValueError(f"the file ends too soon: {error}") from None
+    return bitmaps
 
 
 def call(command, limit):
@@ -388,9 +443,16 @@ class Run:
             changed = name[:-1] + ("Y" if name.endswith("X") else "X")
             return data.replace(name.encode(), changed.encode())
 
-        def broken_stream(data):
-            assert b"bvx-" in data, "winCode's file holds no uncompressed lzfse block to break"
-            return data.replace(b"bvx-", b"bvxX", 1)
+        def broken_blocks():
+            """A copy of winCode's file for each kind of block, with the magic of the first one broken. A kind that no image of the file
+            has is a failure of the control: then nothing was broken."""
+            blocks = [block for bitmap in bitmaps_of(ours.read_bytes()) for stream in bitmap["streams"] for block in stream]
+            first = {kind: start for kind, start, *_ in reversed(blocks)}
+            for kind in KINDS:
+                if kind in first:
+                    copy(f"broken-{kind}", lambda data: data[:first[kind] + 3] + b"X" + data[first[kind] + 4:])
+            missing = [f"no {kind} block" for kind in KINDS if kind not in first]
+            return not missing, missing or "one of each"
         control("same file", "actool's file against itself must be equal, but for its atlases",
                 lambda: equal(self.compare_cars(work / "same-file", theirs, theirs)))
         control("an atlas in winCode's file", "actool's file, which has one, in place of winCode's",
@@ -411,6 +473,7 @@ class Run:
             self.compare_cars(work / "cut", theirs, copy("cut", lambda data: data[:len(data) // 2])), "(dump)", "(entry)"))
         control("one letter changed", "one letter of a name, everywhere in winCode's file", lambda: noticed(
             self.compare_cars(work / "letter", theirs, copy("letter", one_letter)), "Name"))
+        control("a block of each kind to break", "winCode's file must have them, for --validate-file to be asked about", broken_blocks)
         for name, idiom, scale, device in CLASSES:
             if device not in base["devices"]:
                 continue
@@ -425,7 +488,7 @@ class Run:
             control(f"not thinned for {name}", "winCode's whole file in place of its thinned one", not_thinned)
 
         def worth():
-            damaged = {"cut in half": self.validate(work / "cut.car"), "broken stream": self.validate(copy("stream", broken_stream))}
+            damaged = {name: self.validate(work / file) for name, file in DAMAGED.items()}
             good = self.validate(theirs)
             return {"available": good == 0, "on_actools_file": good, "damaged": damaged,
                     "one letter changed": self.validate(work / "letter.car"),
@@ -492,8 +555,7 @@ class Again(Run):
                 self.statuses.update(zip(self.cars(record), (record["validate_file"][side] for side in ("actool", "wincode"))))
         if "damaged" in said:
             self.statuses.update({self.cars({"id": self.plan["controls"]["base"]})[0]: said["on_actools_file"],
-                                  controls / "cut.car": said["damaged"]["cut in half"],
-                                  controls / "stream.car": said["damaged"]["broken stream"],
+                                  **{controls / file: said["damaged"].get(name) for name, file in DAMAGED.items()},
                                   controls / "letter.car": said["one letter changed"]})
 
     def versions(self):
@@ -578,7 +640,7 @@ def validate_line(v):
         return f"this assetutil has no --validate-file that accepts actool's own file (its status: {v['on_actools_file']}): not used"
     letter = f"The copy with one letter changed, which is a whole file with a wrong name: status {v['one letter changed']}."
     if v["relied_on"]:
-        return f"it refused both damaged files ({v['damaged']}), so a file of winCode's that it refuses counts as a difference. {letter}"
+        return f"it refused every damaged file ({v['damaged']}), so a file of winCode's that it refuses counts as a difference. {letter}"
     accepted = ", ".join(name for name, status in v["damaged"].items() if status == 0) or "none, but it gave no clear answer"
     return f"it accepted a damaged file: {accepted}. So it is NOT relied on, and its answers are only listed. {letter}"
 
@@ -619,7 +681,7 @@ def run(prepared, out, actool, assetutil, recipe_path=ac.DEFAULT_RECIPE, limit=6
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Self-test. Seam 1 is compare_dumps(), seam 2 is run() with stand-ins for Apple's tools. No Apple tool is needed.
+# Self-test. Seam 1 is compare_dumps(), seam 2 is run() with stand-ins for Apple's tools, seam 3 is bitmaps_of(). No Apple tool is needed.
 
 FAILURES = []
 
@@ -737,9 +799,58 @@ def test_the_attribute_that_numbers_atlases_is_allowed_only_for_that():
         expect(f"{name}: a difference", sorted(d["field"] for d in got) == sorted(["Key Format"] + want), got)
 
 
+# Three lzfse streams of made-up bytes, one of each kind, as Apple's reference implementation (github.com/lzfse/lzfse) encodes them.
+# Without the last 4 bytes, the end of the stream, each is one block.
+STREAMS = {kind: base64.b64decode(text) for kind, text in {
+    "bvx2": "YnZ4MgAQAACAANACAFkAUI/kkssuhwAglgAAACrMkADPwMVeqigAAgKHhwfTNYkgeHHUHr8AL8AjcD8nAAAAfR6AAgAAAAAAAADAI/J4PCSPx+PxgDwWAAAAAA"
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAZunPjpBnhLfLhypyfp0O+GJPxsWuwnd22YFZxa"
+            "74ZLGO5Df5ogP+WroJAAAAAAAAAAAAoL0FWB3//3v9PXzTr3/ZyuKqVMv6+Xzier1+lwhEmx/qHpVhSX20yyk2H0oSDvnYTHSfemmZ2s9JShtlyV3ZEFU5Ua"
+            "PISRyD922qW73AT7QShNH/IS77EswEMNSwS+JOaRGH6Bm0qpWmzSMr+YWzD1vBZumzJTFy7BKk+noHYnZ4JA==",
+    "bvxn": "YnZ4bngAAAA6AAAA4BgAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnOCjwM+MlJicGAAAAAAAAAGJ2eCQ=",
+    "bvx-": "YnZ4LRAAAAAAAQIDBAUGBwgJCgsMDQ4PYnZ4JA=="}.items()}
+STREAMS["long bvx-"] = b"bvx-" + struct.pack("<I", 64) + bytes(range(64)) + b"bvx$"
+
+
+def rendition(file, scale, *chunks, pixels=b"BGRA", opaque=True, flags=16, layout=12):
+    """One bitmap as winCode's files hold it (docs/formats/assets-car.md, section 10). Each chunk is the kinds of its stream's blocks;
+    one alone stands without the wrapper of a chunk."""
+    streams = [b"".join(STREAMS[kind][:-4] for kind in chunk) + b"bvx$" for chunk in chunks]
+    body = streams[0] if len(streams) == 1 else b"".join(b"KCBC" + struct.pack("<4I", 0, 0, 1, len(s)) + s for s in streams)
+    payload = b"MLEC" + struct.pack("<3I", (len(streams) > 1) + 2 * opaque, 4, len(streams) if len(streams) > 1 else len(body)) + body
+    return b"ISTC" + struct.pack("<5I4s3I", 1, flags, 2, 2, 100 * scale, pixels, 1, 0, layout) + file.encode()[:127].ljust(
+        128, b"\0") + struct.pack("<4I", 12, 1, 0, len(payload)) + struct.pack("<3I", 1006, 4, 1) + payload
+
+
+def test_the_blocks_of_each_bitmap_are_found_by_the_files_own_structure():
+    long = "n" * 130 + ".png"
+    colour = b"ISTC" + struct.pack("<9I", 1, 0, 0, 0, 0, 0, 0, 0, 1009) + b"bvx-".ljust(128, b"\0") + struct.pack("<4I", 0, 1, 0, 8) + b"RLOCbvx-"
+    data = b"BOMStore, and a bvx- that is no block" + rendition("a.png", 2, ["bvx2", "bvx2"], ["bvxn"], ["bvx-"]) + colour + rendition(
+        long, 1, ["bvx-"], pixels=b" 8AG", opaque=False) + rendition("icon.png", 1, ["bvxn"], flags=0)
+    got = bitmaps_of(data)
+    expect("each bitmap, with its file's name as far as the header holds it, its scale, and whether it is an image set's", [
+        (b["file"], b["scale"], b["in_set"]) for b in got] == [(b"a.png", 2, True), (b"n" * 127, 1, True), (b"icon.png", 1, False)], got)
+    expect("its form", [b["form"] for b in got] == ["colour, opaque", "grey, with transparency", "colour, opaque"], got)
+    expect("the kinds of its blocks, stream by stream, each as long as the encoder made it", [[[(kind, end - start) for kind, start, _, end in stream]
+           for stream in b["streams"]] for b in got] == [[[("bvx2", 330)] * 2, [("bvxn", 70)], [("bvx-", 24)]], [[("bvx-", 24)]], [[("bvxn", 70)]]], got)
+    expect("where a block's content starts, behind its header", [data[got[0]["streams"][n][0][2]:][:6] for n in (1, 2)] == [
+        b"\xe0\x18\0\x01\x02\x03", bytes(range(6))], got)
+    expect("whether it is in chunks", [b["chunked"] for b in got] == [True, False, False], got)
+    whole = rendition("a.png", 1, ["bvx2"], ["bvxn", "bvx-"])
+    early = struct.pack("<I", 4) + bytes(4) + b"bvx$" + bytes(8)         # as long as the length and the 16 bytes that it replaces
+    for name, wrong in (("a kind that winCode never writes", whole[:-28] + b"bvx1" + whole[-24:]), ("a stream without its end", whole[:-4] + b"bvx-"),
+                        ("a block that is longer than its stream", whole[:-24] + b"\xff" + whole[-23:]), ("a file that is cut off", whole[:-90]),
+                        ("a stream that ends before its length", whole[:-24] + early + whole[-4:]), ("a stream without a block", rendition("a.png", 1, [])),
+                        ("another compression", whole.replace(b"MLEC" + struct.pack("<2I", 3, 4), b"MLEC" + struct.pack("<2I", 3, 11)))):
+        try:
+            got = bitmaps_of(wrong)
+        except ValueError as error:
+            got = str(error)
+        expect(f"{name}: said, not passed over", isinstance(got, str) and got, got)
+
+
 # Stand-ins for Apple's tools, run as [python, script] so that they need no shell and run on Windows too. A made-up catalog
-# is a stub.json that says what actool makes of it; a made-up Assets.car is JSON: a header, the entries, and the magic of its
-# one stream, which stands for the pixels.
+# is a stub.json that says what actool makes of it; a made-up Assets.car is one line of JSON: a header, the entries, and the CRC of
+# what follows the line. In winCode's that is a bitmap as a real file holds it. Its file's name would mislead a search for blocks.
 STUB_ACTOOL = r'''import json, os, plistlib, sys, time
 mode, args = sys.argv[1], sys.argv[2:]
 if args[:1] == ["--version"]:
@@ -758,14 +869,14 @@ if stub.get("status"):
     sys.exit(stub["status"])
 if stub["entries"]:
     with open(os.path.join(value("--compile"), "Assets.car"), "w") as car:
-        json.dump({"header": stub["header"], "entries": stub["entries"], "stream": "bvx-"}, car)
+        json.dump({"header": stub["header"], "entries": stub["entries"], "tail": 0}, car)
 for name in stub["pngs"]:
     with open(os.path.join(value("--compile"), name), "wb") as png:
         png.write(b"stub png")
 with open(value("--output-partial-info-plist"), "wb") as plist:
     plistlib.dump(stub["plist"], plist)
 '''
-STUB_ASSETUTIL = r'''import json, os, sys
+STUB_ASSETUTIL = r'''import json, os, sys, zlib
 mode, args = sys.argv[1], sys.argv[2:]
 if args == ["--version"]:
     print("stub assetutil 975.2", file=sys.stderr)
@@ -773,12 +884,13 @@ if args == ["--version"]:
 if "--validate-file" in args and mode == "no validate":
     sys.exit("usage: assetutil")
 try:
-    with open(args[-1], encoding="utf-8") as text:
-        car = json.load(text)
+    with open(args[-1], "rb") as file:
+        line, _, tail = file.read().partition(b"\n")
+    car = json.loads(line)
 except ValueError:
     sys.exit(1 if "--validate-file" not in args else 0 if mode == "validate accepts all" else 2)
 if "--validate-file" in args:
-    sys.exit(0 if car["stream"] == "bvx-" or mode == "validate accepts all" else 2)
+    sys.exit(0 if car["tail"] == zlib.crc32(tail) or mode == "validate accepts all" else 2)
 if args[0] == "--info":
     for entry in car["entries"]:
         if mode == "colour blind" and "Color components" in entry:
@@ -806,6 +918,7 @@ ICON = {**IMAGE, "AssetType": "Icon Image", "Compression": "lzfse", "Icon Index"
 ICONS = [ICON, {**ICON, "Idiom": "pad"}]
 PNGS = ["AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png"]
 PLIST = {"CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}}}
+DECOY = "bvx2 bvxn bvx-.png"
 
 
 ONE_AT_A_TIME = threading.Lock()
@@ -852,12 +965,18 @@ class World:
         (folder / "result.json").write_text(json.dumps(result or {"outcome": "compiled"}), encoding="utf-8")
         if entries:
             ours = [{**e, "Compression": "lzfse", "NameIdentifier": n, "SizeOnDisk": 9} for n, e in enumerate(entries, 1)]
-            (folder / "Assets.car").write_text(json.dumps({"header": {**HEADER, "MainVersion": "winCode"}, "entries": ours,
-                                                           "stream": "bvx-"}), encoding="utf-8")
+            self.car(id, rendition(DECOY, 1, ["bvx2"], ["bvxn"], ["bvx-"]), header={**HEADER, "MainVersion": "winCode"}, entries=ours)
         if not result:
             for name in pngs:
                 (folder / name).write_bytes(b"winCode png")
             (folder / "partial-Info.plist").write_bytes(plistlib.dumps(plist or {}))
+
+    def car(self, id, bitmaps=None, **more):
+        """Write winCode's Assets.car of a catalog, or change the one that is there: its bitmaps, or fields of its line."""
+        path = self.prepared / "wincode" / id / "Assets.car"
+        line, _, old = path.read_bytes().partition(b"\n") if path.is_file() else (b"{}", b"", b"")
+        bitmaps = old if bitmaps is None else bitmaps
+        path.write_bytes(json.dumps({**json.loads(line), "tail": zlib.crc32(bitmaps), **more}).encode() + b"\n" + bitmaps)
 
     def add(self, id, entries, wincode=None, kind="bundle", expect="compiled", outcome=None, base=None, stub=None, **entry):
         """One catalog that actool compiles to `entries` and winCode to `wincode` (the same, unless given)."""
@@ -1020,7 +1139,8 @@ def test_every_control_is_noticed_and_reported(w):
     got = {c["id"]: c["noticed"] for c in w.results["controls"]}
     expect("each control ran and was noticed", got == {
         "same file": True, "an atlas in winCode's file": True, "an image missing": True, "an image that differs": True,
-        "a wrong count of removed renditions": True, "an attribute that numbers no atlases": True, "wrong-colour": True, "missing": True, "cut in half": True, "one letter changed": True,
+        "a wrong count of removed renditions": True, "an attribute that numbers no atlases": True, "wrong-colour": True, "missing": True,
+        "cut in half": True, "one letter changed": True, "a block of each kind to break": True,
         "same file, thinned for iPhone 2x": True, "same file, thinned for iPhone 3x": True, "same file, thinned for iPad 2x": True,
         "not thinned for iPhone 2x": True, "not thinned for iPhone 3x": True, "not thinned for iPad 2x": True}, got)
     lines = [l for l in w.report.splitlines() if l.startswith("  noticed")]
@@ -1099,8 +1219,7 @@ def test_thinning_compares_both_thinned_files_for_each_device(w):
     w.add_base()
     w.add("phone-only", [IMAGE, IMAGE_2X], devices=["iphone"])
     w.add("bad", [IMAGE])
-    car = w.prepared / "wincode/bad/Assets.car"
-    car.write_text(json.dumps({**json.loads(car.read_text()), "unthinnable": True}))
+    w.car("bad", unthinnable=True)
     w.go()
     expect("each device class of the catalog is thinned", w.by_id["base"]["thinned"] == ["iPhone 2x", "iPhone 3x", "iPad 2x"]
            and w.by_id["phone-only"]["thinned"] == ["iPhone 2x", "iPhone 3x"], w.by_id["base"].get("thinned"))
@@ -1117,11 +1236,10 @@ def test_thinning_compares_both_thinned_files_for_each_device(w):
 def test_validate_file_is_relied_on_only_when_it_refuses_the_damaged_files(w):
     w.add_base()
     w.add("stream", [IMAGE])
-    car = w.prepared / "wincode/stream/Assets.car"
-    car.write_text(json.dumps({**json.loads(car.read_text()), "stream": "no"}))
+    w.car("stream", tail=0)
     w.go()
     v = w.results["validate_file"]
-    expect("it refuses both damaged files, so it counts", (v["available"], v["relied_on"]) == (True, True), v)
+    expect("it refuses every damaged file, so it counts", (v["available"], v["relied_on"]) == (True, True), v)
     expect("a file of winCode's that it refuses is a difference", w.by_id["stream"]["validate_file"] == {"actool": 0, "wincode": 2}
            and [d["field"] for d in w.by_id["stream"]["differences"]] == ["(validate-file)"], w.by_id["stream"])
     w.go(mode="validate accepts all")
@@ -1131,6 +1249,23 @@ def test_validate_file_is_relied_on_only_when_it_refuses_the_damaged_files(w):
     w.go(mode="no validate")
     expect("an assetutil without the option: said so, and the run is not broken", w.status == 0
            and w.results["validate_file"]["available"] is False and "this assetutil has no --validate-file" in w.report, w.report)
+
+
+@world
+def test_a_block_of_each_kind_is_broken_and_none_is_passed_over(w):
+    w.go()
+    v, sound = w.results["validate_file"], (w.prepared / "wincode/base/Assets.car").read_bytes()
+    expect("--validate-file was asked about the file cut in half, and about one with a broken block of each kind", v["damaged"] == {
+        "cut in half": 2, "broken bvx2": 2, "broken bvxn": 2, "broken bvx-": 2}, v)
+    for kind in ("bvx2", "bvxn", "bvx-"):
+        broken = (w.out / f"controls/broken-{kind}.car").read_bytes()
+        expect(f"the {kind} copy differs in that block's magic alone, not where its file's name looks like one", len(broken) == len(sound) and [
+            i for i, (a, b) in enumerate(zip(sound, broken)) if a != b] == [sound.rindex(kind.encode()) + 3], broken)
+    for kind in ("bvx2", "bvxn", "bvx-"):
+        w.car("base", rendition(DECOY, 1, *([other] for other in KINDS if other != kind)))
+        w.go()
+        expect(f"a base without a {kind} block: exit 4, and the control says so", w.status == 4 and any(
+            "NOT NOTICED  a block of each kind to break" in line and f"no {kind} block" in line for line in w.report.splitlines()), w.report)
 
 
 @world
@@ -1269,7 +1404,8 @@ def test_the_command_line(w):
 
 TESTS = [test_an_atlas_that_only_actool_has_is_allowed_and_listed, test_the_attribute_that_numbers_atlases_is_allowed_only_for_that,
          test_the_count_of_removed_renditions_is_allowed_only_when_it_is_true_of_each_file, test_only_the_named_fields_may_differ, test_every_other_field_counts_and_is_reported_with_both_values,
-         test_a_missing_or_an_extra_entry_is_named, test_a_run_whose_catalogs_are_equal_passes_and_keeps_actools_files,
+         test_a_missing_or_an_extra_entry_is_named,
+         test_the_blocks_of_each_bitmap_are_found_by_the_files_own_structure, test_a_run_whose_catalogs_are_equal_passes_and_keeps_actools_files,
          test_what_the_atlases_explain_is_listed_and_is_no_failure,
          test_the_attribute_stays_allowed_in_a_thinned_file_that_has_lost_its_second_atlas,
          test_a_difference_is_reported_with_the_catalog_the_entry_the_field_and_both_values,
@@ -1281,6 +1417,7 @@ TESTS = [test_an_atlas_that_only_actool_has_is_allowed_and_listed, test_the_attr
          test_an_encoding_that_differs_is_recorded_and_is_no_difference, test_a_broken_run_still_says_what_differs,
          test_thinning_compares_both_thinned_files_for_each_device,
          test_validate_file_is_relied_on_only_when_it_refuses_the_damaged_files,
+         test_a_block_of_each_kind_is_broken_and_none_is_passed_over,
          test_the_results_name_the_runner_and_the_tools, test_another_actool_stops_the_run_before_anything_is_compiled,
          test_a_folder_that_is_not_as_it_was_sealed_stops_the_run, test_the_results_are_saved_after_each_catalog,
          test_a_catalog_out_of_scope_is_observed_and_not_compared, test_a_scope_that_is_not_the_specs_is_reported,
