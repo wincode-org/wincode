@@ -45,10 +45,12 @@ def entry_name(entry):
     return ", ".join([name] + extra)
 
 
-# actool packs small images into atlases, and winCode never does. That explains two differences, and only these two.
+# actool packs small images into atlases, and winCode never does. That explains three differences, and only these three.
 ATLAS_ALLOWED = "actool packs images into atlases and winCode does not; every image of one has an entry of its own, which is compared"
 REMOVED_ALLOWED = "each count is true of its own file, so the files' other entries say whether it matters"
+NUMBERS_ALLOWED = "the attribute only numbers actool's atlases of one scale and idiom, and winCode has none"
 REMOVED = re.compile(r"<removed (\d+|none)>")
+NUMBER = "kCRThemeDimension1Name"       # in the header's "Key Format"; an entry that is not number 0 has it as "Dimension1"
 
 
 def is_atlas(entry):
@@ -58,6 +60,19 @@ def is_atlas(entry):
 def counting(differences):
     """The differences that count: all but those that the rule for atlases allows."""
     return [d for d in differences if "allowed" not in d]
+
+
+def only_numbers_atlases(actool, wincode):
+    """Whether the key formats of two dumps differ by the attribute that numbers atlases and by nothing else, and it does only
+    that: actool's atlases of each scale and idiom are numbered from 0 up, one scale and idiom has at least two, and no other
+    entry of either file has a number."""
+    theirs, ours = (dump[0].get("Key Format", []) for dump in (actool, wincode))
+    numbers = {}
+    for atlas in filter(is_atlas, actool[1:]):
+        numbers.setdefault((atlas.get("Scale"), atlas.get("Idiom")), []).append(atlas.get("Dimension1", 0))
+    return (NUMBER in theirs and [name for name in theirs if name != NUMBER] == ours and any(len(n) > 1 for n in numbers.values())
+            and all(sorted(n) == list(range(len(n))) for n in numbers.values())
+            and not any("Dimension1" in e for e in actool[1:] + wincode[1:] if not is_atlas(e)))
 
 
 def compare_removed(actool, wincode, whole):
@@ -83,7 +98,8 @@ def compare_dumps(actool, wincode, whole=None):
     like it on the other side is reported whole, as the field "(entry)".
 
     An atlas is reported as the field "(atlas)", also when both files have the same one. One of actool's is allowed: it has
-    the key "allowed", with the reason, and so has the number of removed renditions of two thinned files (compare_removed)."""
+    the key "allowed", with the reason. So has the number of removed renditions of two thinned files (compare_removed), and the
+    attribute that numbers atlases, when nothing else in the header counts (only_numbers_atlases)."""
     def seen(entry):
         return {field: json.dumps(value, sort_keys=True) for field, value in entry.items() if field not in MAY_DIFFER}
 
@@ -93,6 +109,8 @@ def compare_dumps(actool, wincode, whole=None):
                 for field in sorted(x.keys() | y.keys()) if x.get(field) != y.get(field)]
     theirs, ours, removed = compare_removed(actool, wincode, whole)
     differences, left, right = fields("header", theirs, ours) + removed, [], [e for e in wincode[1:] if not is_atlas(e)]
+    if [d["field"] for d in counting(differences)] == ["Key Format"] and only_numbers_atlases(actool, wincode):
+        counting(differences)[0]["allowed"] = NUMBERS_ALLOWED
     differences += [{**difference(entry_name(e), "(atlas)", e, None), "allowed": ATLAS_ALLOWED} for e in actool[1:] if is_atlas(e)]
     differences += [difference(entry_name(e), "(atlas)", None, e) for e in wincode[1:] if is_atlas(e)]
     for entry in actool[1:]:
@@ -285,9 +303,11 @@ class Run:
             if not any(d["field"] == "(dump)" for d in found):
                 dumps = self.kept_dumps(self.out / catalog["id"])
                 record["stored_as"], before = self.stored_as(dumps), [len(dump) - 1 for dump in dumps]
-            whole = [{**d, "entry": f"thinned for {c[0]}: {d['entry']}"} for c in classes for d in found]
+            # What the whole file already showed is not said again. A thinned file keeps the whole file's key format, also when
+            # the atlases that it numbers are gone, so the whole file is what says whether that is allowed.
+            whole = [(f"thinned for {c[0]}: {d['entry']}", d["field"], d["actool"], d["wincode"]) for c in classes for d in found]
             found += [d for d in self.compare_thinned(self.out / catalog["id"] / "thinned", theirs, ours, classes, before)
-                      if d not in whole]          # what the whole file already showed is not said again
+                      if (d["entry"], d["field"], d["actool"], d["wincode"]) not in whole]
         record["differences"] += counting(found)
         record["allowed"] = [d for d in found if "allowed" in d]
 
@@ -345,6 +365,24 @@ class Run:
                 found.append(noticed(compare_dumps(left, right, whole), "ThinningParameters, removed"))
             return all(hit for hit, _ in found), [d for _, ds in found for d in ds]
 
+        def numbering():
+            """The attribute that numbers atlases, in a copy of actool's dump where it does that, which is allowed, and in
+            copies where it does something else, each of which must be noticed."""
+            left, right = self.kept_dumps(self.out / base["id"])
+            header = {**left[0], "Key Format": [n for n in left[0]["Key Format"] if n != NUMBER] + [NUMBER]}
+            plain = [{field: value for field, value in e.items() if field != "Dimension1"} for e in left[1:]]
+            atlas, others = next(filter(is_atlas, plain)), [e for e in plain if not is_atlas(e)]
+            second = {**atlas, "Dimension1": 1}
+
+            def counts(*dump):
+                return "Key Format" in [d["field"] for d in counting(compare_dumps(list(dump), right))]
+            missed = [what for what, noticed in {
+                "two atlases, numbered: must be allowed": not counts(header, *others, atlas, second),
+                "one atlas": counts(header, *others, atlas), "two of one number": counts(header, *others, atlas, atlas),
+                "an image that uses it too": counts(header, {**others[0], "Dimension1": 1}, *others[1:], atlas, second),
+                "another header field that differs": counts({**header, "Platform": "another"}, *others, atlas, second)}.items() if not noticed]
+            return not missed, missed or "noticed in each of 4 copies, and allowed in the one where it numbers two atlases"
+
         def one_letter(data):
             name = json.loads((self.out / base["id"] / "actool/assetutil-info.json").read_text(encoding="utf-8"))[1]["Name"]
             changed = name[:-1] + ("Y" if name.endswith("X") else "X")
@@ -363,6 +401,8 @@ class Run:
                 lambda: each_image(lambda entry: [{**entry, "PixelWidth": entry["PixelWidth"] + 1}], "PixelWidth"))
         control("a wrong count of removed renditions", "more than the file ever had, in winCode's thinned dumps",
                 wrong_count)
+        control("an attribute that numbers no atlases", "actool's key format with the atlases' number, which does something else",
+                numbering)
         for changed in self.plan["controls"]["changed"]:
             car = self.prepared / "wincode" / changed["id"] / "Assets.car"
             control(changed["id"], changed["what"],
@@ -673,6 +713,30 @@ def test_the_count_of_removed_renditions_is_allowed_only_when_it_is_true_of_each
     expect("another thinning parameter is a difference", [d["field"] for d in got] == ["ThinningParameters"], got)
 
 
+def test_the_attribute_that_numbers_atlases_is_allowed_only_for_that():
+    theirs = {**HEADER, "Key Format": ["kCRThemeScaleName", "kCRThemeDimension1Name"]}
+    second, pad = {**ATLAS, "Dimension1": 1}, {**ATLAS, "Idiom": "pad"}
+    got = [d for d in compare_dumps([theirs, IMAGE, ATLAS, second], [HEADER, IMAGE]) if d["field"] != "(atlas)"]
+    expect("two atlases of one scale and idiom, numbered 0 and 1: listed as allowed, with both lists", [(d["entry"], d["field"],
+           d["actool"], d["wincode"], bool(d.get("allowed"))) for d in got] == [("header", "Key Format", theirs["Key Format"],
+           HEADER["Key Format"], True)], got)
+    got = counting(compare_dumps([theirs, IMAGE, pad, {**second, "Name": "another"}, ATLAS], [HEADER, IMAGE]))
+    expect("each scale and idiom counts for itself, and the name does not matter", got == [], got)
+    ours, more = [HEADER, IMAGE], ["kCRThemeScaleName", "kCRThemeSubtypeName", "kCRThemeDimension1Name"]
+    for name, left, right, want in [
+            ("no atlas", [theirs, IMAGE], ours, []), ("one atlas alone", [theirs, IMAGE, ATLAS], ours, []),
+            ("one atlas for each scale", [theirs, IMAGE, *ATLASES], ours, []),
+            ("two atlases of one number", [theirs, IMAGE, ATLAS, ATLAS], ours, []),
+            ("a number left out", [theirs, IMAGE, ATLAS, {**ATLAS, "Dimension1": 2}], ours, []),
+            ("an image that uses it as well", [theirs, {**IMAGE, "Dimension1": 1}, ATLAS, second], ours, ["Dimension1"]),
+            ("such an image in both files", [theirs, {**IMAGE, "Dimension1": 1}, ATLAS, second], [HEADER, {**IMAGE, "Dimension1": 1}], []),
+            ("another attribute that only actool's file has", [{**theirs, "Key Format": more}, IMAGE, ATLAS, second], ours, []),
+            ("another header field that differs", [{**theirs, "PlatformVersion": "16.0"}, IMAGE, ATLAS, second], ours, ["PlatformVersion"]),
+            ("the attribute in winCode's file alone", [HEADER, IMAGE, ATLAS, second], [theirs, IMAGE], [])]:
+        got = counting(compare_dumps(left, right))
+        expect(f"{name}: a difference", sorted(d["field"] for d in got) == sorted(["Key Format"] + want), got)
+
+
 # Stand-ins for Apple's tools, run as [python, script] so that they need no shell and run on Windows too. A made-up catalog
 # is a stub.json that says what actool makes of it; a made-up Assets.car is JSON: a header, the entries, and the magic of its
 # one stream, which stands for the pixels.
@@ -878,6 +942,16 @@ def test_what_the_atlases_explain_is_listed_and_is_no_failure(w):
 
 
 @world
+def test_the_attribute_stays_allowed_in_a_thinned_file_that_has_lost_its_second_atlas(w):
+    header = {**HEADER, "Key Format": HEADER["Key Format"] + ["kCRThemeDimension1Name"]}
+    w.add("numbered", [IMAGE, IMAGE_2X, ATLAS, {**ATLAS, "Dimension1": 1}, {**ATLAS, "Scale": 2}], wincode=[IMAGE, IMAGE_2X],
+          stub={"header": header})
+    w.go()
+    got = [d["entry"] for d in w.by_id["numbered"]["allowed"] if d["field"] == "Key Format"]
+    expect("it is said once, of the whole file, and the run passes", w.status == 0 and got == ["header"], w.report)
+
+
+@world
 def test_a_difference_is_reported_with_the_catalog_the_entry_the_field_and_both_values(w):
     w.add_base()
     w.add("off", [COLOUR, IMAGE], wincode=[COLOUR, {**IMAGE, "PixelWidth": 47}])
@@ -946,7 +1020,7 @@ def test_every_control_is_noticed_and_reported(w):
     got = {c["id"]: c["noticed"] for c in w.results["controls"]}
     expect("each control ran and was noticed", got == {
         "same file": True, "an atlas in winCode's file": True, "an image missing": True, "an image that differs": True,
-        "a wrong count of removed renditions": True, "wrong-colour": True, "missing": True, "cut in half": True, "one letter changed": True,
+        "a wrong count of removed renditions": True, "an attribute that numbers no atlases": True, "wrong-colour": True, "missing": True, "cut in half": True, "one letter changed": True,
         "same file, thinned for iPhone 2x": True, "same file, thinned for iPhone 3x": True, "same file, thinned for iPad 2x": True,
         "not thinned for iPhone 2x": True, "not thinned for iPhone 3x": True, "not thinned for iPad 2x": True}, got)
     lines = [l for l in w.report.splitlines() if l.startswith("  noticed")]
@@ -962,6 +1036,19 @@ def test_a_control_that_passes_makes_the_run_broken(w):
         expect(f"assetutil that is '{mode}': exit 4, the verdict broken, and the control named", w.status == 4
                and w.results["verdict"] == "broken" and noticed[control] is False
                and "BROKEN" in w.report.splitlines()[0] and f"NOT NOTICED  {control}" in w.report, (w.status, noticed))
+
+
+@world
+def test_a_rule_for_the_atlases_number_that_is_too_wide_or_too_narrow_makes_the_run_broken(w):
+    rule = only_numbers_atlases
+    try:
+        for name, answer, missed in (("allows everything", True, "one atlas"), ("allows nothing", False, "must be allowed")):
+            globals()["only_numbers_atlases"] = lambda actool, wincode: answer
+            w.go()
+            line = next((l for l in w.report.splitlines() if "NOT NOTICED  an attribute that numbers" in l), "")
+            expect(f"a rule that {name}: broken, and the control says which copy", w.status == 4 and missed in line, w.report)
+    finally:
+        globals()["only_numbers_atlases"] = rule
 
 
 @world
@@ -1131,7 +1218,8 @@ def test_a_base_without_an_atlas_makes_the_run_broken(w):
     stub.write_text(json.dumps({**made, "entries": [e for e in made["entries"] if not is_atlas(e)]}), encoding="utf-8")
     w.go()
     expect("without one, the rule for atlases is not proven: broken, and the control named", w.status == 4
-           and "NOT NOTICED  an atlas in winCode's file" in w.report and w.report.count("NOT NOTICED") == 1, w.report)
+           and "NOT NOTICED  an atlas in winCode's file" in w.report and "NOT NOTICED  an attribute that numbers" in w.report
+           and w.report.count("NOT NOTICED") == 2, w.report)
 
 
 @world
@@ -1179,14 +1267,16 @@ def test_the_command_line(w):
     expect("seal writes the list of files", status == 0 and (w.prepared / "sealed.json").is_file(), text + error)
 
 
-TESTS = [test_an_atlas_that_only_actool_has_is_allowed_and_listed,
+TESTS = [test_an_atlas_that_only_actool_has_is_allowed_and_listed, test_the_attribute_that_numbers_atlases_is_allowed_only_for_that,
          test_the_count_of_removed_renditions_is_allowed_only_when_it_is_true_of_each_file, test_only_the_named_fields_may_differ, test_every_other_field_counts_and_is_reported_with_both_values,
          test_a_missing_or_an_extra_entry_is_named, test_a_run_whose_catalogs_are_equal_passes_and_keeps_actools_files,
          test_what_the_atlases_explain_is_listed_and_is_no_failure,
+         test_the_attribute_stays_allowed_in_a_thinned_file_that_has_lost_its_second_atlas,
          test_a_difference_is_reported_with_the_catalog_the_entry_the_field_and_both_values,
          test_one_number_written_in_two_ways_is_one_number,
          test_other_files_and_the_partial_plist_count, test_one_failing_catalog_never_hides_the_others,
          test_every_control_is_noticed_and_reported, test_a_control_that_passes_makes_the_run_broken,
+         test_a_rule_for_the_atlases_number_that_is_too_wide_or_too_narrow_makes_the_run_broken,
          test_controls_that_cannot_run_make_the_run_broken, test_a_base_that_cannot_be_judged_does_not_spoil_the_others,
          test_an_encoding_that_differs_is_recorded_and_is_no_difference, test_a_broken_run_still_says_what_differs,
          test_thinning_compares_both_thinned_files_for_each_device,
