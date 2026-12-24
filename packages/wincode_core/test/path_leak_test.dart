@@ -373,6 +373,19 @@ void main() {
       }
     });
 
+    test("says what to do, and where the remote's name may stay", () {
+      String next(LeakKind kind) =>
+          PathLeakException(PathLeakReport([LeakFinding('f', kind, 1)], {}))
+              .next;
+      for (final kind in LeakKind.values) {
+        expect(next(kind), contains('take it out'), reason: kind.name);
+      }
+      const allowed = 'the bundle ID, the display name, the bundle name';
+      expect(next(LeakKind.remoteName), contains(allowed));
+      expect(next(LeakKind.projectName), contains(allowed));
+      expect(next(LeakKind.userName), isNot(contains(allowed)));
+    });
+
     test('lists 25 and counts the rest', () {
       final files = {
         for (var i = 0; i < 30; i++) 'file$i': file('${home}jdoe/x'),

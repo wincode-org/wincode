@@ -49,6 +49,7 @@ class PcBuildRequest {
     required this.assetStore,
     required this.recipeSha256,
     required this.hashes,
+    this.dartPackage,
     this.leakWords = const [],
     this.info = const {},
     this.catalogCompiler = false,
@@ -89,6 +90,9 @@ class PcBuildRequest {
   /// The SHA-256 of the recipe of the asset job (`tools/asset-recipe/recipe.json`, [assetRecipeSha256]).
   final String recipeSha256;
   final ArtifactHashes hashes;
+
+  /// The app's Dart package name, which `App` holds in the names of its libraries.
+  final String? dartPackage;
 
   /// The words of the path-leak check: the PC's (`pcLeakWords`) and those of the optional list.
   final List<LeakWord> leakWords;
@@ -780,7 +784,11 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     }
     parts.addAll([?compiled, ?catalogs]);
 
-    final report = checkPartLeaks(parts, r.leakWords);
+    final report = checkPartLeaks(
+      parts,
+      r.leakWords,
+      dartPackage: r.dartPackage,
+    );
     requireNoPathLeaks(report);
 
     final ipa = File('${f.out.path}/unsigned.ipa');

@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'asset_inputs.dart' show AssetInputsException;
 import 'asset_resources.dart';
 import 'path_leak.dart';
+import 'plist.dart';
 import 'zip.dart';
 import 'zip_writer.dart';
 
@@ -416,7 +417,17 @@ ManifestCheck verifyIpaAgainstManifest(ZipArchive zip, BuildManifest manifest) {
 ///
 /// The catalog compiler's files name winCode, which made them (ADR-0018, section 2). So in those files, and in no other, a
 /// project folder or a git remote called `wincode` is no leak: that is winCode's own repository, or a copy of it.
-PathLeakReport checkPartLeaks(List<AppPart> parts, List<LeakWord> words) {
+///
+/// The name of the project's git remote may be part of a name that the app declares, as `myapp` is of `com.company.myapp`.
+/// It is no leak there: in the bundle ID, the display name, the bundle name and the URL types of `Info.plist`, and in
+/// [dartPackage], the app's Dart package, where `App` names one of its libraries. Anywhere else it is one, and so is a
+/// declared value that is a path or an address. That goes for the project folder's name too when it is the remote's. Every
+/// other word is looked for in every file as it is.
+PathLeakReport checkPartLeaks(
+  List<AppPart> parts,
+  List<LeakWord> words, {
+  String? dartPackage,
+}) {
   PathLeakReport check(Iterable<AppPart> parts, List<LeakWord> words) {
     final files = {
       for (final p in parts)
@@ -430,7 +441,36 @@ PathLeakReport checkPartLeaks(List<AppPart> parts, List<LeakWord> words) {
   }
 
   bool compiled(AppPart p) => p.producer == Producer.catalogCompiler;
-  final others = check(parts.where((p) => !compiled(p)), words);
+  bool declares(AppPart p) =>
+      p.producer == Producer.infoPlist || p.producer == Producer.appSnapshot;
+  // The remote's name, and the project's folder when it has that name, as a clone has.
+  final remotes = {
+    for (final word in words)
+      if (word.kind == LeakKind.remoteName) word.text.trim().toLowerCase(),
+  };
+  bool ofTheRemote(LeakWord word) =>
+      const {LeakKind.remoteName, LeakKind.projectName}.contains(word.kind) &&
+      remotes.contains(word.text.trim().toLowerCase());
+  final others = check(parts.where((p) => !compiled(p) && !declares(p)), words);
+  // A file that declares names twice: as it is, for all but the remote's name, and for that name without what it declares.
+  final declaring = check(parts.where(declares), [
+    for (final word in words)
+      if (!ofTheRemote(word)) word,
+  ]);
+  final undeclared = {
+    for (final p in parts.where(declares))
+      for (final file in p.files)
+        ...p.producer == Producer.infoPlist
+            ? _undeclaredValues(file)
+            : {file.path: _withoutLibrariesOf(dartPackage, file.read())},
+  };
+  // With every word, so that none of them is shown in the name of a key.
+  final names = checkPathLeaks(
+    undeclared.keys,
+    (name) => undeclared[name]!,
+    words: words,
+  );
+  final nameKinds = {for (final word in words.where(ofTheRemote)) word.kind};
   final own = check(parts.where(compiled), [
     for (final word in words)
       if (word.text.trim().toLowerCase() != 'wincode' ||
@@ -441,10 +481,80 @@ PathLeakReport checkPartLeaks(List<AppPart> parts, List<LeakWord> words) {
         word,
   ]);
   return PathLeakReport(
-    [...others.findings, ...own.findings],
-    {...others.inBuildFolder, ...own.inBuildFolder},
+    [
+      ...others.findings,
+      ...declaring.findings,
+      ...names.findings.where((f) => nameKinds.contains(f.kind)),
+      ...own.findings,
+    ],
+    {...others.inBuildFolder, ...declaring.inBuildFolder, ...own.inBuildFolder},
   );
 }
+
+/// What the app's `Info.plist`, [file], holds besides the app's own names in the keys that declare them: each other key
+/// with its value, by the name that a finding gives it. A file that is not exactly its values, as [writePlist] writes
+/// them, comes back whole.
+Map<String, Uint8List> _undeclaredValues(AppFile file) {
+  final bytes = file.read();
+  final Object? values;
+  try {
+    values = parsePlistBytes(bytes);
+  } on FormatException {
+    return {file.path: bytes};
+  }
+  if (values is! PlistMap ||
+      writePlist(values) != utf8.decode(bytes, allowMalformed: true)) {
+    return {file.path: bytes};
+  }
+  return {
+    for (final MapEntry(:key, :value) in values.entries)
+      '${file.path}, key $key': utf8.encode(
+        writePlist({key: _withoutNames(key, value)}),
+      ),
+  };
+}
+
+/// [snapshot], the app's `App`, without the start of each URI of a library of [dartPackage], `package:<name>/`.
+Uint8List _withoutLibrariesOf(String? dartPackage, Uint8List snapshot) =>
+    dartPackage == null
+    ? snapshot
+    : latin1.encode(
+        latin1.decode(snapshot).replaceAll('package:$dartPackage/', '\x00'),
+      );
+
+/// [value] of [key] in an `Info.plist` without the app's own names, where [key] declares them: the bundle ID, the display
+/// name, the bundle name, and the name and the schemes of each URL type.
+Object? _withoutNames(String key, Object? value) => switch ((key, value)) {
+  (
+    'CFBundleIdentifier' || 'CFBundleDisplayName' || 'CFBundleName',
+    final String name,
+  )
+      when _isName(name) =>
+    '',
+  ('CFBundleURLTypes', final List<Object?> types) => [
+    for (final type in types)
+      if (type is PlistMap)
+        {
+          for (final MapEntry(:key, :value) in type.entries)
+            key: switch ((key, value)) {
+              ('CFBundleURLName', final String name) when _isName(name) => '',
+              ('CFBundleURLSchemes', final List<Object?> schemes) => [
+                for (final scheme in schemes)
+                  if (scheme is! String || !_isName(scheme)) scheme,
+              ],
+              _ => value,
+            },
+        }
+      else
+        type,
+  ],
+  _ => value,
+};
+
+/// Whether [value] is a name, and not a path or an address: it has no slash, backslash or at sign, and no `.git` at its
+/// end.
+bool _isName(String value) =>
+    !RegExp(r'[/\\@]|\.git$', caseSensitive: false).hasMatch(value.trim());
 
 bool _isCatalog(String path) => path.toLowerCase().endsWith('.car');
 
