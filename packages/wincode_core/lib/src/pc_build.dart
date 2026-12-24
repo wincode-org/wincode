@@ -53,6 +53,7 @@ class PcBuildRequest {
     this.leakWords = const [],
     this.info = const {},
     this.catalogCompiler = false,
+    this.publicRepositoryName = false,
     required this.run,
     this.host = runProcess,
     this.log,
@@ -103,6 +104,9 @@ class PcBuildRequest {
   /// Whether the catalog compiler makes the app's own catalog when that is in scope (ADR-0018, section 3). Without it, the
   /// cloud job makes every catalog.
   final bool catalogCompiler;
+
+  /// Whether the user says that the repository's name is public, for the path-leak check ([checkPartLeaks]).
+  final bool publicRepositoryName;
 
   /// Runs a program inside WSL2 (paths as WSL2 sees them).
   final RunProcess run;
@@ -788,6 +792,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       parts,
       r.leakWords,
       dartPackage: r.dartPackage,
+      publicRepositoryName: r.publicRepositoryName,
     );
     requireNoPathLeaks(report);
 

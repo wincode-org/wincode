@@ -44,7 +44,15 @@ Future<List<Finding>> pcBuildFindings(
   bool? isWindows,
   PcBuildFolders? folders,
 }) async {
-  final findings = <Finding>[Finding.info('lane', 'lane pc: $pcLaneLicence')];
+  final findings = <Finding>[
+    Finding.info('lane', 'lane pc: $pcLaneLicence'),
+    if (config.publicRepositoryName)
+      Finding.info(
+        'public-repository-name',
+        "public_repository_name is on: the name of the project's git remote may stand on its own in any file of the "
+            'app. Its address and any path that holds it still stop the build',
+      ),
+  ];
   Finding fail(
     String message, {
     String? why,
@@ -208,6 +216,7 @@ Future<List<Finding>> pcBuildFindings(
     host: host,
     log: progress.writeln,
     catalogCompiler: config.catalogCompiler,
+    publicRepositoryName: config.publicRepositoryName,
     // Said at once, and listed before whatever the build ends with.
     warn: (line) {
       progress.writeln(line);

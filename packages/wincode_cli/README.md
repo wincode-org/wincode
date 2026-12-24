@@ -85,7 +85,7 @@ workflow: example-org/example-app/.github/workflows/wincode-ios.yml@main
 output: build/wincode
 ```
 
-`bundle_id` and `team_id` are required, and `output` defaults to `build/wincode`. Every value must be text, except those of `workflow_inputs` (a map) and `catalog_compiler`. An unknown key is refused, and so is a key whose name looks like a secret; messages name the key, never its value. `loadConfig` reads and checks the file; `preflight` reads it, and `init` writes it and checks what it writes with `parseConfig`.
+`bundle_id` and `team_id` are required, and `output` defaults to `build/wincode`. Every value must be text, except those of `workflow_inputs` (a map), `catalog_compiler` and `public_repository_name`. An unknown key is refused, and so is a key whose name looks like a secret; messages name the key, never its value. `loadConfig` reads and checks the file; `preflight` reads it, and `init` writes it and checks what it writes with `parseConfig`.
 
 A flat file may also hold `flavor`, `configuration` (which defaults to `Release-<flavor>`, or `Release`), `workflow_inputs`, `credentials`, and the four keys of `build` (ADR-0015, section 2):
 
@@ -96,7 +96,13 @@ A flat file may also hold `flavor`, `configuration` (which defaults to `Release-
 | `flutter_version` | The Flutter release that builds the app, as `flutter/flutter` tags it: `3.47.7`, or `3.48.0-0.1.pre`. `build` needs it |
 | `min_xcode_version` | The oldest Xcode that may build the app, in quotes: `"26.0"`. `build` needs it |
 
-Two keys are for the pure lane (`build --lane pc`, below): `lane` (`mac` or `pc`), and `catalog_compiler`: `true` or `false`, without quotes.
+Three keys are for the pure lane (`build --lane pc`, below):
+
+| Key | What it is |
+| --- | --- |
+| `lane` | Who makes the unsigned IPA: `mac` (the default) or `pc` |
+| `catalog_compiler` | `true` or `false`, without quotes: whether winCode's catalog compiler makes the app's own asset catalog when it is in scope. Off by default |
+| `public_repository_name` | `true` or `false`, without quotes: whether the name of the project's git repository is public, so that it may stand in the app. Off by default |
 
 `init`, `sign`, `preflight` and `upload` work without `flutter_version` and `min_xcode_version`; `build` stops without them (`flutter-version-missing`, `min-xcode-missing`, 78). Everything else about a flat file is as it was.
 
@@ -119,7 +125,7 @@ apps:
 ```
 
 - A file with `apps` holds only `apps` and `defaults` at the top level; the flat file stays valid and is loaded as one app without a name.
-- `defaults` may hold `team_id`, `entitlements`, `workflow`, `workflow_inputs`, `credentials`, `build_name`, `target`, `flutter_version`, `min_xcode_version`, `lane` and `catalog_compiler`. An app's own value replaces a default whole. `bundle_id`, `flavor`, `configuration`, `profile` and `output` are per app.
+- `defaults` may hold `team_id`, `entitlements`, `workflow`, `workflow_inputs`, `credentials`, `build_name`, `target`, `flutter_version`, `min_xcode_version`, `lane`, `catalog_compiler` and `public_repository_name`. An app's own value replaces a default whole. `bundle_id`, `flavor`, `configuration`, `profile` and `output` are per app.
 - Every app needs `bundle_id`, `team_id` and `credentials` (the name of a credentials reference; no command reads one yet). `output` defaults to `build/wincode/<app>`.
 - An app name and a credentials reference have 3 to 32 lower-case letters, digits and hyphens, start with a letter and end with a letter or digit, and are not an ordinary word (`build`, `key`, `app`, `release`, ... `reservedNames` in `lib/src/config.dart` has the list), a Windows device name or the shape of a placeholder such as `app-1`.
 - Bundle IDs are unique (ignoring case), output folders are unique, and one credentials reference serves one team. Messages name the line and, for a name that passed its rules, the app; a refused name is never printed.
@@ -343,6 +349,14 @@ dart run wincode_cli:wincode build [--app <name>] [--ref <branch or tag>] [--bui
 `wincode build --lane pc` (or `lane: pc` in `wincode.yaml`; `mac` is the default) makes the unsigned IPA on the PC instead, from the checked-out commit and with no Mac (ADR-0017): Windows with WSL2 and the toolchain of `tools/setup-wsl-toolchain.sh`, the `gen_snapshot` of the app's engine (`engine/README.md`), the app's Flutter SDK (`FLUTTER_ROOT`, else `flutter` on `PATH`, at `flutter_version`), and for an app with asset catalogs the asset job's result in `%USERPROFILE%\.wincode\resources\<inputs_sha256>` (ADR-0016). It builds in the neutral folders `C:\build` and `/var/tmp/build`, which it owns through their marker file and empties, writes `unsigned.ipa` and `build-manifest.json` to the output folder, and runs `doctor --store` on them. The Linux Dart SDK and the iOS engine come from the engine's published artifacts, and their SHA-256 is recorded in `%LOCALAPPDATA%\wincode\engine-artifacts.json` on first use. An optional list of words for the path-leak check is `%LOCALAPPDATA%\wincode\leak-words.txt`. It stops when the Flutter SDK is checked out with CRLF line ends (its licence list and the app's snapshot would not be Flutter's own build); give winCode an LF checkout of the release through `FLUTTER_ROOT`, and start `wincode` compiled or with `dart.exe`, since Flutter's `dart.bat` sets `FLUTTER_ROOT` to its own SDK. The WSL2 distribution is recorded for the PC in `%LOCALAPPDATA%\wincode\machine.json` the first time winCode finds its toolchain there (`doctor --sign`, or a pure-lane build that succeeds); `WINCODE_WSL_DISTRO` overrides it. It states the licence risk each time it runs; `--ref`, `--run`, `--allow-public`, `--dry-run` and `--events` are for the Mac lane, and the build number is a number (`auto` is not read on this lane yet).
 
 With `catalog_compiler: true`, winCode's catalog compiler makes the app's own asset catalog on the PC when it is in scope (ADR-0018; the closed list is in `docs/formats/assets-car.md`, section 1), so an app with no other catalog needs no cloud job and no `wincode-assets.json`. A catalog out of scope goes to the cloud job whole if `wincode-assets.json` lists it; otherwise the build stops and says why. It also stops, and suggests no run, on what `actool` was seen to stop at: a missing app icon set, an icon of 512 × 512 pixels, or a set's `Contents.json` that is cut off. The catalogs of packages always come from the cloud job. Probable mistakes in the catalog are printed first, as warnings. When the compiler made the catalog, its own manifest is `catalog-manifest.json` beside `build-manifest.json`, and `doctor --store` reads both. It is off by default until a build with it is proven.
+
+Before it writes the IPA, the build looks in every file of the app for what identifies the person or the project: user names, home folders, paths of this PC, the PC's name, the project's folder and the name of its git remote (ADR-0017, section 4). It stops at any of them, with the file and the kind, and never prints the text. An app is often called like its repository, though. **With `public_repository_name: true`** you say that the repository's name is public, and it may then stand on its own in any file, such as in a title or in a purpose string. The project folder's name may too, when it is the same. These still stop the build:
+
+- the repository's address: `https://github.com/company/myapp`, `git@…`, `company/myapp`, `myapp.git`;
+- any path that holds the name, and anything that looks like one, such as `MyApp/1.0`;
+- every other private word, even when it is the same as the name.
+
+The app's own domain (`https://myapp.com/terms`), e-mail address and URL scheme (`myapp://…`) are no paths, and pass. The key is off by default. When the name on its own is all that stops a build, the message suggests the key, and a build with the key on says so.
 
 `build` reads the project at the commit of the ref through GitHub's REST API (version 2026-03-10), makes the checks below, prints its plan, and asks `Start this build on GitHub? It uses macOS minutes. [y/N]`. Then it starts the workflow once, reads the run every 30 seconds until it ends, downloads the artifact, checks it, and puts the unsigned IPA in the app's output folder as `unsigned.ipa`, which `sign` reads by default. Each step of the chain keeps its own exit code and question:
 

@@ -108,6 +108,66 @@ void main() {
     );
   });
 
+  group('public_repository_name in wincode.yaml', () {
+    test('is off when absent, and what is written otherwise', () {
+      bool on(String key) => load('$flat$key').apps.single.publicRepositoryName;
+      expect(on(''), isFalse);
+      expect(on('public_repository_name: true\n'), isTrue);
+      expect(on('public_repository_name: false\n'), isFalse);
+    });
+
+    test('may be shared through defaults, and an app may say otherwise', () {
+      final settings = load(
+        'defaults:\n  team_id: TEAM000001\n  credentials: team-one\n  public_repository_name: true\n'
+        'apps:\n  one:\n    bundle_id: com.example.one\n'
+        '  two:\n    bundle_id: com.example.two\n    public_repository_name: false\n',
+      );
+      expect(settings.app('one')!.publicRepositoryName, isTrue);
+      expect(settings.app('two')!.publicRepositoryName, isFalse);
+    });
+
+    test('anything but true or false is refused, without repeating it', () {
+      for (final written in [
+        'my-repository',
+        '"true"',
+        'yes',
+        '1',
+        '',
+        '[a]',
+      ]) {
+        for (final yaml in [
+          '${flat}public_repository_name: $written\n',
+          'defaults:\n  public_repository_name: $written\n'
+              'apps:\n  one:\n    bundle_id: com.example.one\n    team_id: TEAM000001\n    credentials: team-one\n',
+        ]) {
+          expect(
+            () => load(yaml),
+            throwsA(
+              isA<WincodeException>()
+                  .having((e) => e.exitCode, 'exitCode', ExitCode.config)
+                  .having(
+                    (e) => e.what,
+                    'what',
+                    contains('public_repository_name is not true or false'),
+                  )
+                  .having(
+                    (e) => e.next,
+                    'next',
+                    contains('write public_repository_name: true'),
+                  )
+                  .having(
+                    (e) => '${e.what} ${e.why} ${e.next}',
+                    'the message',
+                    isNot(contains('my-repository')),
+                  ),
+            ),
+            reason: yaml,
+          );
+        }
+      }
+    });
+  });
+
   test("the pinned recipe hash is tools/asset-recipe/recipe.json's", () {
     final recipe = File('../../tools/asset-recipe/recipe.json')
         .readAsStringSync();
@@ -221,7 +281,7 @@ void main() {
     });
   });
 
-  group('pcBuildFindings with catalog_compiler', () {
+  group('pcBuildFindings with a key of the pure lane', () {
     /// The public sample as a commit of its own, with an image set in its catalog that cannot be read.
     Future<Directory> sample() async {
       final project = Directory('${dir.path}${sep}app');
@@ -322,7 +382,7 @@ void main() {
       },
     );
 
-    test('is off without the key: the catalog is not read', () async {
+    test('is off without a key: the catalog is not read', () async {
       final (found, progress) = await build('');
       expect([for (final f in found) f.status], ['INFO', 'FAIL']);
       expect(
@@ -330,6 +390,12 @@ void main() {
         startsWith('the store has no result of the asset job'),
       );
       expect('$progress${found.last.what}', isNot(contains('compiler')));
+    });
+
+    test('says that public_repository_name is on', () async {
+      final (found, _) = await build('public_repository_name: true\n');
+      expect([for (final f in found) f.status], ['INFO', 'INFO', 'FAIL']);
+      expect(found[1].what, contains('public_repository_name is on'));
     });
   });
 

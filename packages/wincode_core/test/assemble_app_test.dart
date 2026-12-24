@@ -975,6 +975,233 @@ void main() {
     });
   });
 
+  group("the git remote's name, when the user says that it is public", () {
+    const app = 'Frameworks/App.framework/App';
+    final remote = [LeakWord(LeakKind.remoteName, 'myapp')];
+
+    /// What the check finds in [text], as a file of the app's code, or as the value of [key] in its `Info.plist`.
+    List<String> found(
+      String text, {
+      String? key,
+      List<LeakWord>? words,
+      bool public = true,
+    }) => [
+      for (final f in checkPartLeaks(
+        [
+          key == null
+              ? one(app, text, Producer.appSnapshot)
+              : one('Info.plist', writePlist({key: text}), Producer.infoPlist),
+        ],
+        words ?? remote,
+        publicRepositoryName: public,
+      ).findings)
+        '$f',
+    ];
+
+    test('is no leak in a title in the code, and is one otherwise', () {
+      const title = '\u0000Welcome to MyApp\u0000';
+      expect(found(title), isEmpty);
+      expect(found(title, public: false), [
+        "$app: the project's git remote name",
+      ]);
+    });
+
+    test("is a leak in the remote's address and in a path, in any file", () {
+      for (final text in [
+        'https://github.com/company/myapp',
+        'https://github.com/company/myapp.git',
+        'git@github.com:company/myapp.git',
+        'git@host:myapp',
+        'jdoe@host:myapp',
+        'company/myapp',
+        'myapp.git',
+        'myapp-client.git',
+        'work/myapp/ios',
+        r'work\myapp\ios',
+        'myapp/lib/main.dart',
+        'work/myapp-client/lib',
+        'work/old.myapp',
+        r'D:\myapp',
+        '/myapp',
+      ]) {
+        expect(found('\u0000see $text now\u0000'), [
+          "$app: the project's git remote name, in a path or an address",
+        ], reason: text);
+        expect(found('see $text now', key: 'Source'), [
+          "Info.plist, key Source: the project's git remote name, in a path or an address",
+        ], reason: text);
+      }
+    });
+
+    test('is no leak in a purpose string, and is one otherwise', () {
+      const text = 'MyApp needs the camera to scan a code.';
+      const key = 'NSCameraUsageDescription';
+      expect(found(text, key: key), isEmpty);
+      expect(found(text, key: key, public: false), [
+        "Info.plist, key $key: the project's git remote name",
+      ]);
+    });
+
+    test("is no leak in the app's own links", () {
+      for (final text in [
+        'https://myapp.com/terms',
+        'http://www.myapp.com',
+        'https://api.myapp.com:8443/v1',
+        'support@myapp.com',
+        'myapp.github.io',
+        'myapp://login/callback',
+        'com.company.myapp.refresh',
+        'https://example.org/?app=myapp',
+      ]) {
+        expect(found('\u0000$text\u0000'), isEmpty, reason: text);
+      }
+      // A repository's address, or a path, beside the app's own link.
+      for (final text in [
+        'https://myapp.com/company/myapp',
+        'https://git@myapp.com/other',
+        'git@myapp.com:other',
+        'ssh://myapp/other',
+        'file://myapp/share',
+        '//myapp.com/terms',
+      ]) {
+        expect(found('\u0000$text\u0000'), hasLength(1), reason: text);
+      }
+    });
+
+    test(
+      'is no leak after a line break that a text file writes as an escape',
+      () {
+        for (final escape in [r'\n', r'\r', r'\t']) {
+          expect(found('{"a": "Welcome to${escape}MyApp"}'), isEmpty);
+          expect(found('{"a": "work\\${escape}MyApp"}'), hasLength(1));
+        }
+      },
+    );
+
+    test('is found in a path in UTF-16 too, and not as a word', () {
+      List<String> wide(String text) => [
+        for (final f in checkPartLeaks(
+          [
+            for (final little in [true, false])
+              AppPart.bytes(
+                '$little',
+                Uint8List.fromList([
+                  for (final unit in text.codeUnits)
+                    ...little
+                        ? [unit & 0xFF, unit >> 8]
+                        : [unit >> 8, unit & 0xFF],
+                ]),
+                producer: Producer.runner,
+                from: 'test',
+              ),
+          ],
+          remote,
+          publicRepositoryName: true,
+        ).findings)
+          f.file,
+      ];
+      expect(wide('see company/MyApp-client now'), ['true', 'false']);
+      expect(wide('see MyApp.git now'), ['true', 'false']);
+      expect(wide('Welcome to MyApp, https://myapp.com/terms'), isEmpty);
+    });
+
+    test('covers no other private word that is the same', () {
+      for (final kind in LeakKind.values) {
+        if (kind == LeakKind.remoteName || kind == LeakKind.projectName) {
+          continue;
+        }
+        expect(
+          found(
+            'Welcome to MyApp',
+            words: [...remote, LeakWord(kind, 'MyApp')],
+          ),
+          ['$app: ${kind.label}'],
+          reason: kind.name,
+        );
+      }
+    });
+
+    test("covers the project folder's name only when it is the same", () {
+      const title = 'Welcome to MyApp';
+      final same = [...remote, LeakWord(LeakKind.projectName, 'MyApp')];
+      expect(found(title, words: same), isEmpty);
+      expect(found('work/myapp/ios', words: same), [
+        "$app: the project's folder name, in a path or an address",
+        "$app: the project's git remote name, in a path or an address",
+      ]);
+      expect(
+        found(
+          title,
+          words: [...remote, LeakWord(LeakKind.projectName, 'welcome')],
+        ),
+        ["$app: the project's folder name"],
+      );
+      // No remote: there is no repository whose name could be public.
+      expect(found(title, words: [LeakWord(LeakKind.projectName, 'myapp')]), [
+        "$app: the project's folder name",
+      ]);
+    });
+
+    group('is suggested by the message', () {
+      String next(String text, {List<LeakWord>? words, bool public = false}) =>
+          PathLeakException(
+            checkPartLeaks(
+              [
+                one(app, text, Producer.appSnapshot),
+                one(
+                  'Info.plist',
+                  writePlist({'NSCameraUsageDescription': text}),
+                  Producer.infoPlist,
+                ),
+              ],
+              words ?? remote,
+              publicRepositoryName: public,
+            ),
+          ).next;
+      final suggestion = contains('public_repository_name: true');
+
+      test('when the name as a word is all that was found', () {
+        expect(next('Welcome to MyApp'), suggestion);
+        expect(
+          next(
+            'Welcome to MyApp',
+            words: [...remote, LeakWord(LeakKind.projectName, 'myapp')],
+          ),
+          suggestion,
+        );
+      });
+
+      test('and not when it would leave something', () {
+        for (final (text, words) in [
+          ('Welcome to MyApp, company/myapp', remote),
+          ('company/myapp', remote),
+          ('Welcome to MyApp, /home/me/x', remote),
+          (
+            'Welcome to MyApp',
+            [...remote, LeakWord(LeakKind.projectName, 'welcome')],
+          ),
+          (
+            'Welcome to MyApp',
+            [...remote, LeakWord(LeakKind.listedWord, 'welcome')],
+          ),
+          ('Welcome', [LeakWord(LeakKind.projectName, 'welcome')]),
+        ]) {
+          expect(next(text, words: words), isNot(suggestion), reason: text);
+        }
+      });
+
+      test('and not when it is on: then the message says what it covers', () {
+        final said = next('company/myapp', public: true);
+        expect(said, isNot(suggestion));
+        expect(
+          said,
+          contains('public_repository_name covers the name on its own'),
+        );
+        expect(said, contains('take it out'));
+      });
+    });
+  });
+
   group('the build manifest', () {
     test('is text that reads back as itself', () {
       final manifest = assembleApp(
