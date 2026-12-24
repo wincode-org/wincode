@@ -1,6 +1,6 @@
 # Assets.car: the format spec of the catalog compiler
 
-Status: draft 8, 2026-12-24. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. Draft 3 (2026-12-23) added no run. It answered the questions that work order step 4 raised, corrected the chunk cut (section 10), and recorded the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). Draft 4 (2026-12-23) added no run either. It recorded what is out of scope for good and when the compiler stops the user (section 1), said what the observed files show about the development region and about icons of another size (section 14, questions 36 to 38), corrected section 11 on premultiplied icons, and added twelve entries to the first compare-mode run (section 15). Draft 5 (2026-12-23) added that run (R7). It answered the questions that the run settles (section 14, "Questions answered by the first compare-mode run"), corrected what sections 9 and 10 said about small images, moved cases into scope by the standing rule (section 14, "The decision after R7"), recorded the maintainer's six decisions on what the run left open (section 14, "Six decisions after R7"), planned eight catalogs for Part B's run (section 15), and told the B side what to change (section 14). Draft 6 (2026-12-24) added no run. It recorded two decisions of the maintainer that made rules of draft 5 narrower, about a broken `Contents.json` and about `.PNG` (section 14, "Two corrections to draft 5"), and planned 25 more numbers for Part B's run (section 15). Draft 7 (2026-12-24) added that run (R8): what `actool` does with catalogs 36 to 68, and what Apple's loader does with winCode's files. It moved cases into scope by the standing rule (section 14, "What moves after R8"), recorded the maintainer's decisions of the same day on what that rule does not settle (section 14, "Decisions after R8"), and told the B side what to change for the compiler's version 3 (section 14). This draft adds no run. It answers the B side's questions about the per-size icon set from the files already observed (section 14, "Questions before the per-size step"), writes its 19 entries and its four size lists out in full (sections 1 and 9), describes a second list that milestone 1 is to support (section 1), records what build 21 showed, and plans the third observation run (section 15).
+Status: draft 9, 2026-12-24. Written by the A side for ADR-0018. Draft 0 (2026-12-20) was written from the public sample alone. Draft 1 (2026-12-22) added the observation run of ADR-0018, section 7 (R5), and the maintainer's decisions that followed it. Draft 2 (2026-12-23) added a second, smaller run about PNG inputs and empty catalogs (R6), and the maintainer's decision of that day on the closed list. Draft 3 (2026-12-23) added no run. It answered the questions that work order step 4 raised, corrected the chunk cut (section 10), and recorded the maintainer's limits for steps 4 and 5 (section 1, "Until observed"). Draft 4 (2026-12-23) added no run either. It recorded what is out of scope for good and when the compiler stops the user (section 1), said what the observed files show about the development region and about icons of another size (section 14, questions 36 to 38), corrected section 11 on premultiplied icons, and added twelve entries to the first compare-mode run (section 15). Draft 5 (2026-12-23) added that run (R7). It answered the questions that the run settles (section 14, "Questions answered by the first compare-mode run"), corrected what sections 9 and 10 said about small images, moved cases into scope by the standing rule (section 14, "The decision after R7"), recorded the maintainer's six decisions on what the run left open (section 14, "Six decisions after R7"), planned eight catalogs for Part B's run (section 15), and told the B side what to change (section 14). Draft 6 (2026-12-24) added no run. It recorded two decisions of the maintainer that made rules of draft 5 narrower, about a broken `Contents.json` and about `.PNG` (section 14, "Two corrections to draft 5"), and planned 25 more numbers for Part B's run (section 15). Draft 7 (2026-12-24) added that run (R8): what `actool` does with catalogs 36 to 68, and what Apple's loader does with winCode's files. It moved cases into scope by the standing rule (section 14, "What moves after R8"), recorded the maintainer's decisions of the same day on what that rule does not settle (section 14, "Decisions after R8"), and told the B side what to change for the compiler's version 3 (section 14). Draft 8 (2026-12-24) added no run. It answered the B side's questions about the per-size icon set from the files already observed (section 14, "Questions before the per-size step"), wrote its 19 entries and its four size lists out in full (sections 1 and 9), described a second list that milestone 1 is to support (section 1), recorded what build 21 showed, and planned the third observation run (section 15). This draft adds that run (R9). It answers catalogs 69 to 90 (section 14, "Questions answered by the third observation run") and records the maintainer's decisions about them ("Decisions after R9"). The second per-size list is in scope, with everything about it (sections 1 and 9). Two rules are corrected: what an icon's index is (section 9), and how `actool` cuts a payload into chunks (section 10). Section 12 says what step B, the lzfse encoder, has to give, and section 14 what the B side changes for the compiler's version 4.
 
 Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the A side observed in the outputs of Apple's tools and read in permitted sources. It never looks inside Apple's tools. The B side writes the catalog compiler and its reader from this file, lzfse's source and the PNG and deflate standards, and from nothing else.
 
@@ -19,10 +19,11 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 | R6 | The second observation run: oracle workflow run 51264961054 (2026-12-23, commit `64eaa31` of the private test repository's second observation branch, Xcode 26.6 (17F113), `actool` 24765). Its job compiled the 29 generated catalogs of section 15, "The second run", with R5's recipe. `actool` exited 0 for 28 and 1 for EMPTY-APP; 25 gave an `Assets.car`. Its control C is byte-identical to R5's C. Inputs regenerated from the same generator are byte-identical to the run's (82 files) | Private, as R5's |
 | R7 | The first compare-mode run: oracle workflow run 51404417851 (2026-12-23, commit `d61e951` of the private test repository's compare branch, Xcode 26.6 (17F113), `actool` 24765, `assetutil` 975.20, macOS 26.7.3). `actool` compiled 75 generated catalogs with the cloud job's recipe: 55 for the numbered entries of section 15's last lists, some with the image they are compared with; the 6 controls; and 14 more that winCode compiles. It exited 0 for 73 and 1 for two (25 and 34), and 71 gave an `Assets.car`. Its controls A, C, H, K and N are byte-identical to R5's, and T1 to R6's | Private, as R5's |
 | R8 | The second compare-mode run: oracle workflow run 51573920184 (2026-12-24, commit `b4a6b2b` of the private test repository's second compare branch; Xcode, `actool`, `assetutil` and macOS as in R7). **Part A:** `actool` compiled 111 generated catalogs: R7's 75, catalogs 36 to 68 of section 15 (two for 66 and for 68), and `small-images`. It exited 0 for 106 and 1 for five (25, 34, 40, 41 and 55), and 104 gave an `Assets.car`. Every file of R7's 75 catalogs came out byte-identical to R7's. **Part B:** a test app in the iOS 26.5 Simulator (iPhone 17 Pro) loaded 93 images and 77 colours by their names, from winCode's files and from `actool`'s (ADR-0018, section 3, rung 2). winCode's files were made by its compiler, version 2 | Private, as R5's |
-| T | The A side's reader of these files: a private tool, written test first at two seams (reading a file; decoding an lzfse rendition with L's tool, built from source). Its tests check it against S1's values recorded here and against every `assetutil` dump of R5 and R6, and it stops on any byte it cannot account for. For draft 3 it also read the files of S2 and R1 to R4, which its tests do not cover. For draft 5 it was widened by four forms that R7 showed (section 10: a bitmap stored without compression, an lzfse bitmap without chunks, opaque grey in lzfse; and names that are not ASCII). With them it reads all 71 files of R7, and accounts for every byte of their bitmaps. For draft 7 it was widened by two more (section 10: deepmap2 in chunks, and the pixel format `GA16`). With them it reads all 104 files of R8, and accounts for every byte in the same way | Private, outside every repository |
+| R9 | The third observation run: oracle workflow run 51633664849 (2026-12-24, commit `9acd7da` of the private test repository's third observation branch, Xcode 26.6 (17F113), `actool` 24765). `actool` compiled catalogs 69 to 90 of section 15 and M again, 23 compiles in all, with R5's recipe. It exited 0 for 22 and 1 for one (69), and those 22 gave an `Assets.car`. Its control M is byte-identical to R5's | Private, as R5's |
+| T | The A side's reader of these files: a private tool, written test first at two seams (reading a file; decoding an lzfse rendition with L's tool, built from source). Its tests check it against S1's values recorded here and against every `assetutil` dump of R5 and R6, and it stops on any byte it cannot account for. For draft 3 it also read the files of S2 and R1 to R4, which its tests do not cover. For draft 5 it was widened by four forms that R7 showed (section 10: a bitmap stored without compression, an lzfse bitmap without chunks, opaque grey in lzfse; and names that are not ASCII). With them it reads all 71 files of R7, and accounts for every byte of their bitmaps. For draft 7 it was widened by two more (section 10: deepmap2 in chunks, and the pixel format `GA16`). With them it reads all 104 files of R8, and accounts for every byte in the same way. For draft 9 it was widened by an atlas in one stream without chunks (section 10). With it, it reads all 22 files of R9, in the same way | Private, outside every repository |
 | B21 | Build 21 (2026-12-24; ADR-0018, section 4): the public sample with its app catalog from winCode's compiler, version 2. App Store Connect accepted it, and it was installed from TestFlight on an iPhone 15 with iOS 27.2.1 | ADR-0018, section 4, "Build 21" |
-| F | The Flutter package flutter_launcher_icons 0.14.4 (MIT): `lib/ios.dart` and `lib/constants.dart` at the tag `v0.14.4`, and the files that this version wrote for a made-up project with an opaque RGB icon (2026-12-24, on Linux). Used only for the icon list and the PNGs that it writes, which are inputs of `actool` | https://github.com/fluttercommunity/flutter_launcher_icons |
-| L | Apple's open-source lzfse, https://github.com/lzfse/lzfse, BSD-3-Clause | Public |
+| F | The Flutter package flutter_launcher_icons 0.14.4 (MIT): `lib/ios.dart` and `lib/constants.dart` at the tag `v0.14.4`, and the files that this version wrote for a made-up project with an opaque RGB icon (2026-12-24, on Linux). Used only for the icon list, the PNGs and the setting that it writes, which are inputs of `actool` | https://github.com/fluttercommunity/flutter_launcher_icons |
+| L | Apple's open-source lzfse, https://github.com/lzfse/lzfse, BSD-3-Clause, at commit `e634ca58` (2017-05-22) | Public |
 | A1 | Apple's `actool(1)` and `assetutil(1)` manual pages | Public |
 | A2 | Apple's Asset Catalog Format Reference (2018), for `Contents.json` | Public |
 | A3 | Apple's patent family on CgBI: US 7,716,166 B2 (published as US 2008/0177769 A1) and its divisional US 8,195,622 B2, "Method and apparatus for simplifying the decoding of data" | https://patents.google.com/patent/US7716166B2/en, https://patents.google.com/patent/US8195622B2/en |
@@ -33,7 +34,7 @@ Clean-room rule (CONTRIBUTING.md, ADR-0018 section 6): this file holds what the 
 **Marks:**
 - **Observed:** read directly from the bytes.
 - **Inferred:** follows from observed numbers by arithmetic or comparison, with the check given.
-- **Confirmed:** checked by T on every file where it applies: the 22 of R5 and the 2 of S1 ("24 catalogs"), against `assetutil`'s dump where it reports the field. T read R6's 25 files too, without a stop, and every rule this file states for "the 24 catalogs" holds in them as well. The two exceptions, TLV 1006 and the row length of `GA8 `, are described in section 10. Draft 3 speaks of "the 35 files": every distinct `Assets.car` of S1, S2 and R1 to R6. T reads 34 of them. The other is R4's rich catalog, which holds vector layouts that T does not know, so only its container was checked. Draft 5 adds the 71 files of R7. Every rule that this file states for "the 24 catalogs", "the 34 files" or "the 35 files" was checked on them too, and holds, except where section 9 or 10 says otherwise. Draft 7 adds the 104 files of R8, 71 of which are R7's again.
+- **Confirmed:** checked by T on every file where it applies: the 22 of R5 and the 2 of S1 ("24 catalogs"), against `assetutil`'s dump where it reports the field. T read R6's 25 files too, without a stop, and every rule this file states for "the 24 catalogs" holds in them as well. The two exceptions, TLV 1006 and the row length of `GA8 `, are described in section 10. Draft 3 speaks of "the 35 files": every distinct `Assets.car` of S1, S2 and R1 to R6. T reads 34 of them. The other is R4's rich catalog, which holds vector layouts that T does not know, so only its container was checked. Draft 5 adds the 71 files of R7. Every rule that this file states for "the 24 catalogs", "the 34 files" or "the 35 files" was checked on them too, and holds, except where section 9 or 10 says otherwise. Draft 7 adds the 104 files of R8, 71 of which are R7's again. Draft 9 adds the 22 files of R9.
 - **The loader:** Apple's `UIImage(named:)` and `UIColor(named:)`, as the test app of R8's Part B called them. What this file says of the loader was seen in that one Simulator. On a device there is one observation: an iPhone found build 21's launch colour, by its name, in the compiler's file [B21].
 - **Open:** not known; section 14 says what answers it.
 
@@ -49,15 +50,15 @@ The closed list of ADR-0018, section 1. Anything not on it makes the whole catal
 
 **`info`,** in the catalog folder's `Contents.json` and in every set's, is exactly `author` `xcode` and `version` 1. That is the only `info` that `actool` compiled in S1, R1, R2, R4, R5 and R6. R7 adds a `Contents.json` without `info`, and one other author: both change nothing (23). An `info` is therefore in scope when it is missing, or when it holds exactly an `author`, with any text, and `version` 1 (decision 1 after R7, section 14). That is for the catalog folder's `Contents.json` and for every set's. A group folder's has the rule above.
 
-**Set types:** `<name>.appiconset`, `<name>.imageset` and `<name>.colorset`, directly in the catalog folder. Each set folder has a `Contents.json`. An image set or a colour set may also lie in a group folder.
+**Set types:** `<name>.appiconset`, `<name>.imageset` and `<name>.colorset`, directly in the catalog folder or in a group folder. Each set folder has a `Contents.json`.
 
-**A group folder** leaves no trace: its sets are stored as if they lay in the catalog folder, under their own names, and the group's own name is stored nowhere. Every file is the control's in all eight catalogs observed (R7, 5; R8, 58 to 64). In scope:
-- **Where:** directly in the catalog folder, or inside another group folder, at any depth. Two levels were observed (59). That a deeper one leaves no trace either is inferred, and accepted by decision 6 after R8.
+**A group folder** leaves no trace: its sets are stored as if they lay in the catalog folder, under their own names, and the group's own name is stored nowhere. Every file is the control's in all eleven catalogs observed (R7, 5; R8, 58 to 64; R9, 73 to 75). In scope:
+- **Where:** directly in the catalog folder, or inside another group folder, at any depth. Two and three levels were observed (59, 73). That a deeper one leaves no trace either is inferred, and accepted by decision 6 after R8.
 - **Its name:** without a point, in ASCII or not (64). A folder with a point in its name is out of scope, whatever the suffix (decision 7 after R8), because the suffix may name a kind of set that this file does not know. Observed all the same: a folder named `Group.v2` changed nothing (63).
-- **Its `Contents.json`:** none, or one that holds an `info` and nothing else (60). An empty object, `{}`, is out of scope until observed (decision 3 before the per-size step, section 14; section 15, 75). The catalog folder's own may be `{}`: that was observed, and changes nothing (23).
-- **What it holds:** image sets, colour sets (61), or nothing at all (58).
+- **Its `Contents.json`:** none, or one that holds an `info` and nothing else (60). Or an empty object, `{}` (75). The catalog folder's own may be `{}` as well (23).
+- **What it holds:** image sets, colour sets (61), app icon sets (74), or nothing at all (58). 74 has the single-size set that is asked for, one folder down, and its files are K's, the loose PNGs and the partial `Info.plist` included. For a per-size set, for one that is not asked for, and further down it is inferred (decision 3 after R9).
 
-Out of scope until observed: an app icon set in a group folder (section 15, 74), and a group folder's `Contents.json` that is `{}` or has any other key (a namespace, for example).
+Out of scope until observed: a group folder's `Contents.json` with any other key (a namespace, for example).
 
 **Two sets with one name** are out of scope, also when one of them is in a group folder. R7 showed one such pair (section 7), which is not enough to know the form. One case is no such pair: an app icon set that was not asked for may have the name of an image set, because nothing of it is stored (R8, 51).
 
@@ -71,17 +72,17 @@ Out of scope until observed: an app icon set in a group folder (section 15, 74),
 
 | Set | Keys and values seen | Source |
 | --- | --- | --- |
-| Group folder | `info` only | R8, 60 |
+| Group folder | `info` only, or no key at all | R8, 60; R9, 75 |
 | App icon, single size | `images`: one entry with `filename`, `idiom` `universal`, `platform` `ios`, `size` `1024x1024`; `info` | S1 input, R1 |
-| App icon, per size | `images`: the 19 entries of Flutter's template, each with `filename`, `idiom`, `scale` and `size`; `info`. "The per-size lists", below, has them in full, and says what is in scope. In milestone 1, as its second step | R5 input M; R3 and R4 (the template itself); R7, 8 |
+| App icon, per size | `images`: the 19 entries of Flutter's template, or the 25 of flutter_launcher_icons, each with `filename`, `idiom`, `scale` and `size`; `info`. "The per-size lists", below, has both in full, and says what is in scope. In milestone 1, as its second step | R5 input M; R3 and R4 (the template itself); R7, 8; R9, 76 to 90 |
 | Image set | `images`: entries with `filename`, `idiom` `universal`, `scale` `1x`, `2x` or `3x`; `info` | S1 input (2x), R2 (1x, 2x, 3x) |
-| Colour set | `colors`: one entry with `idiom` `universal` and `color`, holding `color-space` `srgb` and `components` (`red`, `green`, `blue`, `alpha`) as strings in one of the forms of section 10, "The colour payload"; `info` | S1 input, R2, R5, R7, R8 |
+| Colour set | `colors`: one entry with `idiom` `universal` and `color`, holding `color-space` `srgb` and `components` (`red`, `green`, `blue`, `alpha`) as strings in one of the forms of section 10, "The colour payload"; `info` | S1 input, R2, R5, R7, R8, R9 |
 
 The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 
-**The per-size lists** (the app icon set that is asked for).
+**The per-size lists** (the app icon set that is asked for). Two are in scope: the 19 entries of Flutter's template, and the 25 of flutter_launcher_icons. "Pixels" is the width and the height of the file. "Index" is the icon's number in `Assets.car`. **It is the rank of the entry's size among the sizes of its own list,** so one size can have another index in the other list (section 9).
 
-**Flutter's template** (3.47.5): 19 entries over 15 files. "Pixels" is the width and the height of the file. "Index" is the icon's number in `Assets.car` (section 9).
+**Flutter's template** (3.47.5): 19 entries over 15 files.
 
 | | `idiom` | `size` | `scale` | Pixels | Index | `filename` in the template |
 | ---: | --- | --- | --- | ---: | ---: | --- |
@@ -105,45 +106,84 @@ The `appearances` key (seen in the S1 plugin catalog's input) is milestone 2.
 | 18 | `ipad` | `83.5x83.5` | `2x` | 167 | 6 | `Icon-App-83.5x83.5@2x.png` |
 | 19 | `ios-marketing` | `1024x1024` | `1x` | 1,024 | 8 | `Icon-App-1024x1024@1x.png` |
 
-**In scope,** as observed three times (M, R7's 8, and the template itself in R3 and R4), always with the same structure:
-- exactly these 19 entries, in this order;
-- every entry names a file, the file is there, and it is a PNG of exactly the entry's pixels;
-- the phone's and the pad's entry of one size and scale may name one file. In the template they do: 1 and 11, 3 and 12, 4 and 13, 6 and 15;
-- compiled for both devices, at the deployment target 15.0.
+**The list of flutter_launcher_icons** [F] (R9, 80): 25 entries over 21 files. Milestone 1 supports it as well (the maintainer, 2026-12-24), because many Flutter apps have it. Version 0.14.4 writes it, in this order, when the app has no dark and no tinted icon. The six entries that Flutter's list does not have are in bold.
+
+| | `idiom` | `size` | `scale` | Pixels | Index | `filename` as the package writes it |
+| ---: | --- | --- | --- | ---: | ---: | --- |
+| 1 | `iphone` | `20x20` | `2x` | 40 | 1 | `Icon-App-20x20@2x.png` |
+| 2 | `iphone` | `20x20` | `3x` | 60 | 1 | `Icon-App-20x20@3x.png` |
+| 3 | `iphone` | `29x29` | `1x` | 29 | 2 | `Icon-App-29x29@1x.png` |
+| 4 | `iphone` | `29x29` | `2x` | 58 | 2 | `Icon-App-29x29@2x.png` |
+| 5 | `iphone` | `29x29` | `3x` | 87 | 2 | `Icon-App-29x29@3x.png` |
+| 6 | `iphone` | `40x40` | `2x` | 80 | 3 | `Icon-App-40x40@2x.png` |
+| 7 | `iphone` | `40x40` | `3x` | 120 | 3 | `Icon-App-40x40@3x.png` |
+| 8 | `iphone` | **`57x57`** | `1x` | 57 | 5 | `Icon-App-57x57@1x.png` |
+| 9 | `iphone` | **`57x57`** | `2x` | 114 | 5 | `Icon-App-57x57@2x.png` |
+| 10 | `iphone` | `60x60` | `2x` | 120 | 6 | `Icon-App-60x60@2x.png` |
+| 11 | `iphone` | `60x60` | `3x` | 180 | 6 | `Icon-App-60x60@3x.png` |
+| 12 | `ipad` | `20x20` | `1x` | 20 | 1 | `Icon-App-20x20@1x.png` |
+| 13 | `ipad` | `20x20` | `2x` | 40 | 1 | `Icon-App-20x20@2x.png` |
+| 14 | `ipad` | `29x29` | `1x` | 29 | 2 | `Icon-App-29x29@1x.png` |
+| 15 | `ipad` | `29x29` | `2x` | 58 | 2 | `Icon-App-29x29@2x.png` |
+| 16 | `ipad` | `40x40` | `1x` | 40 | 3 | `Icon-App-40x40@1x.png` |
+| 17 | `ipad` | `40x40` | `2x` | 80 | 3 | `Icon-App-40x40@2x.png` |
+| 18 | `ipad` | **`50x50`** | `1x` | 50 | 4 | `Icon-App-50x50@1x.png` |
+| 19 | `ipad` | **`50x50`** | `2x` | 100 | 4 | `Icon-App-50x50@2x.png` |
+| 20 | `ipad` | **`72x72`** | `1x` | 72 | 7 | `Icon-App-72x72@1x.png` |
+| 21 | `ipad` | **`72x72`** | `2x` | 144 | 7 | `Icon-App-72x72@2x.png` |
+| 22 | `ipad` | `76x76` | `1x` | 76 | 8 | `Icon-App-76x76@1x.png` |
+| 23 | `ipad` | `76x76` | `2x` | 152 | 8 | `Icon-App-76x76@2x.png` |
+| 24 | `ipad` | `83.5x83.5` | `2x` | 167 | 9 | `Icon-App-83.5x83.5@2x.png` |
+| 25 | `ios-marketing` | `1024x1024` | `1x` | 1,024 | 11 | `Icon-App-1024x1024@1x.png` |
+
+- **The files** are named `<prefix>-<size>@<scale>.png`. The prefix is `Icon-App`, so by default the shared icons have the template's own names. Each file has exactly its entry's pixels, and an opaque RGB icon gives 8-bit RGB PNGs with no other chunk than `IHDR`, `IDAT` and `IEND`. For a flavor, the set and the prefix are both `AppIcon-<flavor>` (read in the source, not tried).
+- **The `Contents.json`** is JSON on one line, without a line break at its end. An entry's keys are `size`, `idiom`, `filename`, `scale`, and the `info` is `version` 1 and `author` `xcode`.
+- **With a dark or a tinted icon** the package writes another list, with the idiom `universal` and `appearances`. That is milestone 2.
+
+**In scope,** the same for both lists:
+- **exactly these entries,** each once, **in any order.** M's entries in the reverse order give M's files (85). For the 25 this is inferred (decision 5 after R9);
+- **every entry names a file, the file is there, and it is a PNG of exactly the entry's pixels;**
+- **one file may stand in several entries** when it has the pixels of each. In both lists the phone's and the pad's entry of one size and scale already share a file (in the template 1 and 11, 3 and 12, 4 and 13, 6 and 15). It may also be one of another size and scale: 89 names one file of 120 pixels in the phone's `40x40` 3x and `60x60` 2x entries. Each entry still gives a rendition of its own, with the name and the pixels of the file that it names;
+- **every form of PNG that is in scope below.** Three kinds of set were observed, and all have the same structure: opaque colour (M, 80), grey with transparency (R7, 8) and colour with transparency (90). A set that mixes kinds was not observed. Each icon is stored by its own pixels, as in an image set, so that is inferred;
+- **both devices, or one alone** (76, 77, 81, 82), and **every deployment target from 13.0 to 26.5** (78, 79, 83, 84). One device alone changes no file (section 2), and the target changes only its own text (section 4).
 
 **What does not matter:**
 - **The order of the keys inside an entry.** The template writes `size`, `idiom`, `filename`, `scale`, and M's file has them sorted by name. Both give the same structure: confirmed.
-- **The files' names.** Any ASCII name, except one that ends in `.PNG` (56). Only the renditions' headers hold it (section 10). Observed with the template's names alone, so this is inferred.
+- **The files' names.** Any ASCII name, except one that ends in `.PNG`: that was observed for a single-size set only (56), so here it stays out of scope. Only the renditions' headers hold the name (section 10).
 
-**Out of scope until observed.** The number is that of the catalog of section 15 that shows it:
-- another order of the entries (85);
-- `iphone` alone or `ipad` alone (76, 77), and another deployment target (78, 79). What R7 showed about both holds for the single-size set;
-- a file of the wrong size (86), an entry that names no file (87), and a named file that is not there (88);
-- one file named by entries that differ in size or scale (89), such as 7 and 8, which are both 120 pixels.
+**Out of scope, and a probable mistake** (decision 6 after R9): an entry of a list above whose file has other pixels, that names no file, or whose file is not there. The report names the entry (idiom, size and scale), and the file when it has one, with the pixels found and the pixels wanted. `actool` stops at none of the three: it leaves the icon out (86 to 88; the table of probable mistakes, below).
 
-Colour icons with transparency are in scope by the rules for PNG files, and their form is the one of K2 (section 10). In a per-size set only grey ones were observed (8), so that is inferred, and 90 shows it.
+**Out of scope: every other per-size list** (decision 9 after R9). The reason says which entries are missing and which are extra. It compares with the list above that has fewer of both together, and with Flutter's when both have as many. An entry that stands twice is an extra one. `actool` compiles such a list, with a warning for each size that is required and missing (R7, 9).
 
-**`actool`'s notice.** It compiles the template's set with one notice, about entry 16: the 76 × 76 1x icon applies only to iPad apps for iOS before 10.0. It gives none when the set is not the one asked for (48). The compiler does not repeat it (decision 1 before the per-size step, section 14), because the user can do nothing about it: the entry is Flutter's own.
+**`actool`'s notices.** It compiles both lists with exit 0 and without a warning, but it says of some entries that they apply only to old versions of iOS:
 
-**The list of flutter_launcher_icons** [F]. Milestone 1 is to support it as well (the maintainer, 2026-12-24), because many Flutter apps have it. **It is out of scope until observed** (80 to 84). When the app has no dark and no tinted icon, version 0.14.4 writes 25 entries over 21 files: the 19 above and six more. In its order:
+| Entries | Applies only to | Given for |
+| --- | --- | --- |
+| the pad's `76x76` 1x (both lists) | iPad apps for iOS before 10.0 | both devices, and the iPad alone |
+| the phone's `57x57` 1x and 2x (the 25) | iPhone apps for iOS before 7.0 | both devices, and the iPhone alone |
+| the pad's `50x50` 1x and 2x, and `72x72` 1x and 2x (the 25) | iPad apps for iOS before 7.0 | both devices, and the iPad alone |
 
-| | `idiom` | `size` and `scale` |
-| ---: | --- | --- |
-| 1 to 11 | `iphone` | `20x20` 2x, 3x; `29x29` 1x, 2x, 3x; `40x40` 2x, 3x; **`57x57` 1x, 2x**; `60x60` 2x, 3x |
-| 12 to 24 | `ipad` | `20x20` 1x, 2x; `29x29` 1x, 2x; `40x40` 1x, 2x; **`50x50` 1x, 2x**; **`72x72` 1x, 2x**; `76x76` 1x, 2x; `83.5x83.5` 2x |
-| 25 | `ios-marketing` | `1024x1024` 1x |
+So the 25 entries give seven notices, one for each of these. None is given when the set is not the one asked for (48). The target does not change them (78, 79, 83, 84). The compiler does not repeat the one about 76 × 76 (decision 1 before the per-size step, section 14), because the user can do nothing about it: the entry is Flutter's own. The other six are the same case, with the package's own entries, so it does not repeat them either.
 
-- **The six more** (in bold) are 57, 114, 50, 100, 72 and 144 pixels. The other 19 are in the template's order.
-- **The files** are named `<prefix>-<size>@<scale>.png`. The prefix is `Icon-App`, so by default the shared icons have the template's own names. Each file has exactly its entry's pixels, and an opaque RGB icon gives 8-bit RGB PNGs with no other chunk than `IHDR`, `IDAT` and `IEND`. For a flavor, the set and the prefix are both `AppIcon-<flavor>` (read in the source, not tried).
-- **The file's form:** JSON on one line, without a line break at its end. An entry's keys are `size`, `idiom`, `filename`, `scale`, and the `info` is `version` 1 and `author` `xcode`.
-- **With a dark or a tinted icon** the package writes another list, with the idiom `universal` and `appearances`. That is milestone 2.
-- **When its `ios` setting is a name** and not `true`, the package writes the 21 pictures into `AppIcon.appiconset`, and the `Contents.json` that names them into the set of that name. So every file that the new set names is missing, and `AppIcon.appiconset` keeps its old `Contents.json`. That is a case of a missing file (88).
+**When the package's `ios` setting is a name** and not `true`: out of scope, and a probable mistake with a message of its own (decision 10 after R9). Read in the package's source, `lib/ios.dart` at 0.14.4, and seen in the files that it wrote for `ios: "LauncherIcon"` [F]. Call the name `<name>`:
+
+| What the package does | Where |
+| --- | --- |
+| It writes the 21 pictures, named `<name>-<size>@<scale>.png` | into `AppIcon.appiconset`, beside the pictures that are there |
+| It writes the `Contents.json` with the 25 entries, which name those pictures | into `<name>.appiconset`, a set that it creates and that holds nothing else |
+| It writes `<name>` as the app icon name (`ASSETCATALOG_COMPILER_APPICON_NAME`) | into the project file, from the first build configuration on that is based on an `.xcconfig` file. In Flutter's template (3.47.5) that reaches all three of the app |
+
+- **So** the app asks for `<name>`, and every file that this set names is missing there. The whole set without a file was not tried with `actool`. With one file missing, `actool` leaves that icon out (88), and a single-size set without its file gives an app without an icon (43).
+- **How to recognise it:** an app icon set, not named `AppIcon`, whose `Contents.json` names files, none of which is in its folder, while every one of them is in the `AppIcon.appiconset` beside it. That is enough. The prefix, the number of entries and the name asked for need not be checked: the sign is the same with a dark or tinted icon, and when the project file still asks for `AppIcon`.
+- **What the message says,** in the compiler's words: flutter_launcher_icons was run with `ios: "<name>"`. That setting put the pictures into `AppIcon.appiconset` and only their list into `<name>.appiconset`, so the icon `<name>` has no pictures. **To fix it,** move the files `<name>-*.png` from `AppIcon.appiconset` into `<name>.appiconset`. Then `<name>` is a complete set of the 25 entries, and `AppIcon` is again what it was before.
+- **The other way,** `ios: true` and a second run of the package, replaces the pictures of `AppIcon` and sets the name back to it. It leaves the files `<name>-*.png` and the folder `<name>.appiconset` behind, and both keep the catalog out of scope until the user deletes them.
+- **Not a mistake:** `ios: "AppIcon"`. Then pictures and list land in one folder, with the prefix `AppIcon`. A flavor's do as well.
 
 **Until observed** (the maintainer's limits for work order steps 4 and 5, 2026-12-23). A catalog past one of these is out of scope. The reason names the limit, and the set or file that is past it. The deployment target and the number of names belong to no single set or file, so there the reason gives the value.
 
 | Limit | What was observed |
 | --- | --- |
-| The minimum deployment target is from 13.0 to 26.5, both included. With a per-size app icon set that is asked for: 15.0 alone (above). It is written as one, two or three whole numbers with points between them, without leading zeros. They are compared as numbers, and a missing one counts as 0 | 13.0, 15.0 and 26.5 (R7), `15` and `15.0.1` (R8, 68). Only the target's own text differs between them, and it is stored as it was given (section 4). Between them it is inferred, and accepted by decision 1 after R7 |
+| The minimum deployment target is from 13.0 to 26.5, both included. It is written as one, two or three whole numbers with points between them, without leading zeros. They are compared as numbers, and a missing one counts as 0 | 13.0, 15.0 and 26.5 (R7; with both per-size lists R9, 78, 79, 83 and 84), `15` and `15.0.1` (R8, 68). Only the target's own text differs between them, and it is stored as it was given (section 4). Between them it is inferred, and accepted by decision 1 after R7 |
 | An `info` has `version` 1 | The authors `xcode` and `someone`, and no `info` at all. All give the same files (23). Any author is accepted by decision 1 after R7 |
 | A colour's components and its alpha have one of the forms of section 10, "The colour payload" | The forms and values listed there |
 | Set names and PNG file names are ASCII | Two names that are not (19). Their form is known only for those two (section 7) |
@@ -154,7 +194,7 @@ Colour icons with transparency are in scope by the rules for PNG files, and thei
 **Lifted by R7, or by the decisions after it** (sections 2, 3 and 10 have the forms):
 - **The development region:** any, or none. `en`, `fr` and none were observed, and none of them changes anything (section 14, questions 36 and 37).
 - **The number of blocks:** no limit of its own. The number of names has one instead (above).
-- **The devices:** both, `iphone` alone, or `ipad` alone (16). With a per-size app icon set that is asked for: both alone (above).
+- **The devices:** both, `iphone` alone, or `ipad` alone (16; with both per-size lists R9, 76, 77, 81 and 82).
 - **The app icon set's name:** any ASCII name, `BrandIcon` was observed (14). An app icon set that is not the one asked for is ignored (15; section 2).
 - **The length of names:** an ASCII name of more than 127 bytes is cut in the rendition's header and whole in `FACETKEYS` (20).
 - **The order of names:** when one name starts another, the shorter one comes first. Confirmed for colour sets and for image sets (13).
@@ -173,6 +213,11 @@ Colour icons with transparency are in scope by the rules for PNG files, and thei
 - an image set whose entries name no file, beside sets that have something to store (53). It adds nothing, and `actool` gives no message;
 - the group folders and the ignored files above, and the app icon sets of section 2.
 
+**In scope since R9:**
+- an alpha with one or two digits after the point (70, 71; section 10);
+- a group folder whose `Contents.json` is `{}` (75), and an app icon set in a group folder (74);
+- both per-size lists, in the forms above.
+
 **Still out of scope:**
 - two entries of one image set at the same scale, of which only one names a file. A probable mistake (below), in both orders (decision 4 before the per-size step, section 14). With the empty entry first (R8, 65), `actool` stores nothing for the other one. This was the set's only file, so no `Assets.car` was written, with exit 0 and a warning that, in this file's words, the set has an entry that belongs nowhere. The other order, with the empty entry second, was not observed;
 - a file named `.png` that is a JPEG (27). `actool` goes by the content and stores the picture without a message. Its pixels could not be read (deepmap2), and winCode has no JPEG decoder;
@@ -185,14 +230,14 @@ Colour icons with transparency are in scope by the rules for PNG files, and thei
 - a `Contents.json` that starts with a byte order mark;
 - a `filename`, or a symbolic link, that leads outside the set folder.
 
-**When the compiler stops the user** (decision 2 before the first compare-mode run, section 14): only where `actool` was observed to stop. The icon's size goes one step further, from the three sizes observed to every square one (decision 1 after R8). These are four cases:
+**When the compiler stops the user** (decision 2 before the first compare-mode run, section 14): only where `actool` was observed to stop. The icon's size goes one step further, from the four sizes observed to every other one (decision 1 after R8, decision 1 after R9). These are four cases:
 
 | Input | What `actool` does | Observed with |
 | --- | --- | --- |
 | An app catalog without an app icon set of the name asked for | exits 1 with an error | EMPTY-APP (section 2) |
 | A set's `Contents.json` that is cut off: the file ends before its JSON is complete | exits 1 with an error that names the set. It still writes the files of the other sets | 25: an image set's, cut off before its last brace |
 | A set's `Contents.json` of 0 bytes | the same, with the same error | R8, 55: an image set's |
-| A single-size app icon, in the set that was asked for, whose PNG is square and not 1,024 × 1,024 pixels | exits 1. It warns that the image has the wrong size, then gives the error that the set of the name asked for has nothing it can use. It writes no `Assets.car` | 512 × 512 (34), 1,023 × 1,023 and 2,048 × 2,048 (R8, 41 and 40). For every other square size it is inferred |
+| A single-size app icon, in the set that was asked for, whose PNG is not 1,024 × 1,024 pixels, square or not | exits 1. It warns that the image has the wrong size, then gives the error that the set of the name asked for has nothing it can use. It writes no `Assets.car` | 512 × 512 (34), 1,023 × 1,023 and 2,048 × 2,048 (R8, 41 and 40), and 1,024 × 512 (R9, 69), all with the same messages. For every other size it is inferred |
 
 **A cut-off file and an empty one are the only forms of broken JSON that stop the user** (section 14, "Two corrections to draft 5" and "Decisions after R8"). Empty means 0 bytes: a file that holds only spaces or line breaks was not observed. The others go to the cloud job like any out-of-scope catalog:
 
@@ -212,7 +257,10 @@ In each of the four cases that stop the user, the compiler stops with a message 
 | Two entries of one image set at one scale, of which only one names a file, in either order | The second one names it (R8, 65): exits 0, warns, and leaves that file out. The first one names it: not observed |
 | A syntax error in a set's `Contents.json`, other than a file that is cut off or empty (above) | A comma after the last entry (R8, 54): exits 0 without a message, and every file is the control's. No other was observed |
 | A damaged PNG (26) | exits 0 without any message, and stores an image of the size that the PNG's header gives. What it holds could not be read |
-| A single-size app icon whose PNG is not square | Not observed (section 15, 69) |
+| A per-size set, asked for, in which a file has other pixels than its entry | The phone's `60x60` 2x file at 119 × 119 (R9, 86): exits 0, warns of the size and that the icon is required, and leaves the icon out. Section 2 says what is then missing |
+| A per-size set, asked for, in which an entry names no file | The same entry (R9, 87): exits 0, warns only that the icon is required. Every file is 86's |
+| A per-size set, asked for, in which a named file is not there | The same entry (R9, 88): exits 0, warns that the file does not exist and that the icon is required. Every file is 86's |
+| A set that flutter_launcher_icons made with `ios: "<name>"` ("The per-size lists", above) | Not observed |
 
 `actool` was not seen to stop at any of these, so the compiler does not either.
 
@@ -306,7 +354,7 @@ So the pixels decide whether a rendition is opaque. That the file has an alpha c
 
 **A colour PNG whose pixels are all grey** is stored as the grey image is, with one exception at 16 bits (R7, 17; R8, 36 to 39, 66 and 67; the rule above). No input before R7 was one.
 
-**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the targets 13.0, 15.0 and 26.5, `15` and `15.0.1`; both devices, `iphone` alone (L) or `ipad` alone (R7, 16); the app icon names `AppIcon` and `BrandIcon`; the development regions `en` and `fr`, or none given (section 14, questions 36 and 37). "Until observed", above, says what is in scope for the target, and what no longer has a limit.
+**Settings:** the platform (`iphoneos`), the minimum deployment target, the target devices (`iphone`, `ipad`), the app icon name and the development region: the values of the cloud job's recipe [R3]. Observed: the targets 13.0, 15.0 and 26.5, `15` and `15.0.1`; both devices, `iphone` alone (L) or `ipad` alone (R7, 16), and all of these with both per-size lists (R9, 76 to 84); the app icon names `AppIcon` and `BrandIcon`; the development regions `en` and `fr`, or none given (section 14, questions 36 and 37). "Until observed", above, says what is in scope for the target, and what no longer has a limit.
 
 ## 2. What the compiler writes
 
@@ -315,34 +363,36 @@ So the pixels decide whether a rendition is opaque. That the file has an alpha c
 | `Assets.car` | 170,456 bytes | Sections 3 to 10 |
 | `AppIcon60x60@2x.png` | 35,530 bytes, 120 × 120 | `actool` writes CgBI (section 11). winCode writes a plain PNG in milestone 1 (section 13) |
 | `AppIcon76x76@2x~ipad.png` | 57,321 bytes, 152 × 152 | The same |
-| `partial-Info.plist` | 713 bytes, an XML property list | `CFBundleIcons` → `CFBundlePrimaryIcon` → `CFBundleIconFiles` [`AppIcon60x60`], `CFBundleIconName` `AppIcon`; `CFBundleIcons~ipad` → `CFBundlePrimaryIcon` → `CFBundleIconFiles` [`AppIcon60x60`, `AppIcon76x76`], `CFBundleIconName` `AppIcon`. No other key. The same 713 bytes as R1's, and as those of all three per-size sets with the 19 entries (R4, R5, R7) |
+| `partial-Info.plist` | 713 bytes, an XML property list | `CFBundleIcons` → `CFBundlePrimaryIcon` → `CFBundleIconFiles` [`AppIcon60x60`], `CFBundleIconName` `AppIcon`; `CFBundleIcons~ipad` → `CFBundlePrimaryIcon` → `CFBundleIconFiles` [`AppIcon60x60`, `AppIcon76x76`], `CFBundleIconName` `AppIcon`. No other key. The same 713 bytes as R1's, and as those of every per-size set with all its icons, of 19 entries (R4, R5, R7, R9) or of 25 (R9) |
 
 The image set and the colour set produce no loose file and no key in the partial `Info.plist` [R2].
 
 **With another app icon name** (R7, 14 against K; confirmed): the name takes the place of `AppIcon` everywhere. The loose PNGs are `<name>60x60@2x.png` and `<name>76x76@2x~ipad.png`, with K's bytes. In the partial `Info.plist` the values are `<name>60x60`, `<name>76x76` and `<name>`. In `Assets.car` only the facet, the identifier and the name in the size lists' headers differ.
 
-**An app icon set that is not the one asked for, in the app's catalog,** changes nothing: every file is the one that the catalog gives without it. In scope, in any number. One and two were observed (R7, 15; R8, 48). That more of them change nothing either is inferred, and accepted by decision 6 after R8. Each has to be of a kind that was observed:
+**An app icon set that is not the one asked for, in the app's catalog,** changes nothing: every file is the one that the catalog gives without it. In scope, in any number. One, two and three were observed (R7, 15; R8, 48; R9, 72). That more of them change nothing either is inferred, and accepted by decision 6 after R8. Each has to be of a kind that was observed:
 - a single-size set, a per-size set with Flutter's 19 entries (48), or a single-size set that names no file (49);
 - a single-size set whose PNG is 512 × 512 (50). `actool` does not stop, as it does when that set is the one asked for. It warns about the size, and the compiler does the same. No other wrong size was observed in such a set, so any other is out of scope. None stops the user;
 - a set with the name of an image set (51).
 
-Out of scope until observed: such a set with the name of a colour set, one with any other fault, such as a missing file, and a per-size one that names no file (decision 2 before the per-size step, section 14).
+The order of a per-size set's entries does not matter here either (decision 5 after R9).
+
+Out of scope until observed: such a set with the name of a colour set, one with any other fault, such as a missing file, and a per-size one that names no file (decision 2 before the per-size step, section 14). **So is one with the 25 entries of flutter_launcher_icons:** no catalog had one that was not asked for. An app with flavors has several, one for each flavor, so this waits for the maintainer (section 14, "What still blocks the B side").
 
 **In a package's catalog,** where no app icon name is asked for, an app icon set is in scope only when it is the only set there (33). Beside other sets it was not observed, and is out of scope. Section 1 says the same.
 
 **With an icon file whose name ends in `.PNG`** (R8, 56 against K; confirmed): the loose PNGs and the partial `Info.plist` are K's. In `Assets.car` only the name in the headers of the two icon renditions differs, by those three letters.
 
-**With `--target-device iphone` alone** (R5, L against K; confirmed):
+**A single-size set with `--target-device iphone` alone** (R5, L against K; confirmed):
 - `Assets.car` holds only the phone renditions: one Icon Image and one MultiSized Image. L's Icon Image is byte-identical to K's phone one.
 - Both loose PNGs are still written, the `~ipad` one included, and both are byte-identical to K's.
 - In the partial `Info.plist`, `CFBundleIcons~ipad` keeps both `CFBundleIconFiles` and loses `CFBundleIconName`. `CFBundleIcons` is unchanged.
 
-**With `--target-device ipad` alone** (R7, 16 against K; confirmed), the mirror image:
+**A single-size set with `--target-device ipad` alone** (R7, 16 against K; confirmed), the mirror image:
 - `Assets.car` holds only the pad renditions, each byte-identical to K's.
 - Both loose PNGs are still written, byte-identical to K's.
 - In the partial `Info.plist`, `CFBundleIcons` keeps its `CFBundleIconFiles` and loses `CFBundleIconName`. `CFBundleIcons~ipad` is unchanged.
 
-**Both are single-size sets.** What one device alone gives from a per-size set was not observed: whether the marketing icon and its size list stay, which size lists there are, and which loose PNGs and keys (section 15, 76 and 77).
+**A per-size set with one device alone** (R9, 76 and 77 against M, 81 and 82 against 80; confirmed). **Nothing is left out:** `Assets.car`, both loose PNGs and the partial `Info.plist` are byte-identical to those for both devices. The other device's icons and size lists stay, and so do both halves of the plist, each with its `CFBundleIconFiles` and its `CFBundleIconName`. Only `actool`'s notices follow the device (section 1).
 
 **When a catalog holds no image** (R6; confirmed). No `Assets.car` and no loose PNG is written, and the partial `Info.plist` is an empty dictionary:
 
@@ -367,7 +417,9 @@ So `actool` checks that the set of the app icon's name exists, not that it holds
 
 **The loose PNGs' pixels** (R5; confirmed by decoding them against the generated sources):
 - **Single-size set (K, K2, N):** they match no source file, so `actool` downscales the 1,024 px image, as section 11 expected.
-- **Per-size set (M):** `AppIcon60x60@2x.png` is exactly the pixels of `Icon-App-60x60@2x.png`, not of the other 120 px file, `Icon-App-40x40@3x.png`. `AppIcon76x76@2x~ipad.png` is exactly `Icon-App-76x76@2x.png`. The given files are used as they are, re-encoded. R7's grey per-size set (8) shows the same.
+- **Per-size set (M):** `AppIcon60x60@2x.png` is exactly the pixels of `Icon-App-60x60@2x.png`, not of the other 120 px file, `Icon-App-40x40@3x.png`. `AppIcon76x76@2x~ipad.png` is exactly `Icon-App-76x76@2x.png`. The given files are used as they are, re-encoded. R7's grey per-size set (8) shows the same, and so do the 25 entries (R9, 80). They come from the files of two entries: the phone's `60x60` 2x and the pad's `76x76` 2x.
+- **With transparent pixels** (R9, 90): the same two files' pixels, premultiplied, because `actool` writes them as CgBI (section 11). winCode writes the files' own values (section 13).
+- **With the phone's `60x60` 2x icon left out** (R9, 86 to 88): there is no `AppIcon60x60@2x.png`, and the pad's PNG is M's. In the partial `Info.plist` (590 bytes) `CFBundleIcons` keeps only its `CFBundleIconName`, and `CFBundleIcons~ipad` lists only `AppIcon76x76`, beside its name.
 - **A per-size set that lacks those two sizes** (R7, 9) gives no loose PNG, and the partial `Info.plist` has `CFBundleIconName` without `CFBundleIconFiles`.
 
 ## 3. The container (BOM)
@@ -522,7 +574,7 @@ So a file for one of these targets needs nothing besides its own version text. T
 | 15 | idiom | 0 `universal`, 1 phone, 2 pad, 6 marketing |
 | 16 | subtype | 0, and 1792 in the per-size icon set (section 9) |
 | 24 | displaygamut | 0, and 1 (P3) for the 16-bit variant of an image with a P3 profile (X2) |
-| 9 | dimension2 | 0, and the icon's `Icon Index`: 1 to 8 (section 9) |
+| 9 | dimension2 | 0, and the icon's `Icon Index`: 1 to 8 with Flutter's 19 entries, 1 to 11 with the 25 of flutter_launcher_icons (section 9) |
 | 8 | dimension1 | The number of an atlas among those of its scale and idiom: 0 to 5 |
 | 17 | identifier | the `NameIdentifier`; 0 for an atlas |
 | 1 | element | 85; 9 for an atlas |
@@ -532,7 +584,7 @@ So a file for one of these targets needs nothing besides its own version text. T
 - **The optional ones:**
   - displaygamut, when a rendition has a P3 variant (X2);
   - dimension2, when the catalog has an app icon (K, K2, L, M, N, P);
-  - dimension1 after it, when one scale and idiom has more than one atlas (M, R7's 8, and R8's `small-images`). It numbers them from 0 up, whatever their names: `small-images` has six at 1x, under four names. R7's atlases of image sets are the only ones of their scale, and their catalog has no dimension1. No other rendition's key uses the attribute, in any file of R5 to R8.
+  - dimension1 after it, when one scale and idiom has more than one atlas (M, R7's 8, R8's `small-images`, and every per-size set of R9). It numbers them from 0 up, whatever their names: `small-images` has six at 1x, under four names. R7's atlases of image sets are the only ones of their scale, and their catalog has no dimension1. No other rendition's key uses the attribute, in any file of R5 to R9.
 
   `assetutil` keeps the list as it is when it thins a file, also when no rendition that is left uses an attribute (R8, 378 thinned files).
 
@@ -605,7 +657,14 @@ A tree with the flag 1 at offset 20 and node size 1,024. Each entry's second u32
 
 R5 extends the check to 629 entries in the 24 catalogs, and 628 follow the rule.
 - **The exception:** M's `AppIcon`, whose renditions use subtype 0 and 1792. Its subtype number is 65,537, bits 0 and 16, where bit 1792 cannot exist. How a value of 32 or more maps to a bit is open.
-- **The per-size set in full** (in all three sets observed): −1, 1, 14, 70, 65,537, 511, 1, −1, −1, −1, for a `KEYFORMAT` with dimension2 and dimension1. That is scales 1 to 3, idioms 1, 2 and 6, the exception above, dimension2 0 to 8, and dimension1 0. Without dimension1, as winCode writes it (section 9), the seventh number falls away: −1, 1, 14, 70, 65,537, 511, −1, −1, −1.
+- **The per-size sets in full.** Only the mask of dimension2 differs between the two lists, because the 25 entries have more sizes (section 9). It has one bit for 0 and one for each index:
+
+  | | `actool`, with dimension2 and dimension1 in `KEYFORMAT` | winCode, without dimension1 (section 9) |
+  | --- | --- | --- |
+  | Flutter's 19 entries (M; R7, 8; R9): dimension2 0 to 8 | −1, 1, 14, 70, 65,537, 511, 1, −1, −1, −1 | −1, 1, 14, 70, 65,537, 511, −1, −1, −1 |
+  | The 25 of flutter_launcher_icons (R9, 80 to 84): dimension2 0 to 11 | −1, 1, 14, 70, 65,537, 4,095, 1, −1, −1, −1 | −1, 1, 14, 70, 65,537, 4,095, −1, −1, −1 |
+
+  The others are the same in both: scales 1 to 3 (14), idioms 1, 2 and 6 (70), the exception above, and dimension1 0. The numbers stay the same when one device alone is asked for (R9, 76, 77, 81, 82).
 - **There is exactly one entry per facet identifier.** Atlases have none.
 
 **Open:** why appearance is −1 even where Any and Dark both occur.
@@ -643,11 +702,23 @@ A tree with one entry per rendition. Its key is n LE u16, the attribute values i
 | Icon Image, stored on its own | 3 | **The 1,024 px marketing icon:** idiom 6 (marketing), index 8, lzfse. **The 180 px `60x60@3x` file a second time:** keyed scale 2, subtype 1792, index 7, lzfse; the phone scale 3 `60x60@3x` reference (index 4) stays. **The phone `29x29@1x` icon:** rle, alone outside the atlases. The pad's `29x29@1x` is in an atlas |
 | PackedImage, the atlases (layout 1004) | 6 | **Keys:** identifier 0, element 9, part 181, one per scale and idiom, or more, numbered by dimension1 (section 5). **Names:** `ZZZZPackedAsset-<scale>.1.0-gamut0`. **Sizes:** from 64 × 64 to 324 × 170. lzfse |
 
-A file that both the phone and the pad entries name (for example `Icon-App-20x20@2x.png`) gives one rendition per idiom. **Open:** why the 180 px icon is also stored as 90 points at 2x with subtype 1792 (a class of device, it seems), and why one 29 px icon is rle.
+A file that both the phone and the pad entries name (for example `Icon-App-20x20@2x.png`) gives one rendition per idiom. **Open:** why the 180 px icon is also stored as 90 points at 2x with subtype 1792 (a class of device, it seems), and why the 29 px icon is rle. It is stored on its own because no other icon has its scale and idiom: with the 25 entries the phone's 57 px icon does, and then both are packed (R9, 80).
+
+**The index is a rank** (R9; corrected in draft 9). Earlier drafts gave each size a fixed number. That fits Flutter's list only.
+- **The rule:** take the sizes in points of all entries, each size once, whatever its idiom and scale, with 83.5 as 83.5. When the phone's `60x60` 3x is among the entries, add 90, for the 180 px copy. Sort them, the smallest first. The index is the place in that order, counted from 1. Index 0 belongs to the size lists.
+
+  | Points | 20 | 29 | 40 | 50 | 57 | 60 | 72 | 76 | 83.5 | 90 (the 180 px copy) | 1,024 |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Flutter's 19 entries | 1 | 2 | 3 | | | 4 | | 5 | 6 | 7 | 8 |
+  | The 25 of flutter_launcher_icons | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+
+- **Confirmed** on every per-size file: every key and every size list of M, of R7's 8 and 9, and of R9's 76 to 90. A single-size icon follows it too: its one size, 1,024, has index 1.
+- **What does not fit:** a fixed number per size, the order of the entries in the list, and a rank that leaves out the 90 points. Each fails on 80.
+- **One order for all idioms:** the phone's list and the pad's list count in the same row of numbers, so each has gaps.
 
 **Corrected in draft 8:** three per-size sets were observed, not one. M, Flutter's own template (R3, R4) and R7's 8 have the same 30 keys, sizes, scales, size lists, atlas rectangles and file names, and the same `BITMAPKEYS` entry (confirmed by comparing them field by field).
 
-**The four size lists in full** (confirmed, the same in all three sets):
+**The four size lists in full,** for Flutter's 19 entries (confirmed, the same in every such set):
 
 | | scale | idiom | subtype | dimension2 | The sizes: width, height, index |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -656,31 +727,64 @@ A file that both the phone and the pad entries name (for example `Icon-App-20x20
 | Pad | 1 | 2 | 0 | 0 | 20, 20, 1; 29, 29, 2; 40, 40, 3; 76, 76, 5; 83, 83, 6 |
 | Marketing | 1 | 6 | 0 | 0 | 1,024, 1,024, 8 |
 
+**The four size lists of the 25 entries** (R9, 80 to 84; confirmed):
+
+| | scale | idiom | subtype | dimension2 | The sizes: width, height, index |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Phone | 1 | 1 | 0 | 0 | 20, 20, 1; 29, 29, 2; 40, 40, 3; 57, 57, 5; 60, 60, 6 |
+| Phone, subtype 1792 | **1** | 1 | 1792 | 0 | 90, 90, 10 |
+| Pad | 1 | 2 | 0 | 0 | 20, 20, 1; 29, 29, 2; 40, 40, 3; 50, 50, 4; 72, 72, 7; 76, 76, 8; 83, 83, 9 |
+| Marketing | 1 | 6 | 0 | 0 | 1,024, 1,024, 11 |
+
+For both lists:
+- **The order inside a size list** is ascending, and a size stands once, however many scales it has.
 - **The rest of each key:** appearance 0, localization 0, dimension1 0 where `KEYFORMAT` has it, the icon name's identifier, element 85, part 218.
 - **All four have scale 1.** The list with subtype 1792 does too, although the icon that belongs to it, the 180 px copy, has scale 2.
 - **The header and the TLVs** are those of a single-size icon's list (section 10): width, height, scale, pixel format and colour space 0, layout 1010, and the set's name.
-- **The payload** is the one of section 10, with 4, 1, 5 and 1 as the number of sizes, in the order above: 60, 24, 72 and 24 bytes.
+- **The payload** is the one of section 10, with the number of sizes in the order above. For the 19 entries: 4, 1, 5 and 1 sizes, so 60, 24, 72 and 24 bytes. For the 25: 5, 1, 7 and 1, so 72, 24, 96 and 24 bytes.
+
+**The per-size set of 25 entries in full** (R9, 80; confirmed against `assetutil`): 39 renditions, which are 26 icons, 4 size lists and 9 atlases. `KEYFORMAT` is M's.
+- **The icons' keys.** All have appearance 0, localization 0, dimension1 0, the icon name's identifier, element 85 and part 220:
+
+  | Icon | scale | idiom | subtype | dimension2 | In `actool`'s file |
+  | --- | --- | ---: | ---: | --- | --- |
+  | Entries 1 to 11 of section 1's table | the entry's | 1 | 0 | the entry's index | references |
+  | Entries 12 to 24 | the entry's | 2 | 0 | the entry's index | references |
+  | Entry 25, 1,024 × 1,024 | 1 | 6 | 0 | 11 | a bitmap of its own, lzfse |
+  | The 180 px copy: the file of entry 11 a second time | **2** | 1 | **1792** | 10 | a bitmap of its own, lzfse |
+
+- **Each rendition's name** is its file's name, the copy's is that of entry 11's file.
+- **The pixels:** all 26 decode to exactly their files' pixels.
+- **The atlases,** which winCode does not write, for reading `actool`'s file: phone 1x 92 × 60; phone 2x 240 × 206 and 44 × 44; phone 3x 306 × 272 and 64 × 64; pad 1x 154 × 132; pad 2x 324 × 170, 250 × 230 and 104 × 62.
+- **There is no rle,** because no small icon is alone.
 
 **When `actool` packs** (R7; inferred). In every file of R5, R6 and R7, an image is packed when at least one other image of the catalog has the same scale, idiom, subtype, pixel format and opacity, and stored on its own when none has. That holds for all 156 groups of such images, 11 of which have two or more:
 - **Image sets are packed too.** One catalog holds two image sets of grey with transparency. Their renditions are references into one atlas per scale (`ZZZZPackedAsset-<scale>.0.1-gamut0`, idiom universal, `GA8 `, deepmap2). In the same catalog an opaque and a transparent colour image, each the only one of its kind, are bitmaps of their own.
 - **It fits M:** the phone's 29 px icon, the marketing icon and the 180 px copy are each the only image of their kind.
 - **It fits R7's 9:** two icons at two scales, and no atlas.
 - **It holds in R8 too,** for all 141 groups of its 104 files. `small-images` packs images of 2,048 × 2 and of 3 × 700 pixels.
-- **An atlas's name** is `ZZZZPackedAsset-<scale>.<opaque>.<grey>-gamut0`, where each of the last two is 1 for yes and 0 for no. Inferred from every atlas of R5 to R8, which show all four pairs. Atlases of one name are pages of one kind: `small-images` has three that hold opaque colour images.
+- **It holds in R9 too,** for all 118 groups of its 22 files.
+- **An atlas's name** is `ZZZZPackedAsset-<scale>.<opaque>.<grey>-gamut0`, where each of the last two is 1 for yes and 0 for no. Inferred from every atlas of R5 to R9, which show all four pairs. Atlases of one name are pages of one kind: `small-images` has three that hold opaque colour images.
 - **Open:** how large an image may be and still be packed.
 
 **An icon of 29 × 29 pixels on its own** is stored in the simplest forms seen: rle in M (`ARGB`), and without any compression in R7's 8 (`GA8 `; section 10).
 
 **A per-size set of grey icons with transparency** (R7, 8; Flutter's 19 entries): M's structure throughout. The same renditions, keys, size lists, atlas sizes and rectangles, all in `GA8 ` and lzfse. The atlases' names end in `.0.1-gamut0`, where M's end in `.1.0-gamut0`. Confirmed: all 20 icons decode to exactly their sources' pixels.
 
-**A per-size set with only two entries** (R7, 9): the phone's size list has only those two sizes, with M's indexes 1 and 2. There is no list for the pad, for marketing or for subtype 1792. `actool` warns about each required size that is missing.
+**A per-size set of colour icons with transparency** (R9, 90; the 19 entries): M's structure throughout, with the same keys, sizes, size lists, atlas sizes and rectangles, and the same partial `Info.plist`. No bitmap has the opaque flag, and the atlases' names end in `.0.0-gamut0`. Confirmed: 19 of the 20 icons decode to exactly their sources' pixels, premultiplied. The other is the 29 px one in rle, which T does not decode.
+
+**One file in two entries of another size and scale** (R9, 89): M's structure. The phone's `40x40` 3x icon has the name and the pixels of the `60x60` 2x file that its entry names. Everything else is M's.
+
+**A per-size set with one icon left out** (R9, 86 to 88; all three give the same file): 29 renditions. The phone's `60x60` 2x is gone. Every other icon keeps its key, and the size lists are M's, with 60 in the phone's, because the 3x icon still has that size.
+
+**A per-size set with only two entries** (R7, 9): the phone's size list has only those two sizes, with the indexes 1 and 2. There is no list for the pad, for marketing or for subtype 1792. `actool` warns about each required size that is missing.
 
 **The per-size set in winCode's lzfse-only plan** (milestone 1, second step; ADR-0018, sections 1 and 2). This says what M's atlases and its rle icon mean for a compiler that writes neither, and which parts are untested.
 - **The atlases are a way of storing, not part of the set.**
   - In M, 17 of the 20 icons are references (layout 1003): a rectangle in one of 6 atlas pages, with no pixels of their own.
   - The other 3 are bitmaps of their own (layout 12): the 1,024 px marketing icon and the 180 px copy (lzfse), and the phone's 29 px icon (rle).
   - So `actool` itself stores some icons of this very set without an atlas.
-- **winCode writes every one of the 20 icons as a bitmap of its own** (one for each entry of section 1's table, and the 180 px copy):
+- **winCode writes every icon as a bitmap of its own,** one for each entry of section 1's table and the 180 px copy: 20 for Flutter's list, 26 for the other one:
   - layout 12, lzfse, the five bitmap TLVs with its own width, height and row length (section 10);
   - keyed exactly as `actool` keys that icon, whether in M it is a reference or a bitmap (the same idiom, scale, subtype, dimension2, identifier, element 85 and part 220).
 - **It writes no atlas,** and with them none of their parts:
@@ -693,12 +797,13 @@ A file that both the phone and the pad entries name (for example `Icon-App-20x20
   The catalog's `KEYFORMAT` is then K's, with dimension2: nine attributes.
 - **The rle icon** (the phone's `Icon-App-29x29@1x.png`) is written with lzfse, like every other icon. lzfse is what `actool` used for the other 19 icons' pixels (direct, or in the atlas pages), so the form is observed for icons of this set. Why `actool` chose rle for that one is unexplained.
 - **Kept as in M:**
-  - the 4 size lists (section 9's table), the subtype 1792 list with its single size 90, index 7, included;
-  - the 180 px copy of `Icon-App-60x60@3x.png`, keyed scale 2, subtype 1792, index 7;
-  - the marketing icon (idiom 6, index 8);
-  - each icon's index by point size;
+  - the 4 size lists of the list in question (above), the subtype 1792 one with its single size 90 included;
+  - the 180 px copy of the phone's `60x60` 3x file, keyed scale 2, subtype 1792, with the index of the 90 points (7 or 10);
+  - the marketing icon (idiom 6, index 8 or 11);
+  - each icon's index, by its rank;
   - the `BITMAPKEYS` entry of the icon name, with each attribute's mask. For the subtype it is 65,537, the value observed for subtypes 0 and 1792 (section 8), written for exactly that case.
-- **The loose PNGs** come from the given `Icon-App-60x60@2x.png` and `Icon-App-76x76@2x.png` pixels, as `actool` does (section 2), written as plain PNGs (section 13).
+- **The loose PNGs** come from the files of the phone's `60x60` 2x and the pad's `76x76` 2x entry, as `actool` does (section 2), written as plain PNGs (section 13).
+- **So Flutter's list gives 24 renditions,** 20 icons and 4 size lists, and the other one 30, 26 and 4.
 
 So, by the observations, the per-size set can be done without atlases and without rle: each part of what winCode writes occurs in R5. A direct icon bitmap, lzfse icon pixels, a direct 29 px icon, the size lists and the subtype entries are each observed. **Their combination is not.**
 
@@ -788,7 +893,7 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 
 **The orientation (TLV 1006)** is the orientation of the PNG's `eXIf` chunk, and 1 without one. Confirmed for 1 and 6 (EXIF1 and EXIF6 against C); the other values were not observed. `assetutil` does not report it. A writer in milestone 1 always writes 1, because a rotation is out of scope (section 1).
 
-**Row length (TLV 1007):** the width times the bytes below, rounded up to a multiple of 32. Inferred, and it holds for all 66 values before R7 (36 in R5, 4 in S1, 26 in R6), for all 98 of R7 and for all 145 of R8:
+**Row length (TLV 1007):** the width times the bytes below, rounded up to a multiple of 32. Inferred, and it holds for all 66 values before R7 (36 in R5, 4 in S1, 26 in R6), for all 98 of R7, for all 145 of R8 and for all 160 of R9:
 
 | Pixel format | In lzfse | In deepmap2 (and rle, for `ARGB`) |
 | --- | --- | --- |
@@ -827,12 +932,12 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 | Red, green or blue **with a decimal point** | **The number that the text gives, rounded to float32 (to the nearest, ties to even), then stored as float64.** Nothing is clamped, inside 0 to 1 or outside | An optional minus sign, one digit, a point, and one to three digits: any number from −9.999 to 9.999, except a minus zero |
 | Red, green or blue **as a whole number** | **The number divided by 255 in float64,** and **not** rounded to float32. Compute it as one division, not as a multiplication by 1 ÷ 255 (below) | `"0"` to `"255"`: digits only, without a leading zero |
 | Red, green or blue **in hexadecimal** | The same, for the number that the digits give | `"0x00"` to `"0xFF"`: `0x`, then exactly two digits, the letters in upper case |
-| **Alpha** | **The number that the text gives, rounded to float32, then stored as float64,** as for a component with a decimal point. It changes nothing else: the other components are not multiplied by it | `"0.000"` to `"1.000"`: one digit, a point and three digits. Every other form is out: `"1"`, `"0xFF"`, and one with one or two digits after the point, such as `"0.3"`, were never seen as an alpha (decision 6 after R8; section 15, 70 and 71) |
+| **Alpha** | **The number that the text gives, rounded to float32, then stored as float64,** as for a component with a decimal point. It changes nothing else: the other components are not multiplied by it | One digit, a point, and one to three digits, from 0 to 1: `"0.0"` to `"1.000"` (decision 2 after R9). Every other form is out: `"1"` and `"0xFF"` were never seen as an alpha, nor was one below 0 or above 1 |
 
 - **With a decimal point, one rule explains every value seen:** 605 colours of R5 (B's `ColourB` 0.8, 0.1, 0.3 and Q's 600), which answers R2's question about the stored form, and in R7 `"1.200"` and `"-0.100"` (12) and `"0.2"`, which gives the same file as `"0.200"` (28). Texts with one and with three digits after the point were seen. For all 22,197 texts of the form above, rounding straight from the text and rounding by way of float64 give the same float32, so the rule has one result. A longer text, an exponent, a plus sign and a minus zero were not seen.
 - **As a whole number, one rule is left** (R7, 28; R8, 44 and 45). `"1"`, `"33"`, `"128"`, `"196"` and `"255"` are stored as exactly the float64 quotient. Multiplying by the float64 of 1 ÷ 255 gives another last bit for 33 and 196, and rounding to float32 fails for every value but 255. The two ways to compute it differ at 24 of the 256 numbers, so a writer has to divide. `"1"` is almost black, and `"1.000"` is full.
 - **In hexadecimal it is the same rule** (R7, 28; R8, 44 and 45): `"0xFF"`, `"0x21"` (33) and `"0xC4"` (196). `"0xC4"` and `"196"` in one colour are stored as the same number. Not seen: a letter in lower case, `0X`, and one digit or more than two.
-- **For alpha, one rule is left** (R7, 11; R8, 46 and 47): `"0.300"` is stored as 0.30000001192092896 and `"0.700"` as 0.699999988079071, which are the float32 values. Without the rounding they would be other numbers.
+- **For alpha, one rule is left** (R7, 11; R8, 46 and 47; R9, 70 and 71): `"0.300"` is stored as 0.30000001192092896 and `"0.700"` as 0.699999988079071, which are the float32 values. Without the rounding they would be other numbers. `"0.3"` gives the same files as `"0.300"`, byte for byte. `"0.25"` is stored as 0.25, which float32 holds exactly, so it fits the rule but does not show the rounding for two digits.
 - **What the loader makes of a value outside 0 to 1** (R8): with 1.2 stored, the colour that the app gets has 1.0, and with −0.1 it has 0.0. It is the same from `actool`'s file, so such a colour looks the same from both.
 - **The second u32** is 1 in all 605 colours, which are all srgb in `assetutil`. Inferred: the colour space, with the numbering of header offset 28.
 
@@ -844,34 +949,37 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 
 | Field | Value | Status |
 | --- | --- | --- |
-| First u32 | Flags. **Value 2: opaque.** It is set exactly on the renditions `assetutil` calls `Opaque`, 36 of 36 in R5 and 26 of 26 in R6. **Value 1: the payload is made of chunks.** Corrected in draft 5: earlier drafts took it for lzfse. It is set exactly on the payloads that start with `KCBC`: 21 before R7, 37 in R7 and 58 in R8. It does not depend on the compression: one of R8's is an atlas in deepmap2 (`small-images`, 2,158 × 704, in chunks of 485 and 219 rows). R7 has one lzfse payload without chunks, and there it is not set. The values add up: an opaque payload in chunks has 3 | Both confirmed |
+| First u32 | Flags. **Value 2: opaque.** It is set exactly on the renditions `assetutil` calls `Opaque`, 36 of 36 in R5 and 26 of 26 in R6. **Value 1: the payload is made of chunks.** Corrected in draft 5: earlier drafts took it for lzfse. It is set exactly on the payloads that start with `KCBC`: 21 before R7, 37 in R7, 58 in R8 and 142 in R9. It does not depend on the compression: one of R8's is an atlas in deepmap2 (`small-images`, 2,158 × 704, in chunks of 485 and 219 rows). R7 has one lzfse payload without chunks, and there it is not set. The values add up: an opaque payload in chunks has 3 | Both confirmed |
 | Second u32 | The compression: 0 none, 1 rle, 4 lzfse, 11 deepmap2 | Confirmed against `assetutil` on every one. For 0 it prints no `Compression` |
 | Third u32 | With value 1: the number of chunks. Without it: the length of the body that follows these 16 bytes | Confirmed by the byte count |
 | Body without compression | The rows as they are, each of the row length. One image observed (R7, 8) | Confirmed by its pixels |
-| lzfse body without chunks | One whole lzfse stream of all the rows. One image observed: 40 × 40, `ARGB` (R7, 9) | Confirmed by its pixels |
+| lzfse body without chunks | One whole lzfse stream of all the rows. Two sizes observed, both `ARGB`: 40 × 40 (R7, 9) and an atlas of 44 × 44 (R9, 80 to 84) | Confirmed by their pixels |
 | lzfse body in chunks | That many chunks, each `KCBC`, u32 0, u32 0, u32 the chunk's rows, u32 the stream's length, then one whole lzfse stream [L] of that length, which ends with `bvx$`. The chunks end exactly at the payload's end | Confirmed; the two zero fields' meaning is open |
 
 **What makes a rendition opaque** (R5, R6; confirmed): every pixel is fully solid. An alpha channel or a `tRNS` in the file does not matter when no pixel uses it (section 1, "Transparency").
 
-**How `actool` cuts a payload into chunks** (inferred from every lzfse payload observed, at 10 heights: 40, 64, 87, 102, 126, 170, 180, 184, 272 and 1,024):
-- **The cut:** ⌊height / 3⌋ rows a chunk, and one more chunk for the remainder when there is one. 1,024 rows give 341, 341, 341 and 1; 102 give 34 three times; 184 give 61, 61, 61 and 1.
-- **Small images:** 87 rows of 87 pixels give 29, 29 and 29. 64 rows of 64 pixels give 32 and 32, in `ARGB` and in `GA8 `. 40 rows of 40 pixels are not cut: they are one stream, without `KCBC`.
-- **Corrected in draft 5.** Of the three rules that draft 3 left open, none fits what R7 shows:
+**How `actool` cuts a payload into chunks** (inferred from every lzfse payload observed, R3 to R9: 16 sizes, from 40 × 40 to 1,024 × 1,024). **Corrected again in draft 9:**
+- **The number of parts** is ⌈width × height ÷ 2,048⌉, and 3 at most.
+- **One part:** one stream of all the rows, without `KCBC`.
+- **Two or three parts:** ⌊height ÷ parts⌋ rows a chunk, and one more chunk for the remainder when there is one. 1,024 rows give 341, 341, 341 and 1; 102 give 34 three times; 184 give 61, 61, 61 and 1.
+- **Small images:** 40 × 40 and 44 × 44 pixels are not cut. 64 × 64 gives 32 and 32, in `ARGB` and in `GA8 `. 92 × 60 gives 20, 20 and 20. 87 × 87 gives 29, 29 and 29.
+- **It counts pixels, not bytes.** Any number from 2,048 to 2,759 fits as well as 2,048.
+- **The rules that do not fit:**
 
 | Rule for the rows of a chunk (the last chunk has what remains) | Where it fails |
 | --- | --- |
 | max(32, ⌊height / 3⌋), the compiler's rule until R7 | 87 rows: it gives 32, 32 and 23 |
 | max(⌊height / 3⌋, as many rows as fill 8,192 bytes) | 64 rows of `GA8 `, which are 128 bytes each: it gives one chunk |
 | ⌊height / 2⌋ up to 64 rows, ⌊height / 3⌋ above | 40 rows: it gives 20 and 20 |
-| **max(⌊height / 3⌋, as many rows as hold 2,048 pixels), and no chunks when one chunk would hold every row** | It fits every payload |
+| max(⌊height / 3⌋, as many rows as hold 2,048 pixels), the compiler's rule since R7 | 92 × 60 (R9, the phone's 1x atlas of 80 to 84): it gives 23, 23 and 14. It fits the other 15 sizes |
 
-- **The last rule** counts pixels, not bytes: ⌈2,048 / width⌉ rows. A number from 1,985 to 2,048 fits as well as 2,048. A rule that halves images from some size up to 64 rows, and does not cut below that size, fits too. The two part on images that no run has shown, such as 60 × 60. So the cut of small images is inferred, not confirmed.
-- **What the compiler writes: the last rule** (decision 5 after R7). It replaced the first one before rung 2 (R8), which therefore tested the form that ships. **It stays inferred** as `actool`'s own rule. For a bitmap of `width` × `height` pixels:
+**What the compiler writes: its rule since R7, unchanged** (decision 5 after R7; section 14, "Decisions after R9"). For a bitmap of `width` × `height` pixels:
   1. rows = max(⌊height ÷ 3⌋, ⌈2,048 ÷ width⌉), with the width in pixels, not the padded row;
   2. when rows is at least the height, the payload is one lzfse stream of all the rows, without `KCBC`. The flag of value 1 is not set, and the third u32 is the stream's length;
   3. otherwise the chunks hold that many rows each, the last one what remains. The flag of value 1 is set, and the third u32 is the number of chunks.
-- **It holds for every bitmap,** in image sets too, where `actool` writes deepmap2 and so shows no cut. An image of 1 × 1 pixel becomes one stream.
-- **Other cuts can be read too:** every chunk names its own rows, so the pixels are the same under any cut. The loader reads winCode's images with this cut (R8): 31 sizes from 1 × 1 to 1,024 × 1,024 pixels, 9 of them in one stream and 22 in chunks. `actool` stores these images in deepmap2, so they do not show that its cut would be the same. Another cut was not tried.
+- **It is no longer a copy of `actool`'s cut.** The two differ for some small images only. Of the icons of both per-size lists these are the ones of 50, 57, 58, 60, 72 and 76 pixels: 60 × 60 gives 35 and 25 rows, where `actool`'s rule gives 30 and 30.
+- **It stays, because the cut is free.** Every chunk names its own rows, so the pixels are the same under any cut. The loader reads winCode's images with this one (R8): 31 sizes from 1 × 1 to 1,024 × 1,024 pixels, 9 of them in one stream and 22 in chunks. Another cut would change the bytes of files that are right today, and gain nothing.
+- **It holds for every bitmap,** in image sets too, where `actool` writes deepmap2 and so shows no lzfse cut. An image of 1 × 1 pixel becomes one stream.
 
 **Each chunk decompresses** with L's reference tool to exactly its rows × the row length (TLV 1007) bytes. Confirmed for every chunk.
 
@@ -884,11 +992,11 @@ The order is always 1001, 1003, 1010, 1004, 1006, 1007, skipping the absent ones
 - **Row order:** rows are stored top down.
 - **Padding:** a row's padding up to the row length is zero bytes.
 
-**Not decoded:** the payloads of the 18 deepmap2 and the one rle renditions of R5, of the 24 deepmap2 ones of R6, of the 59 of R7 and of the 86 of R8. For R6 this means: that two inputs are stored alike is shown by equal files, and how T1's and T3's pixels are laid out is not known. No permitted source describes either, and winCode writes neither (ADR-0018).
+**Not decoded:** the payloads of the 18 deepmap2 and the one rle renditions of R5, of the 24 deepmap2 ones of R6, of the 59 of R7, of the 86 of R8, and of the 2 deepmap2 and 11 rle ones of R9. For R6 this means: that two inputs are stored alike is shown by equal files, and how T1's and T3's pixels are laid out is not known. No permitted source describes either, and winCode writes neither (ADR-0018).
 
 **deepmap2 is not exact for colours** (R8; what the loader gives from `actool`'s files, compared with the sources): 56 of 58 colour images differ from their source, by at most 1 of 255 in a channel and never in the alpha. All 35 grey images are exact. The same images from winCode's files are all exact, because lzfse loses nothing.
 
-**The digest** that `assetutil` prints as `SHA1Digest` is the **SHA-256 of the rendition's whole value** (header, TLVs and payload). Confirmed for all 671 renditions of R5, all 28 of R6, all 232 of R7 and all 341 of R8. The 32 bytes appear nowhere in the file, so a writer does not store them. C, O, S, X1 and X3 share one digest because their renditions are equal; D's differs because its scale byte does.
+**The digest** that `assetutil` prints as `SHA1Digest` is the **SHA-256 of the rendition's whole value** (header, TLVs and payload). Confirmed for all 671 renditions of R5, all 28 of R6, all 232 of R7, all 341 of R8 and all 534 of R9. The 32 bytes appear nowhere in the file, so a writer does not store them. C, O, S, X1 and X3 share one digest because their renditions are equal; D's differs because its scale byte does.
 
 ## 11. The loose icon PNGs as `actool` writes them (CgBI)
 
@@ -949,6 +1057,8 @@ None of them qualifies as a hint source, because none states that it was made fr
 - **An opaque grey icon** (1) gives the form of the opaque colour ones: `50 00 20 06`, colour type 6 (RGBA), the same chunks.
 - **A per-size set in grey with transparency** (8) gives another form, because the given files are used as they are: a plain PNG of colour type 4 (grey with alpha), with `iDOT` and without `CgBI`, `gAMA`, `sRGB`, `cHRM` or `eXIf`. Its pixels are the source's, not premultiplied. Confirmed for both files.
 
+**R9, per-size sets in colour:** the CgBI form of S1, with the `CgBI` bytes `50 00 20 06` for opaque icons (M, 80) and `50 00 20 02` with transparency (90). Beside `CgBI`, `IHDR`, `iDOT`, `IDAT` and `IEND` there is no other chunk: no `gAMA`, `sRGB`, `cHRM` or `eXIf`. With transparency the pixels are the source's, premultiplied. Confirmed for all of these files.
+
 **Open:**
 - What the four `CgBI` bytes mean. Their bits are not taken from any source.
 - Which of `gAMA`, `sRGB`, `cHRM`, `eXIf` and `iDOT` a reader needs, and whether a single `IDAT` without `iDOT` is accepted.
@@ -962,8 +1072,49 @@ Facts the compiler relies on, read in [L] (`src/lzfse_internal.h`):
 - An uncompressed block's header is the magic, then a u32 holding the number of raw bytes in the block.
 
 Step A writes streams made of `bvx-` blocks and a `bvx$`. Build 21 carried it, and was accepted [B21]. Step B writes what the ported encoder makes; build 22 carries it (ADR-0018, section 4).
-- **The wrapper is known** (section 10): `MLEC`, then `KCBC` chunks of one stream each, or one stream alone for a small image. The compiler writes the same wrapper, cut by the rule of section 10, which fits every cut observed and is inferred for small images. Only the streams' blocks differ in step A (`bvx-` where `actool` writes `bvx2`).
+- **The wrapper is known** (section 10): `MLEC`, then `KCBC` chunks of one stream each, or one stream alone for a small image. The compiler writes the same wrapper, with its own cut (section 10, "What the compiler writes"). Only the streams' blocks differ in step A (`bvx-` where `actool` writes `bvx2` and `bvxn`).
 - **Apple's loader accepts those blocks there** (R8; question 2): every image of winCode's files, all of them in `bvx-` blocks, decodes to exactly its source's pixels, at 1x, 2x and 3x. `assetutil` reads the files that hold them, without decoding (R7).
+
+**Step B, the encoder.** The B side can build it from this file and [L] alone. It ports [L]'s encoder, with the defaults of [L]'s `lzfse_tunables.h`.
+
+**Which blocks a reader accepts in an `Assets.car`.** The second column counts the 164 different lzfse streams of `actool`'s files that T has read:
+
+| Block | In `actool`'s files | In winCode's files | What is known of readers |
+| --- | --- | --- | --- |
+| `bvx2` | 147 streams of 4,096 to 1,396,736 raw bytes, in 1 to 36 blocks | none until step B | **Inferred:** the loader reads them, because `actool` writes them for every app icon. Not seen: the loader was asked for image sets only, which `actool` stores in deepmap2 (R8) |
+| `bvxn` | 17 streams of 416 to 2,624 raw bytes, one block each | none until step B | The same |
+| `bvx-` | none | every stream of step A | **Confirmed** by the loaded pixels (R8) |
+| `bvx1` | none | none | Not observed. A writer must not use it. [L]'s encoder never writes it |
+| `bvx$` | the end of every stream | the same | Confirmed |
+
+**[L]'s encoder makes what `actool` writes.** Given the decoded bytes of each of those 164 streams, [L]'s own tool gives the same stream, byte for byte, for 138: all 128 streams of up to 112,320 raw bytes, and 10 of the 36 longer ones. The other 26 differ in length by at most 0.22 %. So no setting is missing. Equal bytes are not required of winCode (ADR-0018, section 4).
+
+**Which block the encoder writes** (read in [L], and tried with it):
+
+| Raw bytes of the stream | What it writes |
+| --- | --- |
+| Fewer than 4,096 | One `bvxn` block. One `bvx-` block when lzvn does not make it smaller |
+| 4,096 or more | One or more `bvx2` blocks. One `bvx-` block when the result does not fit the output buffer |
+
+- **So the port needs both compressors,** lzfse and lzvn, and the way back to `bvx-`. All three kinds occur in the compiler's files: a chunk can be as short as one row, and a row is at least 32 bytes.
+- **The output buffer is part of the rule,** because the encoder falls back to `bvx-` when it is full. The compiler gives it **the raw length plus 12 bytes**. That is exactly the length of the `bvx-` form with its `bvx$`, so the encoder never fails, and no stream is longer than step A's. Tried with [L] on the 150 different streams of winCode's files in R8: every one decodes to its input, and together they shrink from 27,712,008 to 8,411,478 bytes.
+- **To compare with [L] byte for byte,** call its library with the same buffer. Its command line tool starts with a buffer of the raw length and doubles it when that is too small, so data that does not compress can come out differently.
+
+**How the streams go into the payload:**
+- **The cut is step A's** (section 10, "What the compiler writes"). It depends on the pixels alone, not on the compressed length.
+- **Each chunk is one whole stream of its own.** It is encoded without anything from the chunk before it, and ends with its own `bvx$`. That is how `actool` does it: each of the 138 equal streams above was made from its own chunk's bytes alone.
+- **The lengths are those of the compressed streams:** the u32 at 16 of a `KCBC` chunk, and the third u32 of an `MLEC` without chunks. The raw length stands nowhere else. It is the chunk's rows × the row length (TLV 1007).
+- **One payload may mix the kinds.** `actool`'s icons of 1,024 grey pixels a row have three chunks of `bvx2` and a last one, a single row of 2,048 bytes, of `bvxn`.
+- **Nothing else changes:** the compression stays 4, and the flags, the row length, the header and every other block are step A's. The compiler's version number goes up.
+
+**What compare mode has to check on step B's files** (`RUN`, before build 22):
+1. **Rung 1 and thinning,** as before. They say nothing about the streams, because `assetutil` does not decode them.
+2. **Rung 2, the real test:** every image that the loader gives from winCode's file equals its source, pixel for pixel. For `bvx2` and `bvxn` this is the first proof.
+3. **That every kind was loaded.** The run counts the blocks of the images that it loads, in winCode's files. It is broken, not passed, when one of these is missing: `bvx2`, `bvxn` and `bvx-`, each in colour and in grey, opaque and with transparency; a stream of more than one block; an image whose chunks are of different kinds; and one stream without chunks. **The images of R8 are enough:** [L]'s encoder makes every one of these from them.
+4. **A control inside a compressed stream:** one changed bit in a `bvx2` block has to be noticed.
+5. **The icon,** as in R8: its picture is loaded as an image set, and the home screen is looked at by a person. The icon's own rendition cannot be loaded by its name.
+
+**Open until then:** whether the loader reads `bvx2` and `bvxn` in an image set.
 
 ## 13. Where winCode departs from `actool` on purpose (ADR-0018)
 
@@ -971,13 +1122,15 @@ Step A writes streams made of `bvx-` blocks and a `bvx$`. Build 21 carried it, a
 | --- | --- | --- |
 | Tool strings (`CARHEADER` 20 and 148, `EXTENDED_METADATA` 772) | Apple's tools | winCode and its version |
 | Bitmap compression | lzfse for icons, deepmap2 for image sets | lzfse for every bitmap: uncompressed `bvx-` blocks in build 21 (step A), the ported encoder from build 22 (step B) |
-| Image packing | packs images of one kind and scale into atlases: a per-size icon set's (R5, M: 6 atlases, 17 references) and image sets' (R7). It stores one 29 px icon with rle | none: one rendition of its own per icon, lzfse, as section 9 describes for the per-size set. `actool` itself stores some icons so (the 1,024 px and the 180 px ones in M, every single-size icon), so the form is observed. That Apple's readers accept all of a per-size set's icons so is for compare mode |
+| Image packing | packs images of one kind and scale into atlases: a per-size icon set's (R5, M: 6 atlases, 17 references) and image sets' (R7). It stores one 29 px icon with rle | none: one rendition of its own per icon, lzfse, as section 9 describes for the per-size set. `actool` itself stores some icons so (the 1,024 px and the 180 px ones in M, every single-size icon), so the form is observed. That Apple's readers accept all of a per-size set's icons so, also those of the 25 entries (R9: 9 atlases, 24 references), is for compare mode |
 | Loose icon PNGs: the form | CgBI for a full-colour icon (S1, section 11); plain palette PNGs for the template's flat placeholder (R3) | a plain PNG [P]: `IHDR` (8 bits, colour type 6, no interlace), `sRGB` (intent 0, as `actool`'s files carry), zlib-compressed `IDAT`, `IEND`. No `CgBI`, `iDOT` or other chunk. Pixels in R, G, B, A order, not premultiplied, as the PNG specification defines |
 | Loose icon PNGs: the pixels, from a single-size set | its own downscale | an area-average downscale, by the rules below, so the pixels differ |
 | Block numbering | an order that can vary between compiles (section 3) | one fixed order |
 | `NameIdentifier` | a number derived from the name in a way not known, unique within one file but not across files (section 7) | its own value: 16-bit, not 0, unique within the file, deterministic (section 7; decision of 2026-12-22) |
 | An app icon set that names no file | no message (R6, NOIMG-APP) | a warning that the app will have no icon (section 2) |
-| The 76 × 76 1x icon of a per-size set | a notice that it applies only to iPad apps for iOS before 10.0 (section 1) | no message (decision 1 before the per-size step, section 14) |
+| Icons of a per-size set for old versions of iOS | a notice for each: one with Flutter's list, seven with that of flutter_launcher_icons (section 1) | no message (decision 1 before the per-size step, section 14) |
+| Loose icon PNGs: the pixels, from a per-size set | the given files' pixels, premultiplied in CgBI | the given files' pixels, not resampled and not premultiplied |
+| The cut into chunks | the rule of section 10, "How `actool` cuts a payload" | a rule of its own, which cuts some small images elsewhere (section 10, "What the compiler writes"). The pixels are the same |
 
 **The downscale** (the maintainer's decision of 2026-12-22, merged with the PNG code in #80):
 - **Values:** the sRGB values as they are stored, with no conversion to linear light.
@@ -986,7 +1139,7 @@ Step A writes streams made of `bvx-` blocks and a `bvx$`. Build 21 carried it, a
 - **Integers only, rounded half up,** so every platform gives the same bytes.
 - **A pixel whose alpha comes out as 0** is written as 0, 0, 0, 0.
 
-## 14. Questions and answers, after the observation runs (R5, R6) and the compare-mode runs (R7, R8)
+## 14. Questions and answers, after the observation runs (R5, R6, R9) and the compare-mode runs (R7, R8)
 
 Each question keeps the number it had in draft 0. **Confirmed**, **inferred** and **open** have the meaning of "How to read this file". The catalogs are those of section 15. Questions 16 to 21 came up after R5 and are answered by R6. The decisions further down are kept as they were taken. "The decision after R7" and "Six decisions after R7" lift some of their limits, and section 1 holds what is in force. What R7 and R8 answer is marked in the questions below, and listed in "Questions answered by the first compare-mode run" and "Questions answered by the second compare-mode run". "What moves after R8", "Decisions after R8" and "Questions before the per-size step" are the newest parts, and hold where an older one says otherwise.
 
@@ -995,12 +1148,12 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 1. **The per-size app icon set.**
    - *Answer:* its keys are Flutter's 19 entries (section 1). `actool` stores 30 renditions: 4 size lists, 20 icons (17 of them as references into 6 atlases) and the 6 atlases (section 9). The loose PNGs take the given 120 and 152 px files' pixels exactly (section 2).
    - *Catalogs:* M, against K.
-   - *Status:* confirmed. **Open:** why the 180 px icon is stored a second time as 90 points at 2x with subtype 1792, and why one 29 px icon is rle. Three per-size sets were observed, all with this structure (section 9).
+   - *Status:* confirmed. **Open:** why the 180 px icon is stored a second time as 90 points at 2x with subtype 1792, and why one 29 px icon is rle. Every per-size set of 19 entries has this structure (M; R4; R7, 8; R9). The 25 entries of flutter_launcher_icons have the same kinds of parts, with other indexes (section 9).
    - *After decision 2:* winCode writes the set without atlases and without rle (section 9). The open points are for compare mode.
 2. **The bitmap payload.**
    - *Answer:* `MLEC` flags (opaque, in chunks), compression and a chunk count or a length; `KCBC` chunks of one lzfse stream each, or one stream alone; pixels B, G, R, A, premultiplied with rounding, rows top down, padded with zero bytes to a multiple of 32 (section 10).
    - *Catalogs:* K, K2, L, M, N, P and S1 for lzfse; C to J, O, S, X1 to X3 for the other compressions.
-   - *Status:* confirmed. The chunk cut is inferred (section 10, corrected after R7). The opaque flag's companion, value 1, means chunks (R7). `actool` itself writes one unchunked stream for a small image (R7). Apple's loader accepts step A's uncompressed blocks and gives exactly the source's pixels, at 1x, 2x and 3x (R8). `assetutil` reads the files that hold them, but it does not decode the streams. J was stored as deepmap2, so it did not show chunking. The icons and atlases did.
+   - *Status:* confirmed. The chunk cut is inferred (section 10, corrected after R7 and again after R9). The opaque flag's companion, value 1, means chunks (R7). `actool` itself writes one unchunked stream for a small image (R7). Apple's loader accepts step A's uncompressed blocks and gives exactly the source's pixels, at 1x, 2x and 3x (R8). `assetutil` reads the files that hold them, but it does not decode the streams. J was stored as deepmap2, so it did not show chunking. The icons and atlases did.
 3. **The header fields and TLVs that differ by kind.**
    - *Answer:* field 8 marks image-set renditions, 28 is the colour space and 36 the layout (5 values). 172 is always 1, and the TLVs' values per layout are in section 10.
    - *Catalogs:* all 22, and S1.
@@ -1076,7 +1229,7 @@ Each question keeps the number it had in draft 0. **Confirmed**, **inferred** an
 | 22 | The block table past 255 blocks | The same form, with more pairs. The count is rounded up to a multiple of 8. The last 20 bytes are zero (section 3) | Form and count confirmed (Q; R7, 22). Meaning of the 20 bytes open | |
 | 23 | The order of names | By their bytes, not their length (section 3) | Confirmed. When one name starts another, the shorter one is first: confirmed (R7, 13) | |
 | 24 | Where the variables and the block table start | At the next multiple of 16, always (section 3) | Confirmed in the 35 files | |
-| 25 | The chunks of an image under 64 rows | R7 shows 40 and 87 rows. None of the three rules of draft 3 fits, and a fourth does (section 10) | Inferred. Open where the two rules that still fit part | An icon or atlas of 41 to 63 rows |
+| 25 | The chunks of an image under 64 rows | R7 shows 40 and 87 rows, R9 44, 60 and 62. The four rules of the earlier drafts fail, and a fifth fits all 16 sizes (section 10) | Inferred, for `actool`. The compiler keeps its own cut | |
 | 26 | `GA8 ` in lzfse: byte order and row padding | Grey, then alpha, for opaque grey as well. The rows are padded to 32 bytes (section 10) | Confirmed (R7, 1 and 8) | |
 | 27 | A colour PNG whose pixels are all grey | Stored exactly as the grey image with the same pixels, with transparency and without (section 1) | Confirmed at 8 bits for colour types 2, 3 and 6, and for two more forms (R7, 17; R8, 36, 37, 66 and 67). At 16 bits it is not so: a second rendition is added (R8, 38). Inferred for the others | |
 | 28 | 2 and 4-bit palettes with more than two colours | Stored as the 8-bit image of the same pixels is | Confirmed (R7, 18) | |
@@ -1336,7 +1489,7 @@ The standing rule does not settle these. Sections 1, 2 and 10 hold the rules, an
 | 6 | Limits that stood only because no more was tried | Two app icon sets that are not asked for (48), two levels of group folders (59), and an alpha with three digits after the point (44 to 47) | **No limit** on the number of such icon sets, nor on the levels. **The alpha keeps its limit:** one or two digits were not observed |
 | 7 | A group folder with a point in its name | `Group.v2` changes nothing (63) | Out of scope, whatever the suffix. 63 stays an observation |
 
-What 1 and 6 say beyond the observed cases is inferred. The third observation run tries an icon that is not square, the two alphas, a third icon set and a third level (section 15).
+What 1 and 6 say beyond the observed cases is inferred. The third observation run (R9) tried an icon that is not square, the two alphas, a third icon set and a third level. "Decisions after R9", below, extend 1 and lift the alpha's limit in 6.
 
 ### Questions before the per-size step
 
@@ -1346,14 +1499,14 @@ Asked by the B side before it builds the per-size set (2026-12-24), and answered
 | ---: | --- | --- | --- | --- |
 | 40 | The partial `Info.plist` for the full 19 entries | The single-size set's, byte for byte: 713 bytes, both `CFBundleIconFiles` lists and both names (section 2) | Confirmed: M, R7's 8, and the template in R4 | |
 | 41 | The full keys of the four size lists | Section 9 has them. The one with subtype 1792 has scale 1 | Confirmed: the same in all three sets | |
-| 42 | `iphone` alone and `ipad` alone, with a per-size set | For a single-size set, only the asked device's renditions stay, both loose PNGs are written, and the other device's half of the plist loses its name (section 2). Whether that holds for a per-size set, and what becomes of the marketing icon and the 180 px copy, no file shows | Not observed | 76, 77 |
-| 43 | Whether the deployment target changes anything in a per-size set | All three were compiled at 15.0. In the kinds of rendition that R7 compared, only the version text changes (section 4). Atlases and size lists of a per-size set were not among them | Not observed | 78, 79 |
-| 44 | A file of the wrong size, and an entry without a file | A single-size set stops `actool`, or is warned about when it is not asked for (sections 1 and 2). A list that lacks entries altogether gives exit 0, and a warning for each size that is required (9) | Not observed for a per-size set | 86 to 88 |
+| 42 | `iphone` alone and `ipad` alone, with a per-size set | For a single-size set, only the asked device's renditions stay, both loose PNGs are written, and the other device's half of the plist loses its name (section 2). Whether that holds for a per-size set, and what becomes of the marketing icon and the 180 px copy, no file showed | Answered by R9 (below) | 76, 77 |
+| 43 | Whether the deployment target changes anything in a per-size set | All three were compiled at 15.0. In the kinds of rendition that R7 compared, only the version text changes (section 4). Atlases and size lists of a per-size set were not among them | Answered by R9 (below) | 78, 79 |
+| 44 | A file of the wrong size, and an entry without a file | A single-size set stops `actool`, or is warned about when it is not asked for (sections 1 and 2). A list that lacks entries altogether gives exit 0, and a warning for each size that is required (9) | Answered by R9 (below) | 86 to 88 |
 | 45 | `actool`'s notice about the 76 × 76 1x icon | Given in every compile of the 19 entries as the asked set, and not for a set that is not asked for (48) | Confirmed. Decision 1 below | |
-| 46 | The 19 entries, and whether their order matters | Section 1 has them. All sets observed have Flutter's order. The order of the keys inside an entry does not matter: confirmed | The order of the entries: not observed | 85 |
+| 46 | The 19 entries, and whether their order matters | Section 1 has them. All sets observed have Flutter's order. The order of the keys inside an entry does not matter: confirmed | The order of the entries: answered by R9 (below) | 85 |
 | 47 | A per-size set that is not asked for and names no file | A single-size one changes nothing (49), and so does a per-size one with its files (48) | Not observed. Decision 2 below | none planned |
 | 48 | An app icon set beside other sets in a package's catalog | Alone, nothing is stored (33). Sections 1 and 2 now both say that only this is in scope | Beside other sets: not observed | none planned |
-| 49 | `{}` as a group folder's `Contents.json` | As the catalog folder's own it changes nothing (23). A group folder with only an `info` changes nothing either (60) | Not observed for a group folder. Decision 3 below | 75 |
+| 49 | `{}` as a group folder's `Contents.json` | As the catalog folder's own it changes nothing (23). A group folder with only an `info` changes nothing either (60) | Answered by R9 (below), which lifts decision 3 | 75 |
 | 50 | Two entries of one image set at one scale, of which only one names a file | The empty one first: the file is left out (65) | The empty one second: not observed. Decision 4 below | none planned |
 
 The numbers in the last column and those in brackets are catalogs, not questions.
@@ -1362,9 +1515,51 @@ The numbers in the last column and those in brackets are catalogs, not questions
 
 1. **The notice about the 76 × 76 1x icon:** the compiler does not repeat it (section 1).
 2. **A per-size set that is not asked for and names no file:** out of scope until observed (section 2).
-3. **`{}` as a group folder's `Contents.json`:** out of scope until observed (section 1).
+3. **`{}` as a group folder's `Contents.json`:** out of scope until observed. R9 observed it (75), and it is in scope (section 1).
 4. **Two entries of one image set at one scale, of which only one names a file:** out of scope and a probable mistake, in both orders (section 1).
-5. **A second per-size list:** milestone 1 is to support the 25 entries that flutter_launcher_icons writes, once they are observed (section 1).
+5. **A second per-size list:** milestone 1 is to support the 25 entries that flutter_launcher_icons writes, once they are observed. R9 observed them (80), and they are in scope (section 1).
+
+### Questions answered by the third observation run
+
+R9 compiled catalogs 69 to 90 of section 15. "The same files" means byte for byte: `Assets.car`, the loose PNGs and the partial `Info.plist`.
+
+| | Question | What `actool` did | Status |
+| ---: | --- | --- | --- |
+| 69 | A single-size icon of 1,024 × 512 pixels | Exit 1, with the messages of 34: a warning about the size, then the error that the set has nothing it can use. No `Assets.car`, no loose PNG, an empty partial `Info.plist` | Confirmed. Decision 1 below |
+| 70 | An alpha of `"0.3"` | The same files as `"0.300"` (46) | Confirmed. In scope |
+| 71 | An alpha of `"0.25"` | A's file, but for the stored alpha, which is 0.25 | Confirmed. In scope. The value does not show the rounding (section 10) |
+| 72 | Three app icon sets that are not asked for, two single-size and one per-size | The same files as K | Confirmed |
+| 73 | An image set three folders down | The same files as C | Confirmed |
+| 74 | The app icon set in a group folder | The same files as K | Confirmed for the single-size set. In scope |
+| 75 | `{}` as a group folder's `Contents.json` | The same files as C | Confirmed. In scope |
+| 76, 77 | A per-size set for one device alone | The same files as M, for the iPhone and for the iPad. The notice about 76 × 76 is missing for the iPhone | Confirmed. In scope. A single-size set behaves otherwise (section 2) |
+| 78, 79 | A per-size set at 13.0 and at 26.5 | M's files, but for the target's text in `Assets.car` | Confirmed. In scope |
+| 80 | The 25 entries of flutter_launcher_icons | Exit 0, seven notices, 39 renditions, both loose PNGs and M's partial `Info.plist` (sections 1, 2, 8 and 9) | Confirmed. In scope |
+| 81, 82 | The same for one device alone | The same files as 80. The notices are those of the asked device | Confirmed. In scope |
+| 83, 84 | The same at 13.0 and at 26.5 | 80's files, but for the target's text | Confirmed. In scope |
+| 85 | The 19 entries in the reverse order | The same files as M | Confirmed. In scope. Inferred for the 25 |
+| 86 | The phone's `60x60` 2x file at 119 × 119 pixels | Exit 0, with warnings. The icon and its loose PNG are left out (sections 2 and 9) | Confirmed for this entry. Out of scope, a probable mistake |
+| 87 | That entry without a file | The same files as 86, with one warning | The same |
+| 88 | That entry's file is not there | The same files as 86, with warnings that name the file | The same |
+| 89 | The phone's `40x40` 3x entry names the `60x60` 2x file | M's structure. The icon has that file's name and pixels. No warning | Confirmed. In scope |
+| 90 | Every icon in colour with transparency | M's structure, without the opaque flag (section 9) | Confirmed. In scope |
+
+### Decisions after R9 (the maintainer, 2026-12-24)
+
+Taken before the results were read, each on the condition that the files do not contradict it. **None of them does.** Sections 1, 2 and 10 hold the rules, and the compiler follows them from its version 4 on.
+
+1. **The icon's size** (69): a single-size icon of any size other than 1,024 × 1,024 stops the user, square or not. That goes further than the four sizes observed. It extends decision 1 after R8.
+2. **The alpha** (70, 71): one to three digits after the point are in scope, because one rule explains every alpha seen. It lifts the limit of decision 6 after R8.
+3. **Sets and folders** (72 to 75): in scope, since each gives its control's files. So an app icon set may lie in a group folder.
+4. **Devices and targets of a per-size set** (76 to 79, 81 to 84): the iPhone alone, the iPad alone and the targets from 13.0 to 26.5 are in scope, for both lists.
+5. **The order of the entries** (85): any order is in scope, for both lists.
+6. **Faults in a per-size set** (86 to 88): a file of the wrong size, an entry without a file and a missing file are out of scope and a probable mistake. The report names the entry and the file.
+7. **One file in two entries** (89): in scope, when its pixels fit both.
+8. **Colour icons with transparency** in a per-size set (90): in scope.
+9. **Any other per-size list** is out of scope, and the reason says which entries are missing or extra.
+10. **The set that flutter_launcher_icons makes with `ios: "<name>"`:** out of scope and a probable mistake. The message says what the setting did and how to fix it.
+
+**One older decision no longer says what it said.** Decision 5 after R7 gave the compiler the chunk cut that fits every payload observed. R9 shows a payload that it does not fit (section 10). Until the maintainer decides otherwise, the compiler keeps its cut: the pixels are the same under any cut, Apple's loader reads this one, and the bytes of today's files stay as they are.
 
 ### Flutter's default launch image
 
@@ -1390,9 +1585,11 @@ R3 and R4 compiled the catalog of an app made by `flutter create`, and `actool`'
 
 ### What still blocks the B side
 
-**Nothing blocks work order steps 4 and 5** (the container, the catalog blocks and the reader; then reading the catalog; ADR-0018, section 8). No question is left for the maintainer. Sections 3 to 10 hold for the 24 catalogs and for R6's 25 files, and R6 showed no new block, layout or TLV type.
+**Nothing blocks the compiler's version 4,** the per-size set with both lists (below), **or step B,** the lzfse encoder (section 12). R9 showed no new block, layout or TLV type.
 
-**What goes to the cloud job** is what section 1 leaves out. "The decision after R7", "Six decisions after R7" and "What moves after R8" list what stays out, with the reasons. "Decisions after R8" has the maintainer's decisions on what the last run left open.
+**One question is left for the maintainer,** and neither waits for it: whether an app icon set with the 25 entries is ignored when it is not the one asked for (section 2). An app with flavors has one for each flavor. Until it is decided, such a catalog is out of scope. What speaks for it: per-size sets of 19 entries that are not asked for change nothing (48, 72), and nothing of such a set is stored.
+
+**What goes to the cloud job** is what section 1 leaves out. "The decision after R7", "Six decisions after R7" and "What moves after R8" list what stays out, with the reasons. "Decisions after R8" and "Decisions after R9" have the maintainer's decisions on what those runs left open.
 
 The B side implements milestone 1 in the order of ADR-0018, section 8: the single-size icon set, image sets and colour sets first, then the per-size icon set.
 
@@ -1402,7 +1599,7 @@ The B side implements milestone 1 in the order of ADR-0018, section 8: the singl
 
 **Open, but for compare mode and the Proven builds, not before the start:**
 - the per-size step's open points (section 9);
-- what the third observation run is to show (section 15).
+- whether the loader reads step B's compressed blocks in an image set (section 12).
 
 **The one gap without a planned answer:** no planned build carries a per-size icon set, because builds 21 and 22 are single-size (ADR-0018, section 4). Until a build with one is Proven, a per-size set is compiled only for an app that has opted in, and the default flip covers the single-size set alone. Which build carries a per-size set, and when, is open.
 
@@ -1448,6 +1645,8 @@ For each accepted input, a test from the rule in this file. For each input that 
 
 ### What the B side changes after R8 (the compiler's version 3)
 
+This list made the compiler's version 3. Where the list after R9, below, says otherwise, that one holds.
+
 By section of this file, as for R7. Each line names a rule, and the section has it in full.
 
 **No catalog that is in scope today gives other bytes,** but for the version number in the tool strings. Version 3 accepts more catalogs, and it stops the user at two more inputs, both of which are out of scope today. So the hashes pinned beside the version change through that number alone, and a test can show it.
@@ -1475,6 +1674,43 @@ By section of this file, as for R7. Each line names a rule, and the section has 
 - how anything is stored: sections 3, 5, 7, 8, 9 and the bitmaps of section 10 hold as they are, and the loader accepts them.
 
 For each accepted input, a test from the rule in this file. For each input that stays out, a test that it still does, and that the reason names it.
+
+### What the B side changes after R9 (the compiler's version 4)
+
+By section of this file, as before. Each line names a rule, and the section has it in full. Version 4 is milestone 1's second step, the per-size set with both lists, and the other cases that R9 settled.
+
+**No catalog that is in scope in version 3 gives other bytes,** but for the version number in the tool strings. Version 4 accepts more catalogs, and it stops the user at one more input, which is out of scope today. So the hashes pinned beside the version change through that number alone, and a test can show it.
+
+| Section | Change |
+| --- | --- |
+| 1, the per-size lists | Accept both lists, 19 and 25 entries, by their set of (idiom, size, scale), in any order, each entry once. Every entry needs a file of exactly its pixels. One file may serve several entries, in any idiom, size and scale. A name that ends in `.PNG` stays out |
+| 1, the per-size lists | Any other list is out of scope. The reason names the missing and the extra entries, against the nearer of the two lists |
+| 1, probable mistakes | In a set whose list is one of the two: a file of other pixels, an entry without a file, and a missing file. Out of scope, and the report names the entry and the file, for every such entry |
+| 1, the package's `ios` setting | Recognise the set whose files all lie in the `AppIcon.appiconset` beside it, and say what the setting did and how to fix it, in place of 25 reports of a missing file |
+| 1, `actool`'s notices | Repeat none of the seven |
+| 1, "When the compiler stops the user" | Stop at a single-size icon of any size other than 1,024 × 1,024, square or not, in the set that was asked for. An icon that is not square is no probable mistake any more |
+| 1, set types | Accept an app icon set in a group folder, at any depth, whether it is asked for or not. Accept `{}` as a group folder's `Contents.json`. Two sets with one name stay out, wherever they lie |
+| 2, one device alone | For a per-size set, ignore the device: write every icon, every size list, both loose PNGs and both halves of the partial `Info.plist`. For a single-size set nothing changes: there the other device's renditions and its `CFBundleIconName` are left out |
+| 2, the loose PNGs | From a per-size set, take the pixels of the phone's `60x60` 2x and the pad's `76x76` 2x file as they are. Do not resample and do not premultiply. The form is section 13's |
+| 2, icon sets not asked for | A per-size one may have its 19 entries in any order. One with the 25 entries stays out until the maintainer decides |
+| 8 | The icon's `BITMAPKEYS` entry for each list, without dimension1. The mask of dimension2 is 511 or 4,095, and the subtype's number is 65,537 |
+| 9, the index | Compute it as a rank, by the rule there: the sizes of the whole set, with 90 for the 180 px copy. No fixed table per size |
+| 9, the renditions | One bitmap for each entry and one for the 180 px copy, each keyed as there, and the four size lists of the list in question. 24 renditions for the 19 entries, 30 for the 25. No atlas, no reference, no rle, no dimension1 |
+| 9, the 180 px copy | The phone's `60x60` 3x file a second time, with scale 2 in the key and in the header, subtype 1792, and the index of the 90 points |
+| 9, the marketing icon | Idiom 6, scale 1. It is the only icon of 1,024 pixels in the file, so whatever looks for that icon in a per-size set, `doctor --store` for example, has to look there. The phone and the pad have none |
+| 10, colour payload | Accept an alpha of one digit, a point and one to three digits, from 0 to 1. The rule stays: the number, rounded to float32 |
+
+**The old bytes that must not change:**
+- every catalog in scope in version 3, whatever it holds: its `Assets.car` but for the version number, its loose PNGs and its partial `Info.plist`;
+- **the cut into chunks** (section 10). `actool`'s own rule is now known better, and the compiler does not follow it;
+- **single-size sets for one device alone,** which leave the other device out as before (L; R7, 16). The rule for per-size sets must not reach them;
+- a single-size icon's index, 1, and its mask of dimension2, 3. The rank gives both;
+- an alpha with three digits after the point;
+- the compiler's `bvx-` streams. Step B is a change of its own, with a version number of its own (section 12).
+
+**Not to change in version 4:** what the compiler does with a missing file in an image set, with two entries at one scale, and with a wrong size in an icon set that is not asked for. R9 says nothing about these.
+
+For each accepted input, a test from the rule in this file. For each input that stays out, a test that it still does, and that the reason names it. For both lists, one test that reads back every key, index, size list and mask of sections 8 and 9.
 
 ## 15. The observation runs
 
@@ -1634,7 +1870,7 @@ What a result can change:
 
 ### The third observation run
 
-**Planned, not made** (the maintainer, 2026-12-24). It runs `actool` and `assetutil` alone, with R5's recipe, and compiles nothing of winCode's. As in the runs before, it keeps `actool`'s files, its exit code and its messages, the partial `Info.plist` and the `assetutil` dumps. An `actool` that fails on a catalog is a result. The numbers go on from the lists above. 69 to 74 were first planned for the compare run of step 9 (ADR-0018, section 8), and are made here instead.
+**Made on 2026-12-24 as R9** (oracle workflow run 51633664849: 44 seconds of job time, 23 compiles; the answers are in section 14, "Questions answered by the third observation run"). It ran `actool` and `assetutil` alone, with R5's recipe, and compiled nothing of winCode's. As in the runs before, it kept `actool`'s files, its exit code and its messages, the partial `Info.plist` and the `assetutil` dumps. The numbers go on from the lists above. 69 to 74 were first planned for the compare run of step 9 (ADR-0018, section 8), and were made here instead.
 
 | | Catalog | Compared with | Answers |
 | ---: | --- | --- | --- |
@@ -1646,7 +1882,7 @@ What a result can change:
 | 74 | K with its app icon set in a group folder | K, byte for byte | whether 5 holds for an app icon set |
 | 75 | 60 with `{}` as the group folder's `Contents.json` | C, byte for byte | whether an `info` is needed there |
 
-**The per-size sets.** M is compiled again as the control. A, C, K, 34 and 46 are compared as they were recorded. The faults of 86 to 88 are all in the phone's `60x60` 2x icon, so that they can be compared with each other. No other entry names its file, and the loose PNG for the phone comes from it.
+**The per-size sets.** M was compiled again as the control. A, C, K, 34 and 46 were compared as they were recorded. The faults of 86 to 88 are all in the phone's `60x60` 2x icon, so that they can be compared with each other. No other entry names its file, and the loose PNG for the phone comes from it.
 
 | | Catalog | Compared with | Answers |
 | ---: | --- | --- | --- |
@@ -1662,6 +1898,6 @@ What a result can change:
 | 89 | M with a phone's `40x40` 3x entry that names the `60x60` 2x file, both 120 pixels | M | whether one file can serve entries of another size and scale |
 | 90 | M with every icon in RGBA, with clear, partly clear and solid pixels | M, K2 and 8 | whether colour icons with transparency have M's structure |
 
-What a result can change: a case moves into scope by the standing rule (section 14, "The decision after R7"). Where `actool` exits 1 with an error, the compiler may stop the user as well (section 1).
+What a result could change: a case moves into scope by the standing rule (section 14, "The decision after R7"). Where `actool` exits 1 with an error, the compiler may stop the user as well (section 1).
 
 **No catalog answers these:** a tree without entries, because none is known to give one; and the version numbers of another Xcode, which the format-watch run shows.
