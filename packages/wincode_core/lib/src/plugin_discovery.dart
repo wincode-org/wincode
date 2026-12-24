@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:yaml/yaml.dart';
 
+import 'flutter_assets.dart';
 import 'runner.dart';
 
 /// A plugin of the app that has a Swift package, with where its files are on this PC.
@@ -18,7 +19,7 @@ class DiscoveredPlugin {
   final String source;
 }
 
-/// The plugins of an iOS app that [SwiftPlugin] stands for, from the text of `.flutter-plugins-dependencies` (the file
+/// The plugins of the iOS app in [app] that [SwiftPlugin] stands for, from its `.flutter-plugins-dependencies` (the file
 /// `flutter pub get` writes next to `pubspec.yaml`) and each plugin's own `pubspec.yaml` (ADR-0017, section 1). They come
 /// in the order the file lists them. Each plugin's copy is expected at `<packagesRoot>/<folder name>`, and its package at
 /// `darwin/<name>` or `ios/<name>` below that, as flutter_tools places a plugin's Swift package.
@@ -30,15 +31,28 @@ class DiscoveredPlugin {
 ///   throws a [FormatException] that names the plugin.
 /// - A plugin with native code and no `pluginClass` for iOS throws too: an FFI-only plugin is not measured.
 ///
-/// Throws a [FormatException] when the text is not what `flutter pub get` writes, or a plugin's `pubspec.yaml` cannot be
+/// Flutter writes the file only when one of the app's packages is a plugin. So an app without it has no plugins, unless
+/// one of its resolved packages declares an iOS plugin: then the file is missing, and this throws a [FormatException]
+/// that says to run `flutter pub get`.
+///
+/// Throws a [FormatException] when the file is not what `flutter pub get` writes, or a plugin's `pubspec.yaml` cannot be
 /// read.
 List<DiscoveredPlugin> discoverSwiftPlugins(
-  String pluginsDependencies, {
+  Directory app, {
   required String packagesRoot,
 }) {
+  final file = File('${app.path}/.flutter-plugins-dependencies');
+  if (!file.existsSync()) {
+    final plugins = _resolvedIosPlugins(app);
+    if (plugins.isEmpty) return const [];
+    throw FormatException(
+      '.flutter-plugins-dependencies is missing, and the app has iOS plugins (${plugins.join(', ')}): '
+      'run flutter pub get in the app, which writes the file',
+    );
+  }
   final Object? decoded;
   try {
-    decoded = jsonDecode(pluginsDependencies);
+    decoded = jsonDecode(file.readAsStringSync());
   } on FormatException catch (e) {
     throw FormatException('.flutter-plugins-dependencies: ${e.message}');
   }
@@ -91,6 +105,31 @@ List<DiscoveredPlugin> discoverSwiftPlugins(
     }
   }
   return found;
+}
+
+/// The packages of the app in [app] whose `pubspec.yaml` declares an iOS plugin, from its
+/// `.dart_tool/package_config.json`.
+List<String> _resolvedIosPlugins(Directory app) {
+  if (!File('${app.path}/.dart_tool/package_config.json').existsSync()) {
+    throw const FormatException(
+      'the app has no .dart_tool/package_config.json, so its plugins are not known: run flutter pub get in the app',
+    );
+  }
+  final plugins = <String>[];
+  for (final package in PackageRoots.read(app).roots.entries) {
+    final pubspec = File('${package.value.path}/pubspec.yaml');
+    // flutter_tools does not take such a package for a plugin either.
+    if (!pubspec.existsSync()) continue;
+    if (loadYaml(pubspec.readAsStringSync()) case {
+      'flutter': {
+        // The second form is the one from before a plugin named its platforms: it always has an iOS class.
+        'plugin': {'platforms': {'ios': Map()}} || {'pluginClass': String()},
+      },
+    }) {
+      plugins.add(package.key);
+    }
+  }
+  return plugins;
 }
 
 /// The iOS `pluginClass` of the plugin at [root], from its `pubspec.yaml`. The file may list other platforms with their

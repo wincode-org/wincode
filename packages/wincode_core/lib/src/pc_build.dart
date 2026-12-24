@@ -504,10 +504,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
 
     // 7. The runner: plugins, pins, recorded patches, swift build.
     step('the plugins');
-    final plugins = discoverSwiftPlugins(
-      File('${f.app.path}/.flutter-plugins-dependencies').readAsStringSync(),
-      packagesRoot: f.pub,
-    );
+    final plugins = discoverSwiftPlugins(f.app, packagesRoot: f.pub);
     for (final p in plugins) {
       await _sh(run, r'mkdir -p "$2" && cp -a "$1/." "$2/"', [
         toWslPath(p.source),

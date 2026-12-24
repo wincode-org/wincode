@@ -44,6 +44,30 @@ ${iosClass == null ? '' : '      ios:\n        pluginClass: $iosClass\n'}
     return dir.path;
   }
 
+  /// The app's folder, with [text] as the list that `flutter pub get` writes next to its `pubspec.yaml`.
+  Directory app(String text) {
+    final app = Directory('$path/app')..createSync();
+    File('${app.path}/.flutter-plugins-dependencies').writeAsStringSync(text);
+    return app;
+  }
+
+  /// An app without that list, whose `.dart_tool/package_config.json` has each of [packages] in its folder.
+  Directory resolved(Map<String, String> packages) {
+    final app = Directory('$path/app')..createSync();
+    File('${app.path}/.dart_tool/package_config.json')
+      ..parent.createSync()
+      ..writeAsStringSync(
+        jsonEncode({
+          'configVersion': 2,
+          'packages': [
+            for (final MapEntry(key: name, value: folder) in packages.entries)
+              {'name': name, 'rootUri': '${Uri.directory(folder)}'},
+          ],
+        }),
+      );
+    return app;
+  }
+
   void delete() => root.deleteSync(recursive: true);
 }
 
@@ -76,7 +100,10 @@ void main() {
   tearDown(() => cache.delete());
 
   List<DiscoveredPlugin> discover(List<Map<String, Object?>> entries) =>
-      discoverSwiftPlugins(listing(entries), packagesRoot: '/build/pub');
+      discoverSwiftPlugins(
+        cache.app(listing(entries)),
+        packagesRoot: '/build/pub',
+      );
 
   test('a shared Darwin plugin has its package in darwin/<name>', () {
     final path = cache.plugin(
@@ -271,7 +298,7 @@ void main() {
       '{"plugins": {"ios": [{"name": "x"}]}}',
     ]) {
       expect(
-        () => discoverSwiftPlugins(text, packagesRoot: '/b'),
+        () => discoverSwiftPlugins(cache.app(text), packagesRoot: '/b'),
         throwsFormatException,
         reason: text,
       );
@@ -281,6 +308,83 @@ void main() {
   test('no plugins is an empty list', () {
     expect(discover([]), isEmpty);
   });
+
+  group(
+    'without the list, which Flutter writes only for an app that has a plugin,',
+    () {
+      test('an app whose packages are no iOS plugins has none', () {
+        final app = cache.resolved({
+          'app': cache.plugin(
+            'app',
+            pubspec: 'name: app\nflutter:\n  uses-material-design: true\n',
+          ),
+          'path': cache.plugin('path', pubspec: 'name: path\n'),
+          'desktop': cache.plugin('desktop'),
+        });
+        expect(discoverSwiftPlugins(app, packagesRoot: '/b'), isEmpty);
+      });
+
+      test('an app that has an iOS plugin is told to run flutter pub get', () {
+        final app = cache.resolved({
+          'path': cache.plugin('path', pubspec: 'name: path\n'),
+          'zeta': cache.plugin('zeta', iosClass: 'ZetaPlugin'),
+        });
+        expect(
+          () => discoverSwiftPlugins(app, packagesRoot: '/b'),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('zeta'), contains('run flutter pub get')),
+            ),
+          ),
+        );
+      });
+
+      test('a plugin that declares iOS the way it was done before platforms counts too', () {
+        final app = cache.resolved({
+          'old': cache.plugin(
+            'old',
+            pubspec:
+                'name: old\nflutter:\n  plugin:\n    pluginClass: OldPlugin\n',
+          ),
+        });
+        expect(
+          () => discoverSwiftPlugins(app, packagesRoot: '/b'),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('old'),
+            ),
+          ),
+        );
+      });
+
+      test('a package without a pubspec.yaml is no plugin, as for Flutter', () {
+        final folder = Directory('${cache.path}/generated')..createSync();
+        final app = cache.resolved({'generated': folder.path});
+        expect(discoverSwiftPlugins(app, packagesRoot: '/b'), isEmpty);
+      });
+
+      test(
+        'an app whose packages are not resolved is told to run flutter pub get',
+        () {
+          final app = Directory('${cache.path}/app')..createSync();
+          expect(
+            () => discoverSwiftPlugins(app, packagesRoot: '/b'),
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                contains('run flutter pub get'),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
 
   test('the result feeds the generated plugin package and the registrant', () {
     final path = cache.plugin(
