@@ -45,7 +45,7 @@ python3 tools/asset-recipe/compare.py judge --prepared PREPARED --saved OUT --ou
 - **`seal`** lists every file with its SHA-256, and `run` compiles nothing if one of them differs.
 - **A difference** is reported with the catalog, the entry, the field and both values, in `report.txt` and `results.json`. A field of an `assetutil` entry that is not on the list of what may differ (`MAY_DIFFER`) counts, also one that nobody has seen yet.
 - **Allowed, and listed in the report:** an atlas (`PackedImage`) that only `actool`'s file has, the number of removed renditions in a thinned file, when it is true of its own file, and the attribute `kCRThemeDimension1Name` in the header's `Key Format`, which `actool` adds to number its atlases. That attribute is allowed only when `actool` has at least two atlases of one scale and idiom, numbered from 0 up, no other entry uses it, and nothing else in the header differs. An atlas in winCode's file is a difference.
-- **The controls** are comparisons whose answer is known: `actool`'s file against itself, and changed or damaged copies of winCode's file. The base catalog must be one for which `actool` makes an atlas. If one goes unnoticed, the run is reported as broken, whatever else it found.
+- **The controls** are comparisons whose answer is known: `actool`'s file against itself, and changed or damaged copies of winCode's file. One copy for each kind of lzfse block (`bvx2`, `bvxn`, `bvx-`) has that block broken. The base catalog must be one for which `actool` makes an atlas, and winCode's file of it must have a block of each kind: a kind that is not there is a control that failed. If one goes unnoticed, the run is reported as broken, whatever else it found.
 - **Exit status:** 0 no difference, 1 at least one, 3 nothing compiled (another `actool`, or a folder that is not as it was sealed), 4 broken.
 - `actool`'s files are Apple's output. Run it in a private repository, and keep the results there.
 
@@ -59,10 +59,12 @@ python3 tools/asset-recipe/compare_simulator.py judge --prepared PREPARED --save
 ```
 
 - **Two comparisons, kept apart.** Each load from winCode's file is compared with the source PNG or colour, and so is each load from `actool`'s. A difference that `actool`'s file has too, the very same, does not count against winCode. One that only `actool`'s file has is listed for the maintainer. The names of the colour spaces are compared between the two files.
-- **The controls** are changed copies of the base catalog, each with the list of what it must show (`notice` in `catalogs.json`), a copy of winCode's file with one bit changed, and three wrong loose icons. A control counts as noticed only when it shows exactly its list.
+- **The controls** are changed copies of the base catalog, each with the list of what it must show (`notice` in `catalogs.json`), three copies of winCode's file with one bit changed, and three wrong loose icons. A control counts as noticed only when it shows exactly its list.
+- **The changed bit** is in the longest block of one kind (`bvx2`, `bvxn`, `bvx-`) among the images that the app loads from the base catalog, one copy for each kind. In a `bvx-` block it is one pixel, so that image's pixels must differ. In a compressed block it can be one pixel or many, or the loader can refuse the image. So that image must differ in its pixels or not load, and no other image or colour may differ. When no such image has a block of the kind, the control failed.
+- **What was loaded** is counted, by the blocks in winCode's files of the images that the app got: each kind of block in colour and in grey, opaque and with transparency; a stream of more than one block; an image with blocks of different kinds; and an image in one stream, without chunks. The report lists the 15 counts. A prepared folder has to have them all in its image sets, because an app icon is not loaded.
 - **The loose icon PNGs** must be whole, standard PNGs of the size that their name says. How far their pixels are from `actool`'s is reported and never judged.
 - **The app icon** is not loaded by its name. An app with each side's real icon is installed, and a screenshot of the home screen is kept for a person to look at. It is never judged, and a failure there fails nothing.
-- **Exit status** as `compare.py`. Broken also means that a rendition was seen from neither file, or that the Simulator, the app or its compilation stopped the run.
+- **Exit status** as `compare.py`. Broken also means that a rendition was seen from neither file, that one of the 15 kinds of stream was not loaded, or that the Simulator, the app or its compilation stopped the run.
 
 A workflow for users is not written yet. `wincode_compile.dart --self-test` runs the real compiler.
 

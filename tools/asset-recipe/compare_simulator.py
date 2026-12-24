@@ -292,19 +292,14 @@ class Collector:
             self.ask(group, loads)
         controls = self.tool.plan["controls"]
         base = next(c for c in catalogs if c["id"] == controls["base"])
-        for id, car in [(c["id"], self.prepared / "wincode" / c["id"] / "Assets.car") for c in controls["changed"]] + [
-                (DAMAGED, self.damaged(self.prepared / "wincode" / base["id"] / "Assets.car"))]:
+        cars = [(c["id"], self.prepared / "wincode" / c["id"] / "Assets.car") for c in controls["changed"]]
+        for kind in compare.KINDS:
+            if chosen := block_to_damage(self.prepared, base, kind):        # without one, the judgement says that the control failed
+                cars.append((f"damaged-{kind}", self.work / f"damaged-{kind}.car"))
+                cars[-1][1].write_bytes(damaged((self.prepared / "wincode" / base["id"] / "Assets.car").read_bytes(), chosen[1]))
+        for id, car in cars:
             bundle = str(self.bundle("control", id, car))
             self.ask(f"control-{id}", [{**load, "catalog": base["id"], "path": bundle} for load in loads_of(self.prepared, base)])
-
-    def damaged(self, car):
-        """winCode's file with one bit of one pixel of its first image changed: the stream stays a sound one."""
-        data = bytearray(car.read_bytes())
-        block, length = first_block(data)
-        data[block + length // 2 // 4 * 4] ^= 1
-        path = self.work / "damaged.car"
-        path.write_bytes(data)
-        return path
 
     def ask(self, group, loads):
         """Have the app answer `loads`. Where it stops, that is the load's answer, and it is started again for the rest."""
@@ -353,22 +348,53 @@ class Collector:
                 self.saved["home_screens"][side] = f"none: {error}"
 
 
-def first_block(data):
-    """Where the pixels of the first image set's bitmap start in a file that winCode wrote, and how many bytes they are: a
-    rendition's header (docs/formats/assets-car.md, section 10), then its first stream, one that is not compressed."""
-    at = data.find(b"ISTC")
-    while at >= 0:
-        flags, layout = (int.from_bytes(data[at + offset:at + offset + 4], "little") for offset in (8, 36))
-        if flags == 16 and layout == 12:
-            block = data.find(b"bvx-", at + 184)
-            return block + 8, int.from_bytes(data[block + 4:block + 8], "little")
-        at = data.find(b"ISTC", at + 4)
-    raise Stop("winCode's file of the controls' base has no image to damage")
+def bitmaps_loaded(prepared, catalog):
+    """The bitmap in winCode's file behind each image that the app loads from a catalog, by the load's entry. It is the one of an image
+    set with the source's file name and scale. An image that more than one fits is left out, and never guessed."""
+    bitmaps = compare.bitmaps_of((Path(prepared) / "wincode" / catalog["id"] / "Assets.car").read_bytes())
+    found = {}
+    for load in loads_of(prepared, catalog):
+        if load["kind"] == "image":
+            name = Path(load["source"]).name.encode()[:127]         # as much as a rendition's header holds
+            fitting = [b for b in bitmaps if b["in_set"] and (b["file"], b["scale"]) == (name, load["scale"])]
+            if len(fitting) == 1:
+                found[load["entry"]] = fitting[0]
+    return found
+
+
+# What the images that the app loads from winCode's files must have between them (docs/formats/assets-car.md, section 12). A pass says
+# nothing about a kind of stream that no loaded image had.
+SEVERAL, MIXED, ALONE = "a stream of more than one block", "an image with blocks of different kinds", "an image in one stream, without chunks"
+TO_LOAD = [f"{kind}, {form}" for kind in compare.KINDS for form in (
+    "colour, opaque", "colour, with transparency", "grey, opaque", "grey, with transparency")] + [SEVERAL, MIXED, ALONE]
+
+
+def kinds_in(bitmap):
+    """Which of TO_LOAD one bitmap has."""
+    kinds = {block[0] for stream in bitmap["streams"] for block in stream}
+    return [f"{kind}, {bitmap['form']}" for kind in kinds] + [SEVERAL] * any(len(stream) > 1 for stream in bitmap["streams"]) + [
+        MIXED] * (len(kinds) > 1) + [ALONE] * (not bitmap["chunked"])
+
+
+def block_to_damage(prepared, base, kind):
+    """The longest block of one kind in the images that the app loads from the base catalog, as (the load's entry, the block), or
+    None. The longest, because in a block of a few bytes a changed bit can be one that no pixel depends on."""
+    blocks = [(entry, block) for entry, bitmap in bitmaps_loaded(prepared, base).items() for stream in bitmap["streams"]
+              for block in stream if block[0] == kind]
+    return max(blocks, key=lambda found: found[1][3] - found[1][2], default=None)
+
+
+def damaged(data, block):
+    """winCode's file with one bit changed: in a block that is not compressed, a bit of its first pixel, and in a compressed one the
+    bit in the middle of its content."""
+    kind, _, content, end = block
+    data = bytearray(data)
+    data[content if kind == "bvx-" else (content + end) // 2] ^= 1
+    return bytes(data)
 
 
 # The judgement. It needs what a run saved, and no Mac.
 
-DAMAGED = "damaged"
 UNSEEN = {"(answer)", "scale", "(form)"}        # with one of these, the loader showed nothing of the rendition that was asked for
 
 
@@ -451,7 +477,7 @@ class Judge:
         self.plan = json.loads((self.prepared / "catalogs.json").read_text(encoding="utf-8"))
         self.saved = json.loads((self.out / "saved.json").read_text(encoding="utf-8"))
         self.answers = {group: {(a["catalog"], a["entry"]): a for a in answers} for group, answers in self.saved["answers"].items()}
-        self.results = {"format": 1, "controls": [], "catalogs": [],
+        self.results = {"format": 1, "controls": [], "catalogs": [], "loaded": {kind: [] for kind in TO_LOAD},
                         **{key: self.saved[key] for key in ("versions", "simulator", "stopped", "home_screens")}}
 
     def catalog(self, catalog, group="wincode"):
@@ -468,6 +494,22 @@ class Judge:
             record["aside"] += aside
             record["unseen"] += [load["entry"]] if unseen else []
         return record
+
+    def count(self, catalog, record):
+        """Count the kinds of stream in the images that the app got from winCode's file of one catalog."""
+        if not (self.wincode(catalog["id"]) / "Assets.car").is_file():
+            return
+        try:
+            bitmaps = bitmaps_loaded(self.prepared, catalog)
+        except ValueError as error:
+            record["counted"].append({"entry": "Assets.car", "field": "(streams)", "source": "bitmaps as the spec has them",
+                                      "wincode": str(error), "actool": None})
+            return
+        for load in loads_of(self.prepared, catalog):
+            answer = self.answers.get("wincode", {}).get((catalog["id"], load["entry"]), {})
+            if load["entry"] in bitmaps and (answer.get("state"), answer.get("scale")) == ("loaded", load["scale"]):
+                for kind in kinds_in(bitmaps[load["entry"]]):
+                    self.results["loaded"][kind].append(f"{catalog['id']} | {load['entry']}")
 
     def loose(self, catalog, record):
         """The loose icon PNGs of one catalog: winCode's are checked, and how far the drawn pixels are from actool's is told."""
@@ -494,11 +536,13 @@ class Judge:
         for catalog in self.plan["catalogs"]:
             if json.loads((self.wincode(catalog["id"]) / "result.json").read_text(encoding="utf-8"))["outcome"] == "compiled":
                 record = self.catalog(catalog)
+                self.count(catalog, record)
                 self.loose(catalog, record)
                 self.results["catalogs"].append({**record, "actool_status": self.saved["actool"].get(catalog["id"], {}).get("status")})
         self.controls()
         catalogs, controls = self.results["catalogs"], self.results["controls"]
-        if self.saved["stopped"] or not all(c["noticed"] for c in controls) or not controls or any(c["unseen"] for c in catalogs):
+        if self.saved["stopped"] or not all(c["noticed"] for c in controls) or not controls or any(
+                c["unseen"] for c in catalogs) or not all(self.results["loaded"].values()):
             self.results["verdict"] = "broken"
         else:
             self.results["verdict"] = "different" if any(c["counted"] for c in catalogs) else "passed"
@@ -514,10 +558,21 @@ class Judge:
             got = sorted([d["entry"], d["field"]] for d in self.catalog(base, f"control-{control['id']}")["counted"])
             self.results["controls"].append({"id": control["id"], "what": control["what"], "noticed": got == sorted(control["notice"]),
                                              "must_show": control["notice"], "found": got})
-        got = [[d["entry"], d["field"]] for d in self.catalog(base, f"control-{DAMAGED}")["counted"]]
-        self.results["controls"].append({
-            "id": DAMAGED, "what": "winCode's file with one bit of one pixel changed", "must_show": [["one image", "pixels"]],
-            "noticed": len(got) == 1 and got[0][1] == "pixels", "found": got})
+        for kind in compare.KINDS:
+            try:
+                chosen = block_to_damage(self.prepared, base, kind)
+            except ValueError:              # count() has said why
+                chosen = None
+            # Pixels that are not compressed are stored as they are, so one bit is one pixel. In a compressed block it can be one pixel,
+            # or many, or the loader can refuse the image. So that image must differ in its pixels or not load, and no other may.
+            fields = ["pixels"] if kind == "bvx-" else ["pixels", "(answer)"]
+            got = [[d["entry"], d["field"]] for d in self.catalog(base, f"control-damaged-{kind}")["counted"]]
+            self.results["controls"].append({
+                "id": f"damaged-{kind}", "what": f"winCode's file with one bit of a {kind} block changed" + (
+                    ", which is one pixel" if kind == "bvx-" else ", which can be any number of pixels"),
+                "must_show": [[chosen[0], " or ".join(fields)]] if chosen else [],
+                "noticed": bool(chosen) and got in [[[chosen[0], field]] for field in fields],
+                "found": got if chosen else f"no image of the base has a {kind} block"})
         names = icon_pngs(self.wincode(base["id"]))
         files = [(self.wincode(base["id"]) / name).read_bytes() for name in names]
         theirs, half = self.out / base["id"] / "actool/compiled" / names[0], len(files[0]) // 2
@@ -533,8 +588,8 @@ class Judge:
 VERDICTS = {
     "passed": "PASSED: Apple's loader gives the source's pixels and colours from every one of winCode's files",
     "different": "DIFFERENT: from at least one of winCode's files, Apple's loader gives something else (below)",
-    "broken": "BROKEN: this run proves nothing, because a control was not noticed, a rendition was seen from neither file, or the "
-              "Simulator's part stopped (below)",
+    "broken": "BROKEN: this run proves nothing, because a control was not noticed, a rendition was seen from neither file, a kind of "
+              "stream was not loaded, or the Simulator's part stopped (below)",
 }
 
 
@@ -550,6 +605,8 @@ def report(results):
     lines += ["", "Controls (files that are wrong on purpose; each must be noticed, as what it is and as nothing else):"]
     lines += [f"  {'noticed      ' if c['noticed'] else 'NOT NOTICED  '}{c['id']}: {c['what']}"
               + ("" if c["noticed"] else f" | must show {short(c['must_show'])} | found {short(c['found'])}") for c in results["controls"]]
+    lines += ["", "What was loaded from winCode's files, by the kind of stream (images, and the first of them). None may be missing:"]
+    lines += [f"  {kind}: {len(images)}, such as {images[0]}" if images else f"  MISSING  {kind}" for kind, images in results["loaded"].items()]
     lines += ["", "Differences that count (catalog | what was loaded | field | each side's value):"] + differences("counted")
     lines += ["", "Not counted against winCode, for the maintainer (the same columns, and whose it is):"] + differences("aside")
     lines += ["", "Seen from neither file (catalog | what was loaded):"]
@@ -586,7 +643,8 @@ def run(prepared, out, actool, xcrun, recipe_path=ac.DEFAULT_RECIPE, start=compa
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Self-test. Seams: source_pixels(), bitmap_pixels(), and run() with stand-ins for Apple's tools. No Apple tool is needed.
+# Self-test. Seams: source_pixels(), bitmap_pixels(), bitmaps_loaded(), damaged(), and run() and judge() with stand-ins for Apple's
+# tools. No Apple tool is needed.
 
 def png(width, height, depth, colour, rows, *chunks, filters=None):
     """A PNG from its rows, given as bytes without their filter byte. `filters` gives each row's; the rows are then as filtered."""
@@ -654,8 +712,8 @@ def test_the_pixels_of_a_loaded_bitmap():
         expect(f"bitmap, {name}: not read, instead of read wrongly", got is None, got)
 
 
-# Stand-ins, run as compare.py's are. A made-up Assets.car is one line of JSON, which says what the loader gives for each name,
-# then one bitmap as a real file holds it: a rendition's header and a stream that is not compressed. Breaking that is noticed.
+# Stand-ins, run as compare.py's are. A made-up Assets.car is one line of JSON, which says what the loader gives for each name and
+# where the image's bitmap is, then the bitmaps as a real file holds them. The loader sees one that is not as it was made.
 STUB_XCRUN = r"""import json, os, sys, zlib
 mode, args = sys.argv[1], sys.argv[2:]
 here = os.path.dirname(sys.argv[0])
@@ -705,6 +763,9 @@ def load(one):
     with open(os.path.join(one["path"], "Assets.car"), "rb") as file:
         line, _, tail = file.read().partition(b"\n")
     car = json.loads(line)
+    damaged = [(name, scale) for name, scale, start, end, crc in car["bitmaps"] if zlib.crc32(tail[start:end]) != crc and mode != "sees no damage"]
+    if damaged and mode == "a damaged file gives nothing":
+        return {"state": "nothing"}
     if one["kind"] == "colour":
         colour = car["colours"].get(one["name"])
         return dict(colour, state="loaded") if colour else {"state": "nothing"}
@@ -716,7 +777,9 @@ def load(one):
         scale = max(scales)
     answer = dict(scales[scale])
     raw = bytearray.fromhex(answer.pop("raw"))
-    if zlib.crc32(tail) != car["tail"] and one["name"] == "Photo" and scale == "1":
+    if (one["name"], int(scale)) in damaged:
+        if mode == "a damaged image does not load":
+            return {"state": "nothing"}
         raw[0] ^= 1
     if mode == "blind":
         raw = bytearray(len(raw))
@@ -731,7 +794,7 @@ with open(request["answers"], "w") as answers:
         answers.write(json.dumps(dict(load(one), number=one["number"])) + "\n")
 """
 STUB_ACTOOL = compare.STUB_ACTOOL.replace("""    with open(os.path.join(value("--compile"), "Assets.car"), "w") as car:
-        json.dump({"header": stub["header"], "entries": stub["entries"], "stream": "bvx-"}, car)
+        json.dump({"header": stub["header"], "entries": stub["entries"], "tail": 0}, car)
 """, """    with open(os.path.join(value("--compile"), "Assets.car"), "wb") as car:
         car.write(bytes.fromhex(stub["entries"]))
 """).replace("""png.write(b"stub png")""", """png.write(bytes.fromhex(stub["png"]))""")
@@ -754,10 +817,22 @@ def loaded(rows, **more):
             "bitmap_info": 2 << 12 | 2, "colour_model": RGB, "colour_space": SRGB, "raw": raw.hex(), **more}
 
 
-def car(images, colours):
-    tail = b"ISTC" + struct.pack("<9I", 1, 16, 2, 2, 100, 0, 1, 0, 12) + bytes(128) + struct.pack("<4I", 0, 1, 0, 16)
-    tail += b"bvx-" + struct.pack("<I", 4) + b"pixl"
-    return json.dumps({"images": images, "colours": colours, "tail": zlib.crc32(tail)}).encode() + b"\n" + tail
+# The chunks of the base's images and of the catalog `kinds`, by name and scale: every kind of stream that a run has to load.
+STREAMS = {("Photo", 1): [["bvx2"]], ("Photo", 2): [["bvxn", "bvxn"], ["bvx-"]],
+           **{(name, scale): [[kind]] for name in ("Fog", "Glass", "Stone") for scale, kind in ((1, "bvx2"), (2, "bvxn"), (3, "bvx-"))}}
+FORMS = {"Fog": {"pixels": b" 8AG", "opaque": False}, "Glass": {"opaque": False}, "Stone": {"pixels": b" 8AG"}}      # of the others: colour, opaque
+
+
+def car(images, colours, streams=STREAMS):
+    """`streams` gives an image's chunks (compare.rendition()) by its name and scale; the others are one bvx2 block. An app icon with
+    a file of the same name comes first: it has every kind of block, and no app can load it by its name."""
+    tail, bitmaps = compare.rendition("Photo@1x.png", 1, ["bvx2"], ["bvxn"], ["bvx-"], flags=0), []
+    for name, scales in images.items():
+        for scale in scales:
+            one = compare.rendition(f"{name}@{scale}x.png", scale, *streams.get((name, scale), [["bvx2"]]), **FORMS.get(name, {}))
+            bitmaps.append((name, scale, len(tail), len(tail) + len(one), zlib.crc32(one)))
+            tail += one
+    return json.dumps({"images": images, "colours": colours, "bitmaps": bitmaps}).encode() + b"\n" + tail
 
 
 def loose(size, level, *first):
@@ -797,12 +872,12 @@ class World:
         write(root / "stub.json", {"entries": actools.hex(), "status": status, "png": "", "plist": {}, "pngs": [],
                                    **({"pngs": list(LOOSE), "png": cgbi(loose(120, 13)).hex()} if kind == "app" else {})})
 
-    def add(self, id, images=None, colours=None, wincode=None, actool=None, kind="bundle", outcome="compiled", status=0):
+    def add(self, id, images=None, colours=None, wincode=None, actool=None, kind="bundle", outcome="compiled", status=0, streams=STREAMS):
         """One catalog of `images` ({name: {scale: rows}}) and `colours` (their texts). `wincode` and `actool` are what the
         loader gives for each side's file: what the sources say, unless given."""
         images, colours = images or {}, colours or {}
         right = car({name: {scale: loaded(rows) for scale, rows in scales.items()} for name, scales in images.items()},
-                    {name: TINT for name in colours})
+                    {name: TINT for name in colours}, streams)
         self.sources(id, images, colours, actool or right, kind, status)
         self.catalogs.append({"id": id, "kind": kind, "what": f"what {id} is", "base": None, "devices": ["iphone", "ipad"],
                               "minimum": "15.0", "region": "en", "app_icon": "AppIcon" if kind == "app" else None,
@@ -817,10 +892,11 @@ class World:
             for name, size in LOOSE.items() if kind == "app" else ():
                 (self.prepared / "wincode" / id / name).write_bytes(loose(size, 10))
 
-    def add_base(self):
-        """The catalog that the controls change, with winCode's files for the changed copies."""
+    def add_base(self, streams={}):
+        """The catalog that the controls change, with winCode's files for the changed copies. `streams` changes some of STREAMS."""
         images = {"Photo": {1: photo(1), 2: photo(2)}}
-        self.add("base", images, {"Tint": ("0.200", "0.400", "0.600", "1.000")}, kind="app")
+        self.add("base", images, {"Tint": ("0.200", "0.400", "0.600", "1.000")}, kind="app", streams={**STREAMS, **streams})
+        self.add("kinds", {name: {scale: photo(scale) for scale in (1, 2, 3)} for name in FORMS})
         tint = {"Tint": TINT}
         self.wincode("one-pixel", car({"Photo": {1: loaded(photo(1)), 2: loaded(photo(2, first=1))}}, tint))
         self.wincode("no-2x", car({"Photo": {1: loaded(photo(1))}}, tint))
@@ -870,10 +946,13 @@ def found(record, side="counted"):
 def test_equal_files_pass_and_everything_was_loaded_from_both(w):
     w.add("two", {"Photo": {3: photo(3)}}, {"Tint": ("0.200", "0.400", "0.600", "1.000")})
     w.add("refused", outcome="out_of_scope")
+    w.add("empty")
+    (w.prepared / "wincode/empty/Assets.car").unlink()          # as for a catalog whose sets name no file
     w.go()
     expect("exit 0 and the verdict passed", (w.status, w.results["verdict"]) == (0, "passed"), w.report)
     expect("every image at each scale it has, and every colour", {id: c["loads"] for id, c in w.by_id.items()} == {
-        "base": ["image Photo 1x", "image Photo 2x", "colour Tint"], "two": ["image Photo 3x", "colour Tint"]}, w.by_id)
+        "base": ["image Photo 1x", "image Photo 2x", "colour Tint"], "kinds": [f"image {n} {s}x" for n in FORMS for s in (1, 2, 3)],
+        "empty": [], "two": ["image Photo 3x", "colour Tint"]}, w.by_id)
     expect("nothing differs on any side", not any(c[side] for c in w.results["catalogs"] for side in ("counted", "aside", "unseen")))
     expect("the app is built once, for the Simulator", len(w.calls("swiftc", "-target arm64-apple-ios15.0-simulator")) == 1)
     expect("it ran on the runtime of the recipe's SDK", w.results["simulator"]["runtime"].endswith("iOS-26-5")
@@ -928,7 +1007,7 @@ def test_every_kind_of_difference_is_named(w):
     w.go()
     got = {id: [d["field"] for d in c["counted"]] for id, c in w.by_id.items()}
     expect("each by its name", got == {"nothing": ["(answer)"], "size": ["size"], "scale": ["scale"], "form": ["(form)", "colour space"],
-                                       "space": ["colour space"], "colour": ["components"], "base": []}, got)
+                                       "space": ["colour space"], "colour": ["components"], "base": [], "kinds": []}, got)
     expect("a colour with both values, to the last digit", w.by_id["colour"]["counted"][0]["wincode"][0] == 0.2
            and w.by_id["colour"]["counted"][0]["source"][0] == 0.20000000298023224, w.by_id["colour"]["counted"])
 
@@ -968,7 +1047,8 @@ def test_the_controls_are_noticed_and_reported(w):
     got = {c["id"]: (c["noticed"], c["found"]) for c in w.results["controls"]}
     expect("each as what it is", got == {
         "one-pixel": (True, [["image Photo 2x", "pixels"]]), "no-2x": (True, [["image Photo 2x", "scale"]]),
-        "no-colour": (True, [["colour Tint", "(answer)"]]), "damaged": (True, [["image Photo 1x", "pixels"]]),
+        "no-colour": (True, [["colour Tint", "(answer)"]]), "damaged-bvx2": (True, [["image Photo 1x", "pixels"]]),
+        "damaged-bvxn": (True, [["image Photo 2x", "pixels"]]), "damaged-bvx-": (True, [["image Photo 2x", "pixels"]]),
         "loose, another size": (True, ["size"]), "loose, damaged": (True, ["a sound PNG"]),
         "loose, actool's own": (True, ["a sound PNG"])}, got)
     expect("the report lists them", all(f"noticed      {id}: " in w.report for id in got), w.report)
@@ -981,6 +1061,111 @@ def test_a_control_that_is_not_noticed_makes_the_run_broken(w):
     w.go()
     expect("noticed as something else: exit 4", (w.status, w.results["verdict"]) == (4, "broken")
            and "NOT NOTICED  one-pixel" in w.report, w.report)
+
+
+@world
+def test_what_a_damaged_block_must_show(w):
+    def noticed(mode):
+        shutil.rmtree(w.out, ignore_errors=True)
+        w.go(mode)
+        return {c["id"]: c["noticed"] for c in w.results["controls"] if c["id"].startswith("damaged")}
+    got = noticed("a damaged image does not load")
+    expect("an image that does not load is what a bit in a compressed block may do, but not a bit of a pixel", (w.status, got) == (
+        4, {"damaged-bvx2": True, "damaged-bvxn": True, "damaged-bvx-": False}), w.report)
+    for mode in "sees no damage", "a damaged file gives nothing":
+        got = noticed(mode)
+        expect(f"a loader that {mode}: exit 4, and each is named", w.status == 4 and got == {
+            f"damaged-{kind}": False for kind in ("bvx2", "bvxn", "bvx-")} and w.report.count("NOT NOTICED  damaged-") == 3, w.report)
+
+
+def test_a_kind_that_no_image_of_the_base_has_makes_the_run_broken():
+    for kind, chunks in (("bvxn", [["bvx-"]]), ("bvx-", [["bvxn"]])):
+        with tempfile.TemporaryDirectory() as tmp:
+            w = World(tmp)
+            w.add_base({("Photo", 2): chunks})
+            w.go()
+            expect(f"no image with a {kind} block, though the app icon has one: exit 4, and the control says so", w.status == 4 and [
+                line.split(" | found ")[1] for line in w.report.splitlines() if "NOT NOTICED" in line] == [
+                    f"no image of the base has a {kind} block"], w.report)
+
+
+@world
+def test_every_kind_of_stream_has_to_be_loaded(w):
+    w.go()
+    lines = w.report.split("What was loaded from winCode's files")[1].split("\n\n")[0].splitlines()[1:]
+    expect("the report counts the images of each kind, with one of them", w.status == 0 and len(lines) == 15 and {
+        "  bvx2, colour, opaque: 1, such as base | image Photo 1x", "  bvx-, grey, opaque: 1, such as kinds | image Stone 3x",
+        "  a stream of more than one block: 1, such as base | image Photo 2x",
+        "  an image in one stream, without chunks: 10, such as base | image Photo 1x"} <= set(lines), w.report)
+    images = {"base": {"Photo": (1, 2)}, "kinds": {name: (1, 2, 3) for name in FORMS}}
+
+    def missing(changes, twice=None, answer=None):
+        """The kinds that the same answers lack, with the chunks of some images changed, one bitmap there twice, or an answer changed."""
+        for id, scales in images.items():
+            path = w.prepared / "wincode" / id / "Assets.car"
+            path.write_bytes(car({name: dict.fromkeys(s) for name, s in scales.items()}, {}, {**STREAMS, **changes}) + (twice or b""))
+        compare.seal(w.prepared)
+        saved = json.loads((w.out / "saved.json").read_text(encoding="utf-8"))
+        for one in saved["answers"]["wincode"]:
+            one.update(answer.get((one["catalog"], one["entry"]), {}) if answer else {})
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(w.out, Path(tmp) / "saved")
+            write(Path(tmp) / "saved/saved.json", saved)
+            status = judge(w.prepared, Path(tmp) / "saved", Path(tmp) / "again")
+            w.read(Path(tmp) / "again")
+        expect("a missing kind makes the run broken, and none does not", (status == 4) == ("MISSING" in w.report), w.report)
+        return [line.split("MISSING  ")[1] for line in w.report.splitlines() if "MISSING  " in line]
+    expect("none, with every kind there", missing({}) == [], w.report)
+    several, mixed, alone = "a stream of more than one block", "an image with blocks of different kinds", "an image in one stream, without chunks"
+    form = {"Fog": "grey, with transparency", "Glass": "colour, with transparency", "Stone": "grey, opaque"}
+    for changes, want in [
+            ({("Photo", 1): [["bvxn"]]}, ["bvx2, colour, opaque"]), ({("Photo", 2): [["bvx-", "bvx-"], ["bvx2"]]}, ["bvxn, colour, opaque"]),
+            ({("Photo", 2): [["bvxn", "bvxn"], ["bvx2"]]}, ["bvx-, colour, opaque"]), ({("Photo", 2): [["bvxn"], ["bvx-"]]}, [several]),
+            ({("Photo", 2): [["bvxn", "bvxn"], ["bvxn"]]}, ["bvx-, colour, opaque", mixed]),
+            ({key: chunks * 2 for key, chunks in STREAMS.items()}, [alone]),
+            *(({(name, scale): [[other]]}, [f"{kind}, {form[name]}"]) for name in form for scale, kind, other in (
+                (1, "bvx2", "bvxn"), (2, "bvxn", "bvx-"), (3, "bvx-", "bvx2")))]:
+        got = missing(changes)
+        expect(f"without it, missing: {'; '.join(want)}", got == want, got)
+    got = missing({}, answer={("kinds", "image Stone 3x"): {"state": "nothing"}, ("kinds", "image Fog 2x"): {"scale": 3.0}})
+    expect("an image that did not load, or came at another scale, does not count", got == ["bvxn, grey, with transparency", "bvx-, grey, opaque"], got)
+    got = missing({}, twice=compare.rendition("Stone@3x.png", 3, ["bvx-"], **FORMS["Stone"]))
+    expect("an image that two bitmaps fit is not guessed", got == ["bvx-, grey, opaque"], got)
+    got = missing({("Glass", 1): [["bvx2"]]}, twice=compare.rendition("x.png", 1, ["bvx-"])[:-4])
+    expect("a file whose streams are not sound counts against winCode, and nothing of it is counted as loaded", len(got) == 15 and [
+        (d["entry"], d["field"]) for d in w.by_id["kinds"]["counted"]] == [("Assets.car", "(streams)")], w.report)
+
+
+@world
+def test_the_block_that_is_damaged(w):
+    w.add_base({("Photo", 1): [["bvx2"], ["bvxn", "bvxn"], ["bvx-"]], ("Photo", 2): [["bvxn"], ["long bvx-"]]})
+    w.go()
+    got = {c["id"]: c["must_show"] for c in w.results["controls"] if c["id"].startswith("damaged")}
+    expect("the longest one of its kind, and the first of two as long", w.status == 0 and got == {
+        "damaged-bvx2": [["image Photo 1x", "pixels or (answer)"]], "damaged-bvxn": [["image Photo 1x", "pixels or (answer)"]],
+        "damaged-bvx-": [["image Photo 2x", "pixels"]]}, w.report)
+
+
+@world
+def test_an_image_is_found_by_its_scale_and_as_much_of_its_files_name_as_the_header_holds(w):
+    name = "n" * 127 + ".png"
+    root = w.prepared / "catalogs/long/Assets.xcassets/A.imageset"
+    write(root / "Contents.json", {"images": [{"filename": name, "idiom": "universal", "scale": scale} for scale in ("1x", "2x")]})
+    (root / name).write_bytes(b"")
+    write(w.prepared / "wincode/long/result.json", {})
+    (w.prepared / "wincode/long/Assets.car").write_bytes(compare.rendition(name, 1, ["bvxn"]) + compare.rendition(name, 2, ["bvx-"]))
+    got = bitmaps_loaded(w.prepared, {"id": "long", "folder": "long"})
+    expect("its first 127 bytes, and each of two scales of one file", {entry: b["streams"][0][0][0] for entry, b in got.items()} == {
+        "image A 1x": "bvxn", "image A 2x": "bvx-"}, got)
+
+
+def test_the_bit_that_is_changed():
+    data = compare.rendition("a.png", 1, ["bvx2"], ["bvxn"], ["bvx-"])
+    for block in (stream[0] for stream in compare.bitmaps_of(data)[0]["streams"]):
+        kind, _, content, end = block
+        wrong = [(i, a ^ b) for i, (a, b) in enumerate(zip(data, damaged(data, block))) if a != b]
+        expect(f"{kind}: one bit, behind the block's header" + (", in its first pixel" if kind == "bvx-" else ""), wrong[0][1] == 1 and len(
+            wrong) == 1 and content <= wrong[0][0] < (content + 4 if kind == "bvx-" else end), wrong)
 
 
 @world
@@ -1077,7 +1262,11 @@ TESTS = [test_the_pixels_of_a_source, test_the_pixels_of_a_loaded_bitmap,
          test_what_only_actools_file_has_wrong_does_not_fail_the_run, test_every_kind_of_difference_is_named,
          test_a_bitmap_of_an_unknown_form_is_read_as_it_was_drawn, test_a_rendition_seen_from_neither_file_makes_the_run_broken,
          test_an_app_that_stops_at_one_load_answers_the_others, test_the_controls_are_noticed_and_reported,
-         test_a_control_that_is_not_noticed_makes_the_run_broken,
+         test_a_control_that_is_not_noticed_makes_the_run_broken, test_what_a_damaged_block_must_show,
+         test_a_kind_that_no_image_of_the_base_has_makes_the_run_broken, test_every_kind_of_stream_has_to_be_loaded,
+         test_the_block_that_is_damaged,
+         test_an_image_is_found_by_its_scale_and_as_much_of_its_files_name_as_the_header_holds,
+         test_the_bit_that_is_changed,
          test_a_control_without_a_file_makes_the_run_broken, test_an_app_that_sees_nothing_right_makes_the_run_broken,
          test_the_older_runtime_is_used_when_the_first_is_missing, test_the_older_runtime_is_used_when_the_first_does_not_boot,
          test_a_simulators_part_that_cannot_run_makes_the_run_broken, test_the_loose_icon_pngs,
