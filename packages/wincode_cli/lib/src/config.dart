@@ -32,6 +32,7 @@ class WincodeConfig {
     this.displayName,
     this.lane = 'mac',
     this.catalogCompiler = false,
+    this.publicRepositoryName = false,
   });
 
   /// The file the settings were read from. The paths in it are relative to its folder.
@@ -96,6 +97,11 @@ class WincodeConfig {
   /// Whether the pure lane makes the app's own asset catalog with winCode's catalog compiler when that is in scope
   /// (ADR-0018). Off unless the file says `catalog_compiler: true`.
   final bool catalogCompiler;
+
+  /// Whether the user says that the name of the project's repository is public (ADR-0017, section 4). The pure lane's
+  /// path-leak check then stops for that name only in a path or an address. Off unless the file says
+  /// `public_repository_name: true`.
+  final bool publicRepositoryName;
 }
 
 /// Everything `wincode.yaml` says: one app for a flat file (ADR-0013), or the apps of a file with `apps:` in file order
@@ -139,7 +145,16 @@ const _appKeys = [
   'display_name',
   'lane',
   'catalog_compiler',
+  'public_repository_name',
 ];
+
+/// The keys that are true or false, and what each one says.
+const _switches = {
+  'catalog_compiler': "it says whether the pure lane makes the app's own asset catalog with winCode's catalog compiler (ADR-0018).",
+  'public_repository_name':
+      "it says whether the name of the project's repository is public, so that the path-leak check lets it stand on its "
+      'own in the app (ADR-0017).',
+};
 
 /// The keys that apps may share through `defaults`. The others are per app by nature.
 const _defaultsKeys = [
@@ -154,6 +169,7 @@ const _defaultsKeys = [
   'min_xcode_version',
   'lane',
   'catalog_compiler',
+  'public_repository_name',
 ];
 
 /// Words that an app name or a credentials reference may not be (ADR-0014, section 4): winCode prints them itself, so
@@ -707,7 +723,7 @@ class _Parser {
           next: 'remove it, or correct its spelling.',
         );
 
-  /// The values of [map], each checked to be text (a map for `workflow_inputs`, true or false for `catalog_compiler`) and
+  /// The values of [map], each checked to be text (a map for `workflow_inputs`, true or false for a key of [_switches]) and
   /// to be a key that [allowed] lists.
   /// Their shapes are checked by [_buildApp], or here for `defaults`.
   Map<String, _Field> _readKeys(
@@ -754,17 +770,16 @@ class _Parser {
         values[name] = (node: value, value: value, own: own);
         continue;
       }
-      if (name == 'catalog_compiler') {
+      if (_switches[name] case final says?) {
         final on = value.value;
         if (on is! bool) {
           throw invalid(
             value,
-            'catalog_compiler is not true or false',
+            '$name is not true or false',
             scope: scope,
-            why:
-                "it says whether the pure lane makes the app's own asset catalog with winCode's catalog compiler "
-                '(ADR-0018).',
-            next: 'write catalog_compiler: true, with no quotes, or remove the line to leave it off.',
+            why: says,
+            next:
+                'write $name: true, with no quotes, or remove the line to leave it off.',
           );
         }
         values[name] = (node: value, value: on, own: own);
@@ -982,6 +997,7 @@ class _Parser {
       displayName: text('display_name'),
       lane: text('lane') ?? 'mac',
       catalogCompiler: value('catalog_compiler') as bool? ?? false,
+      publicRepositoryName: value('public_repository_name') as bool? ?? false,
       workflowInputs: Map.unmodifiable({
         for (final MapEntry<dynamic, dynamic>(:key, :value)
             in inputs?.entries ?? const <MapEntry<dynamic, dynamic>>[])

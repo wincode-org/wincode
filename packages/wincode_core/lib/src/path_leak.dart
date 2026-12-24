@@ -26,7 +26,7 @@ enum LeakKind {
 class LeakWord {
   /// Throws an [ArgumentError] that names the kind, not the text, for a word shorter than 3 characters: it would match
   /// by chance in any binary.
-  LeakWord(this.kind, this.text) {
+  LeakWord(this.kind, this.text, {this.onlyInPath = false}) {
     if (text.trim().length < 3) {
       throw ArgumentError(
         'a word of kind ${kind.name} is shorter than 3 characters',
@@ -37,33 +37,54 @@ class LeakWord {
   final LeakKind kind;
   final String text;
 
+  /// Whether it is looked for only where it is part of a path or of a repository's address: next to a slash or a
+  /// backslash, before `.git`, or in what follows `git@` or `user@host:`.
+  final bool onlyInPath;
+
   @override
   String toString() => 'LeakWord(${kind.name})';
 }
 
 /// One kind of private text found in one file, and how many times.
 class LeakFinding {
-  const LeakFinding(this.file, this.kind, this.count);
+  const LeakFinding(
+    this.file,
+    this.kind,
+    this.count, {
+    this.onlyInPath = false,
+  });
 
   /// The file as the caller named it, such as `Payload/Runner.app/Runner`, with `***` for each word that is in it.
   final String file;
   final LeakKind kind;
   final int count;
 
+  /// Whether it is of a word that was looked for only in paths and addresses ([LeakWord.onlyInPath]).
+  final bool onlyInPath;
+
   @override
   String toString() =>
-      '$file: ${kind.label}${count > 1 ? ' ($count times)' : ''}';
+      '$file: ${kind.label}${onlyInPath ? ', in a path or an address' : ''}'
+      '${count > 1 ? ' ($count times)' : ''}';
 }
 
 /// What [checkPathLeaks] found: [findings] fail the build, and [inBuildFolder] is only counted.
 class PathLeakReport {
-  const PathLeakReport(this.findings, this.inBuildFolder);
+  const PathLeakReport(
+    this.findings,
+    this.inBuildFolder, {
+    this.onlyRepositoryName = false,
+  });
 
   final List<LeakFinding> findings;
 
   /// For each file that has any: how many times it names a path under the neutral build folder, which is what that
   /// folder is for and is no leak.
   final Map<String, int> inBuildFolder;
+
+  /// Whether all that was found is the name of the project's repository as a word, so that `public_repository_name: true`
+  /// in `wincode.yaml` would leave no finding.
+  final bool onlyRepositoryName;
 
   bool get clean => findings.isEmpty;
 }
@@ -82,15 +103,20 @@ class PathLeakException implements Exception {
   }
 
   /// What the user can do about it.
-  String get next =>
-      'find what puts it in each file listed, such as a path, an address or a text in the code, in a package or in '
-      'ios/Runner/Info.plist, and take it out.${_names ? " The name of the git remote may stay in the app's own names: "
-                'the bundle ID, the display name, the bundle name and the URL types of Info.plist, and the Dart package '
-                'name.' : ''}';
-
-  bool get _names => report.findings.any(
-    (f) => f.kind == LeakKind.remoteName || f.kind == LeakKind.projectName,
-  );
+  String get next => [
+    'find what puts it in each file listed, such as a path, an address or a text in the code, in a package or in '
+        'ios/Runner/Info.plist, and take it out.',
+    if (report.findings.any((f) => f.onlyInPath))
+      'public_repository_name covers the name on its own, and not in a path or an address.'
+    else if (report.findings.any(
+      (f) => f.kind == LeakKind.remoteName || f.kind == LeakKind.projectName,
+    ))
+      "The name of the git remote may stay in the app's own names: the bundle ID, the display name, the bundle name and "
+          'the URL types of Info.plist, and the Dart package name.',
+    if (report.onlyRepositoryName)
+      "If the repository's name is public, say so with public_repository_name: true in wincode.yaml: then it may stay "
+          'wherever it stands on its own.',
+  ].join(' ');
 
   @override
   String toString() => 'PathLeakException: $message';
@@ -131,7 +157,7 @@ PathLeakReport checkPathLeaks(
     final result = checker.scan(file, read(file));
     findings.addAll([
       for (final f in result.findings)
-        LeakFinding(shown(file), f.kind, f.count),
+        LeakFinding(shown(file), f.kind, f.count, onlyInPath: f.onlyInPath),
     ]);
     if (result.inBuildFolder > 0) neutral[file] = result.inBuildFolder;
   }
@@ -278,13 +304,37 @@ class _Shapes {
   final RegExp drive;
 }
 
+/// [name], a repository's name as bytes of [e] in lower case, where it is part of a path or of an address. A segment is
+/// what a path has between two separators, and the name may be a part of one.
+///
+/// Two places look like a path and are none: the host of a web address (`https://myapp.com/terms`), and a line break or a
+/// tab that a text file writes as an escape (`\nMyApp`).
+RegExp _inPath(String name, _Encoding e) {
+  String text(String t) => _literal(t, e);
+  final word = RegExp.escape(name);
+  final segment = '(?:${_one(r'[a-z0-9._~%+\x80-\xff-]', e)})*';
+  final separator = _one(_separator, e);
+  final backslash = _one(r'\\', e);
+  final host = '${text('http')}(?:${text('s')})?${text('://')}$segment';
+  final escape = '(?<!$backslash)$backslash${_one('[nrt]', e)}';
+  return RegExp(
+    '(?<=(?:${text('git@')}|${text('@')}$segment${text(':')})$segment)$word'
+    '|(?<=$separator$segment)(?<!$host)(?<!$escape)$word'
+    '|(?<!$host)$word(?=$segment$separator)'
+    '|$word(?=$segment${text('.git')}(?!${_one('[a-z0-9]', e)}))',
+  );
+}
+
 class _Checker {
   _Checker(List<LeakWord> words, List<String> buildRoots) {
     for (final word in words) {
       final text = _lowerAscii(word.text.trim());
-      (_words[word.kind] ??= {}).addAll([
-        for (final e in _Encoding.values) _bytes(text, e),
-      ]);
+      for (final e in _Encoding.values) {
+        final needle = _bytes(text, e);
+        (_words[(word.kind, word.onlyInPath)] ??= {})[needle] = word.onlyInPath
+            ? _inPath(needle, e)
+            : null;
+      }
     }
     for (final root in buildRoots) {
       final text = _lowerAscii(root).replaceFirst(RegExp(r'[\\/]+$'), '');
@@ -297,7 +347,9 @@ class _Checker {
     }
   }
 
-  final _words = <LeakKind, Set<String>>{};
+  /// The needles of each kind of word, and of those that are looked for only in paths: each with the pattern of such a
+  /// place, or null.
+  final _words = <(LeakKind, bool), Map<String, RegExp?>>{};
   final _neutral = {for (final e in _Encoding.values) e: <String>{}};
   final _shapes = {for (final e in _Encoding.values) e: _Shapes(e)};
 
@@ -314,10 +366,13 @@ class _Checker {
 
     // Where each kind was found. ASCII text in UTF-16 little endian reads, one byte on, as the same text in UTF-16 big
     // endian (without its first character), so one string is found twice: the spans that overlap count as one.
-    final spans = <LeakKind, List<(int, int)>>{};
+    final spans = <(LeakKind, bool), List<(int, int)>>{};
     final neutral = <(int, int)>[];
-    void add(LeakKind kind, Iterable<(int, int)> found) =>
-        (spans[kind] ??= []).addAll(found);
+    void add(
+      LeakKind kind,
+      Iterable<(int, int)> found, {
+      bool onlyInPath = false,
+    }) => (spans[(kind, onlyInPath)] ??= []).addAll(found);
     Iterable<(int, int)> of(Iterable<RegExpMatch> matches) => [
       for (final m in matches) (m.start, m.end),
     ];
@@ -340,16 +395,25 @@ class _Checker {
         neutral.addAll(_spans(text, needle));
       }
     }
-    for (final MapEntry(key: kind, value: needles) in _words.entries) {
-      for (final needle in needles) {
-        add(kind, _spans(text, needle));
+    for (final MapEntry(key: (kind, onlyInPath), value: needles)
+        in _words.entries) {
+      for (final MapEntry(key: needle, value: place) in needles.entries) {
+        add(
+          kind,
+          _spans(text, needle).where(
+            (s) => place == null || place.matchAsPrefix(text, s.$1) != null,
+          ),
+          onlyInPath: onlyInPath,
+        );
       }
     }
     return (
       findings: [
         for (final kind in LeakKind.values)
-          if (_clusters(spans[kind] ?? const []) case final n when n > 0)
-            LeakFinding(file, kind, n),
+          for (final onlyInPath in const [false, true])
+            if (_clusters(spans[(kind, onlyInPath)] ?? const []) case final n
+                when n > 0)
+              LeakFinding(file, kind, n, onlyInPath: onlyInPath),
       ],
       inBuildFolder: _clusters(neutral),
     );

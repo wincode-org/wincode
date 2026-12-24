@@ -423,10 +423,37 @@ ManifestCheck verifyIpaAgainstManifest(ZipArchive zip, BuildManifest manifest) {
 /// [dartPackage], the app's Dart package, where `App` names one of its libraries. Anywhere else it is one, and so is a
 /// declared value that is a path or an address. That goes for the project folder's name too when it is the remote's. Every
 /// other word is looked for in every file as it is.
+///
+/// With [publicRepositoryName] the user says that the repository's name is public. Then that name is a leak only in a path
+/// or an address ([LeakWord.onlyInPath]), in every file. Without it, a report says whether it would have been enough
+/// ([PathLeakReport.onlyRepositoryName]).
 PathLeakReport checkPartLeaks(
   List<AppPart> parts,
   List<LeakWord> words, {
   String? dartPackage,
+  bool publicRepositoryName = false,
+}) {
+  PathLeakReport checked({required bool public}) => _checkPartLeaks(
+    parts,
+    words,
+    dartPackage: dartPackage,
+    publicRepositoryName: public,
+  );
+  final report = checked(public: publicRepositoryName);
+  return report.clean || publicRepositoryName
+      ? report
+      : PathLeakReport(
+          report.findings,
+          report.inBuildFolder,
+          onlyRepositoryName: checked(public: true).clean,
+        );
+}
+
+PathLeakReport _checkPartLeaks(
+  List<AppPart> parts,
+  List<LeakWord> words, {
+  required String? dartPackage,
+  required bool publicRepositoryName,
 }) {
   PathLeakReport check(Iterable<AppPart> parts, List<LeakWord> words) {
     final files = {
@@ -451,6 +478,14 @@ PathLeakReport checkPartLeaks(
   bool ofTheRemote(LeakWord word) =>
       const {LeakKind.remoteName, LeakKind.projectName}.contains(word.kind) &&
       remotes.contains(word.text.trim().toLowerCase());
+  if (publicRepositoryName) {
+    words = [
+      for (final word in words)
+        ofTheRemote(word)
+            ? LeakWord(word.kind, word.text, onlyInPath: true)
+            : word,
+    ];
+  }
   final others = check(parts.where((p) => !compiled(p) && !declares(p)), words);
   // A file that declares names twice: as it is, for all but the remote's name, and for that name without what it declares.
   final declaring = check(parts.where(declares), [

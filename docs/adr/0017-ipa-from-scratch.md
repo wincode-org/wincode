@@ -405,6 +405,13 @@ On a Linux host everything is under `/var/tmp/build`. These are the folders of b
   - in `App`: the Dart package's name where a library is named, `package:<name>/`.
 
   Anywhere else it stops the build as before, and for the `Info.plist` the message names the key. The project folder's name is treated so only when it equals the remote's, as a clone's does. The other words are looked for in every file as before. Two places cannot be told apart from a leak, so the name still stops the build there: a text on its own in `App` or `Runner`, such as a title, and a sentence in `Info.plist`, such as a purpose string.
+- **`public_repository_name: true`** (2026-12-24) is for those two places. With it in `wincode.yaml`, the user says that the repository's name is public, and winCode guesses nothing. It is a key of the pure lane, off by default, and may be shared in `defaults`.
+  - **What it allows:** the remote's name as a word, in any file. The project folder's name follows only when it equals the remote's.
+  - **What still stops the build:** the name in a path or in an address. That is the name in a segment next to a slash or a backslash (`company/myapp`, `work/myapp/ios`), before `.git`, or in what follows `git@` or `user@host:`. Every other private word is looked for as before, even when it is the same word.
+  - **What looks like a path and is none:** the host of an `http` or `https` address (`https://myapp.com/terms`), which is the app's own domain and not the repository's address; and a line break that a text file writes as `\n` right before the name.
+  - **In doubt it stops.** `MyApp/1.0`, `packages/myapp_ui/…` and `package:myapp_ui/…` have the form of a path, so they stop the build with the key on too. The one exception is the app's own Dart package in `App`, above. A repository whose name is a word like `app` cannot pass at all, because winCode's own build folder, `C:\build\app`, is a path in `App`.
+  - **What it can miss:** a segment is read up to a space or another character that a repository's name cannot hold. So a folder's name with such characters on both sides of the name, as in `/my myapp files/`, is taken for words. The project's own path and the home folders are found all the same, by their own rules.
+  - **The message** suggests the key only when the build would pass with it: when a stopped build is checked again as if the key were on, nothing may be left. A build with the key on says so in its log.
 - **Its test** is a fixture with a planted name in each encoding, which must fail, and one without, which must pass.
 
 Paths as such are not what Apple refuses: the Xcode-built copy holds its runner's paths. The rule is for the owner's and the user's privacy.
