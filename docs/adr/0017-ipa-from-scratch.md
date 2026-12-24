@@ -81,7 +81,7 @@ The builder reads the Runner target's Resources phase from `project.pbxproj`. `w
 
 | Entry | What the builder does | Shown by |
 | --- | --- | --- |
-| `*.xcassets` | Nothing on the PC. The catalog is an input of the cloud job, and the assembler places the job's files (ADR-0016). With the catalog compiler on, a catalog in scope is compiled on the PC (ADR-0018) | Build 18, for the job. The compiler: not yet |
+| `*.xcassets` | Nothing on the PC. The catalog is an input of the cloud job, and the assembler places the job's files (ADR-0016). With the catalog compiler on, a catalog in scope is compiled on the PC (ADR-0018) | Build 18, for the job. Build 21, for the compiler: a single-size icon and a launch colour (ADR-0018, section 4) |
 | `Main.storyboard`, `LaunchScreen.storyboard` | The storyboard check of ADR-0011 rule 3. Nothing is shipped in their place | Build 17 |
 | `AppFrameworkInfo.plist` | Written as a binary property list | The table above |
 | `PrivacyInfo.xcprivacy` | Copied | The table above |
@@ -666,7 +666,7 @@ Made on 2026-12-13, on the first draft of this record, each as recommended in it
 1. **The lane's name:** `--lane pc` and `lane: pc`, with `mac` the default. The plan writes the pure lane as `wincode ship` with no option; `ship` stays undesigned (section 3).
 2. **The sample's plugins,** as section 5 proposes: its sources are public, and its runs are in the private test repository.
 3. **Stop S2:** Xcode's build of the sample, once, as the standing reference.
-4. **The folder names:** `C:uild` and `/var/tmp/build` for the proof, because the byte comparison with build 17 needs them. After step 2 they move to a name that winCode owns, in a pull request of its own (section 4).
+4. **The folder names:** `C:\build` and `/var/tmp/build` for the proof, because the byte comparison with build 17 needs them. After step 2 they move to a name that winCode owns, in a pull request of its own (section 4).
 5. **The engine** goes in as published, with Google's signature until `sign` replaces it. **Added by the maintainer:** after `sign`, `sign --verify-only` must show that `Flutter.framework` carries the user's team signature, not Google's (section 1, "The engine's signer check"; the stops S3 and S5).
 6. **The recording `actool` stand-in** with the manifest check, which amends ADR-0012. It writes nothing that ships (section 1).
 7. **`#Preview`:** the recorded patch stays. Adopting the newer macro server that `third_party/README.md` lists as not used is a separate, later decision.
@@ -676,7 +676,7 @@ Made on 2026-12-13, on the first draft of this record, each as recommended in it
 
 ## Consequences
 
-- A new app can be built without a Mac build of it ever existing. The Mac compiles its catalogs, for about a minute, when they change.
+- A new app can be built without a Mac build of it ever existing. The Mac compiles its catalogs, for about a minute, when they change. Since ADR-0018, an app catalog that is in scope needs no Mac either, for an app that opts in.
 - The reference stops being an input. It stays as a cross-check where one exists, and winCode's sample becomes the one place where Xcode's output is compared on every change.
 - The plan's `wincode doctor --store` gets a definition, and the zero-rejection gate no longer needs a copy of the app.
 - More to keep: the readers of Flutter's project layout per release, the two lists from Apple's documentation, the rules for each kind of resource, a second file contract (the build manifest).
