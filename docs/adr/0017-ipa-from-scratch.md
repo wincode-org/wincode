@@ -93,7 +93,7 @@ The same reading refuses what the lane cannot build, before anything compiles: a
 
 ### The plugins and the pins
 
-- **The plugin list** comes from `.flutter-plugins-dependencies`, which `flutter pub get` writes, and from each plugin's own `pubspec.yaml` (its plugin class and its Swift package folder). It replaces the nine hard-coded lines of the private driver.
+- **The plugin list** comes from `.flutter-plugins-dependencies`, which `flutter pub get` writes, and from each plugin's own `pubspec.yaml` (its plugin class and its Swift package folder). It replaces the nine hard-coded lines of the private driver. Flutter writes no such file for an app without any plugin. The lane takes a missing file for that only when no resolved package declares an iOS plugin; otherwise it stops, and says to run `flutter pub get`.
 - **The pins** are the app's `Package.resolved` (`ios/Runner.xcworkspace/xcshareddata/swiftpm/`), as in build 17. An app that never met Xcode has none. winCode then resolves once on the PC, writes the file to that place, and tells the user to commit it. A later build never changes an existing file silently. The hybrid lane reads the same file, so both lanes build the same versions.
 - **The Dart side** is pinned by the app's `pubspec.lock`: the copy in the build folder runs `flutter pub get --enforce-lockfile`.
 
