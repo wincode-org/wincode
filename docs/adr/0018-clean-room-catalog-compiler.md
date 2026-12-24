@@ -183,6 +183,13 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - The partial `Info.plist` and the names of the loose PNGs are compared as well.
   - A run contains comparisons whose answer is known, such as a wrong colour, a missing rendition and a damaged file. If one goes unnoticed, the run is reported as broken. The rule for atlases has four of its own: an atlas in winCode's file, each image missing in turn, each image differing in turn, and a wrong number of removed renditions.
   - What a run saved can be judged again by a changed rule, without a Mac (`compare.py judge`).
+
+  **As built, rung 2** (step 7, part B, 2026-12-24; `tools/asset-recipe/compare_simulator.py`, `catalog_loader.swift` and the README). It has not run on a Mac yet:
+  - winCode's file and `actool`'s are each compared with the source, separately. The very same difference in both files does not count against winCode, and one that only `actool`'s file has is listed for the maintainer. The names of the colour spaces have no source, so they are compared between the two files.
+  - The pixels are the loaded image's own bytes, premultiplied. An image whose form the script does not know is drawn into an 8-bit sRGB bitmap instead.
+  - A rendition that neither file gives makes the run broken, because then nothing was compared.
+  - There is a control for each kind of check: one level of one pixel in a colour, a transparent and a grey image and in the icon's picture, an image one pixel wider, a missing scale, a missing image, a wrong colour, a wrong alpha, a missing colour, a grey image stored as a colour one, one changed bit in winCode's file, and three wrong loose icons. Each must show what is wrong with it, and nothing else.
+  - The Simulator runs iOS 26.5, or 26.4 when 26.5 is missing or does not boot.
   - **The first run** (2026-12-23, `RUN`): winCode compiled 28 of the 75 catalogs, and all 28 match `actool`'s by this rule. One of them has atlases. The run itself said "different", because the rule for atlases did not exist yet. Its saved results were judged again with it, and every control was noticed.
   - `assetutil --validate-file` counts only if it refuses the damaged files of the same run.
   - It is not an option of a user's `wincode-assets.yml` yet: only winCode's oracle can run it.
@@ -332,7 +339,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 4. The container and the catalog blocks: writer and reader.
 5. Reading the catalog: the closed list, the settings, the partial `Info.plist`, the loose icon PNGs.
 6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
-7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own. It records `actool`'s exit code and message as well, because they decide where the compiler may stop the user (section 2). Its first part (rung 1, thinning and those catalogs) was run on 2026-12-23 (R7). The B side's changes from R7 are in the spec, section 14, and the chunk cut among them comes before the next part. Rung 2 (Part B) is still to come. Its job also compiles eight more small catalogs with `actool` (the spec, section 15, "To carry in Part B's run"), so they need no run of their own.
+7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own. It records `actool`'s exit code and message as well, because they decide where the compiler may stop the user (section 2). Its first part (rung 1, thinning and those catalogs) was run on 2026-12-23 (R7). The B side's changes from R7 are in the spec, section 14, and the chunk cut among them comes before the next part. Rung 2 (Part B) is built (section 3) and has not run yet. Its dispatch repeats the first part on the compiler of 2026-12-24, whose small images are stored in another form, and compiles more small catalogs with `actool` (the spec, section 15), so they need no run of their own.
 8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
 9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
