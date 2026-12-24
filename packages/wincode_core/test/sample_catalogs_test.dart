@@ -93,6 +93,14 @@ void main() {
     'group-folder',
     'files-left-out',
     'image-slots',
+    'colour-numbers',
+    'grey-as-colour-forms',
+    'target-15',
+    'target-15-0-1',
+    'group-folders',
+    'sets-without-file',
+    'icon-upper-case',
+    'icon-more-sets',
   };
   const withoutCar = {'no-image-files', 'icon-in-a-package'};
 
@@ -158,6 +166,8 @@ void main() {
       expect(car.platformVersion, switch (sample) {
         'target-13-0' => '13.0',
         'target-26-5' => '26.5',
+        'target-15' => '15',
+        'target-15-0-1' => '15.0.1',
         _ => '15.0',
       });
 
@@ -272,6 +282,9 @@ void main() {
     for (final (sample, other) in [
       ('icon-second-set', 'icon-opaque'),
       ('files-left-out', 'images-opaque'),
+      ('group-folders', 'group-folder'),
+      ('sets-without-file', 'group-folder'),
+      ('icon-more-sets', 'all-together'),
     ]) {
       final files = Directory('${folder.path}/$other').listSync();
       for (final file in files.whereType<File>()) {

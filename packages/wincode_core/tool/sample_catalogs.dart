@@ -122,6 +122,48 @@ SampleSet _appIcon(Uint8List? png, {String name = 'AppIcon'}) => {
   '$name.appiconset/icon-1024.png': ?png,
 };
 
+/// The entries of the per-size app icon set that Flutter 3.47.5 writes (section 1 of the spec): the idiom, the size and the
+/// scale of each, and the side in pixels that they make.
+const _iconSizes = [
+  ('iphone', '20x20', '2x', 40),
+  ('iphone', '20x20', '3x', 60),
+  ('iphone', '29x29', '1x', 29),
+  ('iphone', '29x29', '2x', 58),
+  ('iphone', '29x29', '3x', 87),
+  ('iphone', '40x40', '2x', 80),
+  ('iphone', '40x40', '3x', 120),
+  ('iphone', '60x60', '2x', 120),
+  ('iphone', '60x60', '3x', 180),
+  ('ipad', '20x20', '1x', 20),
+  ('ipad', '20x20', '2x', 40),
+  ('ipad', '29x29', '1x', 29),
+  ('ipad', '29x29', '2x', 58),
+  ('ipad', '40x40', '1x', 40),
+  ('ipad', '40x40', '2x', 80),
+  ('ipad', '76x76', '1x', 76),
+  ('ipad', '76x76', '2x', 152),
+  ('ipad', '83.5x83.5', '2x', 167),
+  ('ios-marketing', '1024x1024', '1x', 1024),
+];
+
+/// The app icon set [name] with a file for each size, `Icon-<size>@<scale>.png`, which two entries of one size and scale
+/// share.
+SampleSet _iconForEachSize(String name) => {
+  '$name.appiconset/Contents.json': _json({
+    'images': [
+      for (final (idiom, size, scale, _) in _iconSizes)
+        {
+          'filename': 'Icon-$size@$scale.png',
+          'idiom': idiom,
+          'scale': scale,
+          'size': size,
+        },
+    ],
+  }),
+  for (final (_, size, scale, side) in _iconSizes)
+    '$name.appiconset/Icon-$size@$scale.png': _png(side, side, _rgb),
+};
+
 /// The image set [name], whose PNG at each scale is `name.png`, `name@2x.png` or `name@3x.png`, or null in an empty slot.
 SampleSet _images(String name, Map<int, Uint8List?> pngs) {
   String fileName(int scale) => '$name${scale == 1 ? '' : '@${scale}x'}.png';
@@ -177,6 +219,7 @@ Uint8List _slots(List<(int, String)> slots) => _json({
 
 const _grey = 0;
 const _rgb = 2;
+const _palette = 3;
 const _greyAlpha = 4;
 const _rgba = 6;
 
@@ -207,6 +250,51 @@ Uint8List _greyAsColour(int width, int height, {required bool alpha}) =>
           for (var i = 0; i < 3; i++) (3 * x + 5 * y) % 256,
           if (alpha) (x * 340 ~/ width - 40).clamp(0, 255),
         ],
+    ]);
+
+/// The picture of [_greyAsColour] without transparency, in the forms of a colour file that version 3 reads, by set name.
+final _moreGreyAsColour = {
+  // A palette of the 256 greys, whose index is the level.
+  'Palette': buildPng(
+    50,
+    40,
+    _palette,
+    [
+      for (var y = 0; y < 40; y++)
+        for (var x = 0; x < 50; x++) (3 * x + 5 * y) % 256,
+    ],
+    before: [
+      chunk('PLTE', [
+        for (var i = 0; i < 256; i++) ...[i, i, i],
+      ]),
+    ],
+  ),
+  'Solid': _greyRgba((x, y) => null),
+  // The pixels of the level 100 are clear.
+  'Keyed': _greyRgb([
+    chunk('tRNS', const [0, 100, 0, 100, 0, 100]),
+  ]),
+  'Tagged': _greyRgb([
+    chunk('sRGB', const [0]),
+    chunk('gAMA', u32(45455)),
+  ]),
+  // The left column is fully clear, and in colour.
+  'Clear': _greyRgba((x, y) => x == 0 ? [200, y, 40, 0] : null),
+};
+
+Uint8List _greyRgb(List<List<int>> before) => buildPng(50, 40, _rgb, [
+  for (var y = 0; y < 40; y++)
+    for (var x = 0; x < 50; x++)
+      for (var i = 0; i < 3; i++) (3 * x + 5 * y) % 256,
+], before: before);
+
+/// The same in RGBA, all solid but for the pixels that [other] gives.
+Uint8List _greyRgba(List<int>? Function(int x, int y) other) =>
+    buildPng(50, 40, _rgba, [
+      for (var y = 0; y < 40; y++)
+        for (var x = 0; x < 50; x++)
+          ...other(x, y) ??
+              [for (var i = 0; i < 3; i++) (3 * x + 5 * y) % 256, 255],
     ]);
 
 /// A grey PNG of [bits] bits a pixel, 16 pixels to each of its levels, in rows that start one level later each time.
@@ -271,6 +359,41 @@ final _launchBackground = _colour(
 const _sizeLists =
     'Beside each icon there is a size list for its device, with one size: '
     '1024 x 1024, index 1.';
+
+/// What more than one sample holds.
+const _allTogether = '''
+Accent: colour set, identifier 1
+  universal, 1x: red 0.900, green 0.100, blue 0.300, alpha 1.000
+AppIcon: app icon, identifier 2
+  phone, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+LaunchBackground: colour set, identifier 3
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+LaunchImage: image set, identifier 4
+  universal, 1x: LaunchImage.png, 1 x 1 pixels, grey, with transparency
+  universal, 2x: LaunchImage@2x.png, 1 x 1 pixels, grey, with transparency
+  universal, 3x: LaunchImage@3x.png, 1 x 1 pixels, grey, with transparency
+Leaf: image set, identifier 5
+  universal, 1x: Leaf.png, 61 x 41 pixels, colour, with transparency
+  universal, 2x: Leaf@2x.png, 122 x 82 pixels, colour, with transparency
+  universal, 3x: Leaf@3x.png, 183 x 123 pixels, colour, with transparency
+Mist: image set, identifier 6
+  universal, 1x: Mist.png, 50 x 40 pixels, grey, with transparency
+  universal, 2x: Mist@2x.png, 100 x 80 pixels, grey, with transparency
+  universal, 3x: Mist@3x.png, 150 x 120 pixels, grey, with transparency
+Photo: image set, identifier 7
+  universal, 1x: Photo.png, 100 x 70 pixels, colour, opaque
+  universal, 2x: Photo@2x.png, 200 x 140 pixels, colour, opaque
+  universal, 3x: Photo@3x.png, 300 x 210 pixels, colour, opaque
+''';
+const _photoAndColour = '''
+LaunchBackground: colour set, identifier 1
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+Photo: image set, identifier 2
+  universal, 1x: Photo.png, 100 x 70 pixels, colour, opaque
+  universal, 2x: Photo@2x.png, 200 x 140 pixels, colour, opaque
+  universal, 3x: Photo@3x.png, 300 x 210 pixels, colour, opaque
+''';
 
 final sampleCatalogs = [
   SampleCatalog(
@@ -418,31 +541,7 @@ BadgeLarge: image set, identifier 2
     about:
         'An app icon, images and colours in one catalog.\n'
         '18 renditions. $_sizeLists',
-    holds: '''
-Accent: colour set, identifier 1
-  universal, 1x: red 0.900, green 0.100, blue 0.300, alpha 1.000
-AppIcon: app icon, identifier 2
-  phone, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
-  pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
-LaunchBackground: colour set, identifier 3
-  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
-LaunchImage: image set, identifier 4
-  universal, 1x: LaunchImage.png, 1 x 1 pixels, grey, with transparency
-  universal, 2x: LaunchImage@2x.png, 1 x 1 pixels, grey, with transparency
-  universal, 3x: LaunchImage@3x.png, 1 x 1 pixels, grey, with transparency
-Leaf: image set, identifier 5
-  universal, 1x: Leaf.png, 61 x 41 pixels, colour, with transparency
-  universal, 2x: Leaf@2x.png, 122 x 82 pixels, colour, with transparency
-  universal, 3x: Leaf@3x.png, 183 x 123 pixels, colour, with transparency
-Mist: image set, identifier 6
-  universal, 1x: Mist.png, 50 x 40 pixels, grey, with transparency
-  universal, 2x: Mist@2x.png, 100 x 80 pixels, grey, with transparency
-  universal, 3x: Mist@3x.png, 150 x 120 pixels, grey, with transparency
-Photo: image set, identifier 7
-  universal, 1x: Photo.png, 100 x 70 pixels, colour, opaque
-  universal, 2x: Photo@2x.png, 200 x 140 pixels, colour, opaque
-  universal, 3x: Photo@3x.png, 300 x 210 pixels, colour, opaque
-''',
+    holds: _allTogether,
   ),
   SampleCatalog(
     'no-image-files',
@@ -747,14 +846,7 @@ Other: colour set, identifier 2
     about:
         'An image set in a folder without a Contents.json, and a colour set beside that folder. The image is stored as '
         'if its set lay in the catalog folder.\n4 renditions.',
-    holds: '''
-LaunchBackground: colour set, identifier 1
-  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
-Photo: image set, identifier 2
-  universal, 1x: Photo.png, 100 x 70 pixels, colour, opaque
-  universal, 2x: Photo@2x.png, 200 x 140 pixels, colour, opaque
-  universal, 3x: Photo@3x.png, 300 x 210 pixels, colour, opaque
-''',
+    holds: _photoAndColour,
   ),
   SampleCatalog(
     'files-left-out',
@@ -807,5 +899,137 @@ Twice: image set, identifier 2
 Upper: image set, identifier 3
   universal, 1x: UPPER.PNG, 20 x 20 pixels, colour, with transparency
 ''',
+  ),
+
+  // What the second compare-mode run (R8) brought into scope: section 14 of the spec, "What the B side changes after R8".
+  SampleCatalog(
+    'colour-numbers',
+    [
+      _colour('Hex', '0x00', '0x21', '0xC4', '0.300'),
+      _colour('Whole', '0', '33', '196', '0.700'),
+      _colour('Clear', '128', '0x80', '254', '0.000'),
+    ],
+    about:
+        'Colours whose components are whole numbers, or two hexadecimal digits: each is the number / 255 as a float64, in '
+        'one division, not rounded to float32. 33 / 255 is 3FC0909090909091 and 196 / 255 is 3FE8989898989899. The alphas '
+        'have three digits after the point, and are rounded to float32.\n3 renditions.',
+    holds: '''
+Clear: colour set, identifier 1
+  universal, 1x: red 0.502, green 0.502, blue 0.996, alpha 0.000
+Hex: colour set, identifier 2
+  universal, 1x: red 0.000, green 0.129, blue 0.769, alpha 0.300
+Whole: colour set, identifier 3
+  universal, 1x: red 0.000, green 0.129, blue 0.769, alpha 0.700
+''',
+  ),
+  SampleCatalog(
+    'grey-as-colour-forms',
+    [
+      for (final MapEntry(key: name, value: png) in _moreGreyAsColour.entries)
+        _images(name, {1: png}),
+    ],
+    about:
+        'One grey picture in five more forms of a colour PNG, each stored as "GA8 ", 2 bytes a pixel. Palette has 8 bits '
+        'and only grey colours. Solid is RGBA without a clear pixel. Keyed is RGB with a grey tRNS, 100, that some pixels '
+        'have. Tagged is RGB with an sRGB chunk (intent 0) and a gAMA (45455), case (c). Clear is RGBA, and its fully clear '
+        'pixels, the left column, have colours.\n5 renditions.',
+    holds: '''
+Clear: image set, identifier 1
+  universal, 1x: Clear.png, 50 x 40 pixels, grey, with transparency
+Keyed: image set, identifier 2
+  universal, 1x: Keyed.png, 50 x 40 pixels, grey, with transparency
+Palette: image set, identifier 3
+  universal, 1x: Palette.png, 50 x 40 pixels, grey, opaque
+Solid: image set, identifier 4
+  universal, 1x: Solid.png, 50 x 40 pixels, grey, opaque
+Tagged: image set, identifier 5
+  universal, 1x: Tagged.png, 50 x 40 pixels, grey, opaque
+''',
+  ),
+  for (final target in ['15', '15.0.1'])
+    SampleCatalog(
+      'target-${target.replaceAll('.', '-')}',
+      [_launchBackground],
+      deploymentTarget: target,
+      about:
+          'A colour for iOS $target, whose text is in EXTENDED_METADATA as it was given.\n1 renditions.',
+      holds: '''
+LaunchBackground: colour set, identifier 1
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+''',
+    ),
+  SampleCatalog(
+    'group-folders',
+    [
+      {
+        for (final MapEntry(key: path, value: bytes) in _photo.entries)
+          'One/Two/Gr\u00F6\u00DFe/$path': bytes,
+        for (final MapEntry(key: path, value: bytes)
+            in _launchBackground.entries)
+          'Colours/$path': bytes,
+        'One/Contents.json': _json(const {}),
+        'One/notes.txt': utf8.encode('A text.\n'),
+        'One/Two/Gr\u00F6\u00DFe/Photo.imageset/Old.PNG': _png(30, 30, _rgb),
+        'Empty/Contents.json': _json(const {}),
+      },
+    ],
+    about:
+        'The sets of group-folder: the image set three folders down, and the colour set in a folder of its own. One of the '
+        'folders has a Contents.json with only an info and a text file, one has a name that is not ASCII, and one has no '
+        'set. The image set has a PNG named Old.PNG that no Contents.json names, of which nothing is said. Every file is '
+        'the one of group-folder.\n4 renditions.',
+    holds: _photoAndColour,
+  ),
+  SampleCatalog(
+    'sets-without-file',
+    [
+      _appIcon(null),
+      _images('Empty', {1: null, 2: null, 3: null}),
+      _photo,
+      _launchBackground,
+    ],
+    about:
+        'The sets of group-folder, an app icon set that names no file and an image set that names none. winCode warns that '
+        'the app will have no icon. Every file is the one of group-folder.\n4 renditions.',
+    holds: _photoAndColour,
+  ),
+  SampleCatalog(
+    'icon-upper-case',
+    [
+      _opaqueIcon.map(
+        (path, bytes) => path.endsWith('.png')
+            ? MapEntry(path.replaceFirst('.png', '.PNG'), bytes)
+            : MapEntry(
+                path,
+                utf8.encode(
+                  utf8.decode(bytes).replaceFirst('1024.png', '1024.PNG'),
+                ),
+              ),
+      ),
+    ],
+    about:
+        'The icon of icon-opaque in a file named icon-1024.PNG, which winCode warns about. Only that name differs, in the '
+        'headers of the two icons.\n4 renditions. $_sizeLists',
+    holds: '''
+AppIcon: app icon, identifier 1
+  phone, 1x: icon-1024.PNG, 1024 x 1024 pixels, colour, opaque
+  pad, 1x: icon-1024.PNG, 1024 x 1024 pixels, colour, opaque
+''',
+  ),
+  SampleCatalog(
+    'icon-more-sets',
+    [
+      _photo, _leaf, _mist, _launchImage, _accent, _launchBackground, //
+      _opaqueIcon,
+      _iconForEachSize('OldIcon'),
+      _appIcon(null, name: 'EmptyIcon'),
+      _appIcon(_png(512, 512, _rgb), name: 'SmallIcon'),
+      _appIcon(_png(1024, 1024, _rgba), name: 'Photo'),
+    ],
+    about:
+        'The catalog of all-together, and four app icon sets that are not asked for: one with an icon for each size, one '
+        'that names no file, one of 512 x 512 pixels, which winCode warns about, and one with the name of an image set. '
+        'Every file is the one of all-together.\n18 renditions. $_sizeLists',
+    holds: _allTogether,
   ),
 ];

@@ -12,7 +12,7 @@ import '../tool/sample_catalogs.dart';
 
 /// The version that made [_hashes]. When the output changes: raise `catalogCompilerVersion`, then write the new version
 /// and the new hashes here, together.
-const _version = '2';
+const _version = '3';
 
 /// For each sample catalog, the SHA-256 over the names and the SHA-256s of its files.
 const _hashes = {
@@ -78,6 +78,22 @@ const _hashes = {
       '76cb05acd69db121da3e7b372ef7114d0914f0fa62ca0108fa0f049dceaaf148',
   'image-slots':
       'cbb7e70f37274f9e0d227b3a565eda80d959d9b73553b78b1f93f67788908609',
+  'colour-numbers':
+      'd43ed5502636f5c6ad1596e6be06124f3e95b47c118219523de2a43a4765bc38',
+  'grey-as-colour-forms':
+      'ba10c46ea167c92be27dc4cac951e646d3badc9690958188b12adffbfa10afee',
+  'target-15':
+      '2842ef40751df0388150ccaff9bc30b7bbf18ff9defcf9ff2d084645ed14144a',
+  'target-15-0-1':
+      '9eae1ca269566cef10ea79d21e82c5d629ba14a685e29776d5c684eddbde8d55',
+  'group-folders':
+      'f40fd69bbca97d96db206acd8ef64629effc8411523f39d01bbe3c3afee1e6a7',
+  'sets-without-file':
+      'f40fd69bbca97d96db206acd8ef64629effc8411523f39d01bbe3c3afee1e6a7',
+  'icon-upper-case':
+      '4dc8d5cf4fb95d86b8b9c80ff65655410d1bb0fb0598134791fcd87ce0d78a7e',
+  'icon-more-sets':
+      'fcaa5a929c28cf9ea0ea7232dc5f0c750ec9cffb541af455b528ffde20dad113',
 };
 
 void main() {

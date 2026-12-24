@@ -566,13 +566,20 @@ void main() {
     });
   });
 
-  // Section 1, "A colour PNG with only grey pixels": the two forms in scope give the grey PNG's file, byte for byte.
+  // Section 1, "A colour PNG with only grey pixels": the forms in scope give the grey PNG's file, byte for byte.
   group('a colour PNG with only grey pixels', () {
     CarParts carOf(Uint8List file) => written([
       ImageSet('Logo', {3: (fileName: 'Logo@3x.png', image: decodePng(file))}),
     ]);
     const greyType = 0, rgb = 2, palette = 3, greyAlpha = 4, rgba = 6;
     final srgb = png.chunk('sRGB', const [0]);
+    final gamma = png.chunk('gAMA', png.u32(45455));
+    final primaries = png.chunk('cHRM', [
+      for (final value in const [
+        ...[31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000], //
+      ])
+        ...png.u32(value),
+    ]);
 
     test('of colour type 2 is stored as the opaque grey one', () {
       final grey = carOf(png.buildPng(2, 1, greyType, const [7, 200])).file;
@@ -603,21 +610,140 @@ void main() {
       },
     );
 
-    // The third row of the table, and the cases (a) to (i) of the one before it.
+    test('of colour type 6 with every pixel solid, as the opaque one', () {
+      final grey = carOf(png.buildPng(2, 1, greyType, const [7, 200])).file;
+      const pixels = [7, 7, 7, 255, 200, 200, 200, 255];
+      expect(carOf(png.buildPng(2, 1, rgba, pixels)).file, grey);
+      expect(
+        carOf(png.buildPng(2, 1, rgba, pixels, before: [srgb])).file,
+        grey,
+      );
+    });
+
+    test('of a palette of 8 bits whose colours are all grey', () {
+      final grey = carOf(png.buildPng(2, 1, greyType, const [7, 200])).file;
+      // The colour in the middle is grey too, and no pixel uses it.
+      final colours = png.chunk('PLTE', const [
+        7,
+        7,
+        7,
+        9,
+        9,
+        9,
+        200,
+        200,
+        200,
+      ]);
+      for (final before in [
+        [colours],
+        [srgb, colours],
+      ]) {
+        expect(
+          carOf(png.buildPng(2, 1, palette, const [0, 2], before: before)).file,
+          grey,
+        );
+      }
+    });
+
+    test('of colour type 2 with a grey tRNS that some pixels have', () {
+      final grey = carOf(
+        png.buildPng(
+          2,
+          1,
+          greyType,
+          const [7, 200],
+          before: [
+            png.chunk('tRNS', const [0, 7]),
+          ],
+        ),
+      ).file;
+      final clear = png.chunk('tRNS', const [0, 7, 0, 7, 0, 7]);
+      for (final before in [
+        [clear],
+        [srgb, clear],
+      ]) {
+        expect(
+          carOf(
+            png.buildPng(2, 1, rgb, const [
+              7,
+              7,
+              7,
+              200,
+              200,
+              200,
+            ], before: before),
+          ).file,
+          grey,
+        );
+      }
+    });
+
+    test('of case (c), with an sRGB and a gAMA', () {
+      expect(
+        carOf(
+          png.buildPng(
+            2,
+            1,
+            rgb,
+            const [7, 7, 7, 200, 200, 200],
+            before: [srgb, gamma],
+          ),
+        ).file,
+        carOf(png.buildPng(2, 1, greyType, const [7, 200])).file,
+      );
+    });
+
+    // Section 1, "A colour PNG whose only pixels that are not grey are fully clear".
+    test(
+      'of colour type 6, where the colour of a clear pixel does not count',
+      () {
+        for (final odd in const [
+          [1, 0, 0, 0],
+          [0, 1, 0, 0],
+          [0, 0, 1, 0],
+          [255, 0, 90, 0],
+        ]) {
+          final two = carOf(png.buildPng(2, 1, greyAlpha, [90, 200, 0, 0]))
+              .file;
+          final pixels = [90, 90, 90, 200, ...odd];
+          expect(carOf(png.buildPng(2, 1, rgba, pixels)).file, two);
+          expect(
+            carOf(png.buildPng(2, 1, rgba, pixels, before: [srgb])).file,
+            two,
+          );
+          expect(
+            carOf(png.buildPng(1, 1, rgba, odd)).file,
+            carOf(png.buildPng(1, 1, greyAlpha, const [0, 0])).file,
+          );
+        }
+      },
+    );
+
+    // The last rows of the table: the palettes, the tRNS and the cases (a) to (i) that no run has shown, and the 16 bits
+    // that a run has shown to be stored otherwise.
     for (final (what, file) in [
       (
-        'of colour type 6 with every pixel solid',
-        png.buildPng(1, 1, rgba, const [7, 7, 7, 255]),
-      ),
-      (
-        'of a palette',
+        'of a palette of 4 bits',
         png.buildPng(
           2,
           1,
           palette,
           const [0, 1],
+          bitDepth: 4,
           before: [
             png.chunk('PLTE', const [0, 0, 0, 90, 90, 90]),
+          ],
+        ),
+      ),
+      (
+        'of a palette of 8 bits whose colour is not used',
+        png.buildPng(
+          2,
+          1,
+          palette,
+          const [0, 2],
+          before: [
+            png.chunk('PLTE', const [0, 0, 0, 255, 0, 0, 90, 90, 90]),
           ],
         ),
       ),
@@ -668,29 +794,26 @@ void main() {
         ),
       ),
       (
-        'of colour type 2 with a tRNS that a pixel has',
+        'of colour type 2 with a tRNS in a colour, that no pixel has',
         png.buildPng(
           1,
           1,
           rgb,
           const [7, 7, 7],
           before: [
-            png.chunk('tRNS', const [0, 7, 0, 7, 0, 7]),
+            png.chunk('tRNS', const [0, 7, 0, 7, 0, 8]),
           ],
         ),
       ),
-      (
-        'of colour type 2 with a gAMA',
-        png.buildPng(
-          1,
-          1,
-          rgb,
-          const [7, 7, 7],
-          before: [
-            png.chunk('gAMA', const [0, 0, 0xB1, 0x8F]),
-          ],
+      for (final (name, chunks) in [
+        ('a gAMA', [gamma]),
+        ('an sRGB, a gAMA and a cHRM', [srgb, gamma, primaries]),
+        ('a gAMA and a cHRM', [gamma, primaries]),
+      ])
+        (
+          'of colour type 2 with $name',
+          png.buildPng(1, 1, rgb, const [7, 7, 7], before: chunks),
         ),
-      ),
       (
         'of colour type 2 with an sBIT',
         png.buildPng(
@@ -718,23 +841,32 @@ void main() {
       });
     }
 
-    test('and a colour in fully clear pixels only is out of scope', () {
+    test('and a colour in fully clear pixels only stays out of scope in a palette and with a tRNS', () {
       for (final odd in const [
-        [1, 0, 0, 0],
-        [0, 1, 0, 0],
-        [0, 0, 1, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
       ]) {
         for (final file in [
-          png.buildPng(2, 1, rgba, [0, 0, 0, 255, ...odd]),
-          png.buildPng(1, 1, rgba, odd),
           png.buildPng(
             2,
             1,
             palette,
             const [0, 1],
             before: [
-              png.chunk('PLTE', [...odd.take(3), 90, 90, 90]),
+              png.chunk('PLTE', [...odd, 90, 90, 90]),
               png.chunk('tRNS', const [0]),
+            ],
+          ),
+          png.buildPng(
+            2,
+            1,
+            rgb,
+            [...odd, 90, 90, 90],
+            before: [
+              png.chunk('tRNS', [
+                for (final level in odd) ...[0, level],
+              ]),
             ],
           ),
         ]) {
@@ -1057,18 +1189,9 @@ void main() {
         ['None', '0'],
       ),
       (
-        'a set without images beside one that has something',
-        [colour('Sky'), images('Empty', {})],
-        ['Empty'],
-      ),
-      (
-        'an app icon set without an image beside an image set',
-        [
-          colour('Sky'),
-          images('Photo', {1: dot}),
-          AppIconSet('AppIcon', null),
-        ],
-        ['AppIcon'],
+        'a set without images that has another one\'s name',
+        [colour('Sky'), images('Sky', {})],
+        ['Sky', 'name'],
       ),
       ('a set without a name', [colour('')], ['name', 'empty']),
       ('a set name outside ASCII', [colour('Glück')], ['Glück', 'ASCII']),
@@ -1105,12 +1228,14 @@ void main() {
       });
     }
 
-    test('a deployment target that is not from 13.0 to 26.5, or written another way', () {
+    test('a deployment target that is not from 13.0 to 26.5, or written in another way', () {
       for (final target in [
         ...['12.9', '12.5', '26.6', '26.10', '27.0', '9.0', '130.0'],
-        ...['', '15', '15.0.1', '15.', '.0', '15,0', ' 15.0', '15.0 '],
-        ...['015.0', '15.00', '+15.0', '-15.0', 'ios15.0', '1e1.0'],
-        '15.99999999999999999999',
+        ...['12', '27', '12.9.9', '26.5.1', '26.6.0', '9.99.99'],
+        ...['', '15.', '.0', '15,0', ' 15.0', '15.0 ', '15.0.', '15..1'],
+        ...['015.0', '15.00', '15.0.00', '15.0.01', '015', '15.0.0.0'],
+        ...['+15.0', '-15.0', 'ios15.0', '1e1.0', '15.0\n'],
+        ...['15.99999999999999999999', '99999999999999999999'],
       ]) {
         expect(
           () => writeAssetsCar(
@@ -1178,12 +1303,27 @@ void main() {
     });
   });
 
-  // Section 2, "beside a colour set": the file is the one that the colour set alone gives.
-  test('an app icon set without an image adds nothing to colour sets', () {
-    expect(
-      written([AppIconSet('AppIcon', null), launchBackground]).file,
-      written([launchBackground]).file,
-    );
+  // Section 2, "What winCode does": the file is the one that the other sets alone give.
+  test('a set without an image adds nothing to the others', () {
+    final photo = ImageSet('Photo', {
+      1: (fileName: 'photo.png', image: image(1, 1, (x, y) => [1, 2, 3, 255])),
+    });
+    final appIcon = AppIconSet('AppIcon', (
+      fileName: 'icon.png',
+      image: icon(),
+    ));
+    final noIcon = AppIconSet('AppIcon', null);
+    // Its name would come first, and take the first identifier.
+    final noImage = ImageSet('A', {});
+    for (final (more, sets) in [
+      ([noIcon], [launchBackground]),
+      ([noIcon], [photo]),
+      ([noIcon, noImage], [launchBackground, photo]),
+      ([noImage], [launchBackground]),
+      ([noImage, ImageSet('Z', {})], [appIcon, launchBackground, photo]),
+    ]) {
+      expect(written([...more, ...sets]).file, written(sets).file);
+    }
   });
 
   // Section 10, "The colour payload".
@@ -1237,7 +1377,10 @@ void main() {
       ),
     );
     final file = at('15.0').file;
-    for (final target in ['13.0', '14.5', '15.10', '26.0', '26.5']) {
+    for (final target in [
+      ...['13.0', '14.5', '15.10', '26.0', '26.5'],
+      ...['13', '15', '26', '13.0.0', '15.0.1', '15.10.20', '26.5.0'],
+    ]) {
       final other = at(target);
       expect(other.named('EXTENDED_METADATA').sublist(260, 516), [
         ...field(target, 256),

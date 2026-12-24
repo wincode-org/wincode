@@ -52,7 +52,7 @@ class PngImage extends RgbaImage {
     super.rgba, {
     required this.grey,
     required this.hasAlpha,
-    this.plainColour = true,
+    this.knownAsGrey = true,
   });
 
   /// Whether the file is greyscale (colour type 0 or 4).
@@ -61,9 +61,10 @@ class PngImage extends RgbaImage {
   /// Whether the file has an alpha channel (colour type 4 or 6) or a `tRNS` chunk. Its pixels can still all be opaque.
   final bool hasAlpha;
 
-  /// Whether a colour file is RGB or RGBA with 8 bits a sample, no `tRNS`, and no chunk beside an `sRGB` that says how to
-  /// read its colours. How a file with only grey pixels is stored is known for no other (section 1).
-  final bool plainColour;
+  /// Whether a colour file is in one of the forms that are stored as grey when every pixel that shows is grey (section 1,
+  /// the table of "A colour PNG with only grey pixels"). How such a file is stored in another form is not known, or, at 16
+  /// bits, not as winCode writes it. It says nothing of a file with a pixel in colour.
+  final bool knownAsGrey;
 }
 
 /// A PNG that is sound but not on the closed list (docs/formats/assets-car.md, section 1), or a JPEG, so the cloud job
@@ -242,21 +243,44 @@ PngImage decodePng(Uint8List bytes) {
       samples[i] *= step;
     }
   }
+  final rgba = _toRgba(samples, colourType, palette, trns);
   return PngImage(
     width,
     height,
-    _toRgba(samples, colourType, palette, trns),
+    rgba,
     grey: colourType == 0 || colourType == 4,
     hasAlpha: colourType == 4 || colourType == 6 || trns != null,
-    plainColour:
+    knownAsGrey:
         bitDepth == 8 &&
-        (colourType == 2 || colourType == 6) &&
-        trns == null &&
-        !_listedChunks.keys.any(
-          (type) => type != 'sRGB' && _bodyOf(chunks, type) != null,
-        ),
+        const {'', 'sRGB', 'sRGB and gAMA'}.contains(_listedIn(chunks)) &&
+        switch (colourType) {
+          // A tRNS of a grey that some pixels have. The low bytes are what an 8-bit image uses of it.
+          2 =>
+            trns == null ||
+                trns[1] == trns[3] &&
+                    trns[1] == trns[5] &&
+                    !RgbaImage(width, height, rgba).opaque,
+          3 => trns == null && _isGreyPalette(palette!),
+          _ => true,
+        },
   );
 }
+
+/// Whether every colour of [palette] is grey, those that no pixel uses included.
+bool _isGreyPalette(Uint8List palette) {
+  for (var i = 0; i < palette.length; i += 3) {
+    if (palette[i] != palette[i + 1] || palette[i] != palette[i + 2]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Which of [_listedChunks] are in [chunks], in the order there, as in `sRGB and gAMA`.
+String _listedIn(List<_Chunk> chunks) => [
+  for (final type in _listedChunks.keys)
+    if (_bodyOf(chunks, type) != null) type,
+].join(' and ');
 
 /// Writes [image] as the plain PNG of the loose icons (section 13): `IHDR` (8 bits, colour type 6, not interlaced),
 /// `sRGB` (rendering intent 0), one zlib `IDAT` with no filter on any row, and `IEND`.
@@ -497,10 +521,7 @@ void _checkScope(_Header header, List<_Chunk> chunks) {
   if (_bodyOf(chunks, 'PLTE') != null && colourType != 3) {
     outOfScope('the chunk PLTE in an RGB image');
   }
-  final listed = [
-    for (final type in _listedChunks.keys)
-      if (_bodyOf(chunks, type) != null) type,
-  ].join(' and ');
+  final listed = _listedIn(chunks);
   if (bitDepth == 8 && (listed.isEmpty || listed == 'sRGB')) return;
 
   // What is left is accepted only as it was observed: never interlaced, and never with a tRNS.

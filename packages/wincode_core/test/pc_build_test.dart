@@ -1037,7 +1037,7 @@ void main() {
       },
     );
 
-    test('stops on a cut-off Contents.json and on an icon of 512 pixels, and says what to fix', () async {
+    test('stops on a cut-off or empty Contents.json and on a square icon of a wrong size, and says what to fix', () async {
       for (final (more, problem, fix) in [
         (
           <String, Object>{
@@ -1050,16 +1050,26 @@ void main() {
         ),
         (
           <String, Object>{
-            'AppIcon.appiconset/icon-1024.png': buildPng(
-              512,
-              512,
-              2,
-              List.filled(512 * 512 * 3, 9)..[0] = 8,
-            ),
+            'Logo.imageset/Contents.json': '',
+            // Out of scope as well, which changes nothing.
+            'Font.dataset/Contents.json': '{}',
           },
-          '"AppIcon.appiconset/icon-1024.png"',
-          '1024 x 1024',
+          '"Logo.imageset/Contents.json"',
+          'Contents.json',
         ),
+        for (final side in [512, 180])
+          (
+            <String, Object>{
+              'AppIcon.appiconset/icon-1024.png': buildPng(
+                side,
+                side,
+                2,
+                List.filled(side * side * 3, 9)..[0] = 8,
+              ),
+            },
+            '"AppIcon.appiconset/icon-1024.png"',
+            '1024 x 1024',
+          ),
       ]) {
         for (final inputsFile in [true, false]) {
           final stop = await _compilerOn(
