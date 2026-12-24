@@ -224,6 +224,8 @@ jobs:
         run: dart --packages="$PACKAGES" "$DRIVER" --self-test
       - name: compare.py's self-test
         run: python -B tools/asset-recipe/compare.py --self-test
+      - name: compare_simulator.py's self-test
+        run: python -B tools/asset-recipe/compare_simulator.py --self-test
 
   zsign:
     # ADR-0013, phase 3a and section 11: the zsign that winCode pins signs a generated app with a throwaway certificate,

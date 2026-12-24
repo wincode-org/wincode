@@ -9,6 +9,7 @@ The scripts of the asset catalog job (docs/adr/0016-asset-catalog-cloud-job.md):
 | `compile_job.py` | macOS | The job's `compile` step: checks the Xcode and `actool` versions, compiles each catalog, optionally twice (`--determinism`), runs `assetutil --info`, compares with a reference, and writes `manifest.json` with the SHA-256 of every file |
 | `wincode_compile.dart` | anywhere | Compare mode, winCode's side: gives every catalog of a prepared folder to winCode's catalog compiler and writes its answer |
 | `compare.py` | macOS (or anywhere, for the tests) | Compare mode (docs/adr/0018-clean-room-catalog-compiler.md, section 3), rung 1 and thinning: runs `actool` on the same catalogs, compares both files through `assetutil`, and reports every difference |
+| `compare_simulator.py`, `catalog_loader.swift` | macOS (or anywhere, for the tests) | Compare mode, rung 2: a small app in the iOS Simulator loads every image and colour by name from both files, and the script compares what it gets with the source pictures |
 | `proof.py`, `rich_catalog.py` | macOS | The proof run of ADR-0016, section 12: replay the recipe next to Xcode's own files |
 
 The job's `plan` step is Dart, in `packages/wincode_core` (`lib/src/asset_inputs.dart`, `tool/assets_plan.dart`), because the hash of the inputs is made once and must be the same on the PC and in the job. The assembler side is Dart too (`lib/src/asset_resources.dart`): it reads the job's `manifest.json`, refuses output made for other inputs, checks every SHA-256 and puts each file at `Runner.app/<install>`. Its tests read `packages/wincode_core/test/fixtures/assets_resources/`, which `compile_job.py --write-sample` writes (made-up files). The reference workflow is `packages/wincode_cli/templates/wincode-assets.yml`.
@@ -21,6 +22,7 @@ python3 tools/asset-recipe/compile_job.py --self-test
 python3 tools/asset-recipe/proof.py --self-test
 python3 tools/asset-recipe/rich_catalog.py --self-test
 python3 tools/asset-recipe/compare.py --self-test
+python3 tools/asset-recipe/compare_simulator.py --self-test
 ```
 
 ## Compare mode
@@ -47,6 +49,21 @@ python3 tools/asset-recipe/compare.py judge --prepared PREPARED --saved OUT --ou
 - **Exit status:** 0 no difference, 1 at least one, 3 nothing compiled (another `actool`, or a folder that is not as it was sealed), 4 broken.
 - `actool`'s files are Apple's output. Run it in a private repository, and keep the results there.
 
-The Simulator's part (rung 2) and a workflow for users are not written yet. `wincode_compile.dart --self-test` runs the real compiler.
+### The Simulator's part (rung 2)
+
+It answers whether Apple's own loader reads winCode's `Assets.car`. It takes a prepared folder of the same form, sealed in the same way, and needs a Simulator runtime (iOS 26.5, or else 26.4):
+
+```
+python3 tools/asset-recipe/compare_simulator.py run --prepared PREPARED --out OUT
+python3 tools/asset-recipe/compare_simulator.py judge --prepared PREPARED --saved OUT --out AGAIN
+```
+
+- **Two comparisons, kept apart.** Each load from winCode's file is compared with the source PNG or colour, and so is each load from `actool`'s. A difference that `actool`'s file has too, the very same, does not count against winCode. One that only `actool`'s file has is listed for the maintainer. The names of the colour spaces are compared between the two files.
+- **The controls** are changed copies of the base catalog, each with the list of what it must show (`notice` in `catalogs.json`), a copy of winCode's file with one bit changed, and three wrong loose icons. A control counts as noticed only when it shows exactly its list.
+- **The loose icon PNGs** must be whole, standard PNGs of the size that their name says. How far their pixels are from `actool`'s is reported and never judged.
+- **The app icon** is not loaded by its name. An app with each side's real icon is installed, and a screenshot of the home screen is kept for a person to look at. It is never judged, and a failure there fails nothing.
+- **Exit status** as `compare.py`. Broken also means that a rendition was seen from neither file, or that the Simulator, the app or its compilation stopped the run.
+
+A workflow for users is not written yet. `wincode_compile.dart --self-test` runs the real compiler.
 
 What a self-test cannot show is that Apple's tools behave as the stand-ins do. Only a run does; the first one is the proof run, and the first `compile` on real inputs is the next.
