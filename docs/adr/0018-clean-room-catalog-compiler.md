@@ -101,7 +101,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - `Assets.car` holds at most 126 names (image sets, colour sets and the app icon set). Then no tree in it needs a second node (the spec, section 3).
 
   **Lifted by R7, or by the decisions after it:** the number of blocks, the development region, the devices (iPad alone is in), the app icon set's name (any ASCII name), a second app icon set (ignored), the length of a name, and the order when one name starts another (confirmed).
-- **Compiled as `actool` does, since R7:** one file in two entries of an image set, a file name ending in `.PNG` (with a warning), an image set with a named file that is not there, when at least one other is (with a warning that names the file), an app icon set without a file beside colour sets (with the warning that the app has no icon), and an app icon set alone in a package's catalog (nothing is stored).
+- **Compiled as `actool` does, since R7:** one file in two entries of an image set, a file name ending in `.PNG` in an image set (with a warning; for an app icon it is out of scope until observed), an image set with a named file that is not there, when at least one other is (with a warning that names the file), an app icon set without a file beside colour sets (with the warning that the app has no icon), and an app icon set alone in a package's catalog (nothing is stored).
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
 **Scenario:** an app made with `flutter_native_splash` has a launch image with a dark variant. In milestone 1 its whole app catalog goes to the cloud job, not half of it.
@@ -150,7 +150,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - If compare mode or a Proven build shows that a reader needs Apple's string, this record is amended with that evidence.
 
 **What the compiler refuses, and what `doctor --store` checks:**
-- **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). These are three cases: an app catalog without the app icon set, and since R7 a set's `Contents.json` that ends before its JSON is complete, and a single-size icon of 512 × 512 pixels. The spec's section 1 says "not valid JSON" for the second one. By the maintainer's decision when the B side built it, only the form that was observed stops the user.
+- **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). These are three cases: an app catalog without the app icon set, and since R7 a set's `Contents.json` that ends before its JSON is complete, and a single-size icon of 512 × 512 pixels. For the second one, only the form that was observed stops the user, by the maintainer's decision when the B side built it (the spec, section 14, "Two corrections to draft 5").
 - Any other input it cannot compile faithfully is out of scope, with the reason. The catalog goes to the cloud job, or the build ends for want of a producer when the app has no job (section 1).
 - These of them are also reported as probable mistakes, because the user most likely did not mean them. `actool` was not seen to stop at any (R7):
   - an image set that a missing file leaves with no image, and an app icon whose file is missing;
