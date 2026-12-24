@@ -60,6 +60,100 @@ CarContent colours(List<String> names) => CarContent(
   ],
 );
 
+/// The icons of the two per-size lists, from the tables of sections 1 and 9: the idiom's number, the scale, the pixels of a
+/// side, the index and the subtype. The last one is the 180 px copy.
+const flutterIcons = [
+  ...[(1, 2, 40, 1, 0), (1, 3, 60, 1, 0), (1, 1, 29, 2, 0), (1, 2, 58, 2, 0)],
+  ...[(1, 3, 87, 2, 0), (1, 2, 80, 3, 0), (1, 3, 120, 3, 0), (1, 2, 120, 4, 0)],
+  ...[(1, 3, 180, 4, 0), (2, 1, 20, 1, 0), (2, 2, 40, 1, 0), (2, 1, 29, 2, 0)],
+  ...[(2, 2, 58, 2, 0), (2, 1, 40, 3, 0), (2, 2, 80, 3, 0), (2, 1, 76, 5, 0)],
+  ...[(2, 2, 152, 5, 0), (2, 2, 167, 6, 0), (6, 1, 1024, 8, 0)],
+  (1, 2, 180, 7, 1792),
+];
+const launcherIcons = [
+  ...[(1, 2, 40, 1, 0), (1, 3, 60, 1, 0), (1, 1, 29, 2, 0), (1, 2, 58, 2, 0)],
+  ...[(1, 3, 87, 2, 0), (1, 2, 80, 3, 0), (1, 3, 120, 3, 0), (1, 1, 57, 5, 0)],
+  ...[(1, 2, 114, 5, 0), (1, 2, 120, 6, 0), (1, 3, 180, 6, 0)],
+  ...[(2, 1, 20, 1, 0), (2, 2, 40, 1, 0), (2, 1, 29, 2, 0), (2, 2, 58, 2, 0)],
+  ...[(2, 1, 40, 3, 0), (2, 2, 80, 3, 0), (2, 1, 50, 4, 0), (2, 2, 100, 4, 0)],
+  ...[(2, 1, 72, 7, 0), (2, 2, 144, 7, 0), (2, 1, 76, 8, 0), (2, 2, 152, 8, 0)],
+  ...[(2, 2, 167, 9, 0), (6, 1, 1024, 11, 0)],
+  (1, 2, 180, 10, 1792),
+];
+
+/// Their size lists: the idiom's number, the subtype, and the width, the height and the index of each size.
+const flutterSizes = [
+  (1, 0, [(20, 20, 1), (29, 29, 2), (40, 40, 3), (60, 60, 4)]),
+  (1, 1792, [(90, 90, 7)]),
+  (2, 0, [(20, 20, 1), (29, 29, 2), (40, 40, 3), (76, 76, 5), (83, 83, 6)]),
+  (6, 0, [(1024, 1024, 8)]),
+];
+const launcherSizes = [
+  (1, 0, [(20, 20, 1), (29, 29, 2), (40, 40, 3), (57, 57, 5), (60, 60, 6)]),
+  (1, 1792, [(90, 90, 10)]),
+  (
+    2,
+    0,
+    [
+      ...[(20, 20, 1), (29, 29, 2), (40, 40, 3), (50, 50, 4), (72, 72, 7)],
+      ...[(76, 76, 8), (83, 83, 9)],
+    ],
+  ),
+  (6, 0, [(1024, 1024, 11)]),
+];
+
+/// A catalog of an app icon set with an icon for each size, whose pixels are grey levels: each icon's is its place in
+/// [icons]. [dimension2] is the mask of the indexes.
+CarContent perSizeCatalog(
+  List<(int, int, int, int, int)> icons,
+  List<(int, int, List<(int, int, int)>)> sizes,
+  int dimension2,
+) {
+  final renditions = [
+    for (final (idiom, subtype, list) in sizes)
+      (
+        le16s([0, 0, 1, idiom, subtype, 0, 7, 85, 218]),
+        sizeList('AppIcon', list),
+      ),
+    for (final (i, (idiom, scale, side, index, subtype)) in icons.indexed)
+      (
+        le16s([0, 0, scale, idiom, subtype, index, 7, 85, 220]),
+        bitmap(
+          'icon-$i.png',
+          width: side,
+          height: side,
+          scale: 100 * scale,
+          pixelFormat: ' 8AG',
+          colourSpace: 2,
+          rowLength: (2 * side + 31) ~/ 32 * 32,
+          payload: mlecWhole(
+            uncompressedStream([
+              for (var y = 0; y < side; y++) ...[
+                for (var x = 0; x < side; x++) ...[i, 255],
+                ...zeros((2 * side + 31) ~/ 32 * 32 - 2 * side),
+              ],
+            ]),
+            flags: 2,
+          ),
+        ),
+      ),
+  ];
+  int compare(List<int> a, List<int> b) {
+    final at = [for (var i = 0; i < a.length; i++) i]
+        .firstWhere((i) => a[i] != b[i], orElse: () => 0);
+    return a[at] - b[at];
+  }
+
+  return CarContent(
+    keyFormat: [7, 13, 12, 15, 16, 9, 17, 1, 2],
+    renditions: renditions..sort((a, b) => compare(a.$1, b.$1)),
+    facets: [('AppIcon'.codeUnits, facet(220, 7))],
+    bitmapKeys: [
+      (7, masks([-1, 1, 14, 70, 65537, dimension2, -1, -1, -1])),
+    ],
+  );
+}
+
 void main() {
   test('the app catalog of the public sample reads as section 9 lists it', () {
     final car = readAssetsCar(CarContent.app(iconPayload()).build());
@@ -763,6 +857,124 @@ void main() {
       expect(other.authoringTool, 'winCode 1.0');
       expect(other.platformVersion, '15.0');
     });
+  });
+
+  // Sections 8 and 9.
+  group('an app icon set with an icon for each size', () {
+    CarContent flutter() => perSizeCatalog(flutterIcons, flutterSizes, 511);
+    CarContent launcher() => perSizeCatalog(launcherIcons, launcherSizes, 4095);
+
+    for (final (what, content, icons) in [
+      ('Flutter\'s list', flutter(), flutterIcons),
+      ('the list of flutter_launcher_icons', launcher(), launcherIcons),
+    ]) {
+      test('reads as its icons: $what', () {
+        final set = readAssetsCar(content.build()).assets.single;
+        expect((set.name, set.kind), ('AppIcon', CarKind.appIcon));
+        const idioms = {
+          1: CarIdiom.phone,
+          2: CarIdiom.pad,
+          6: CarIdiom.marketing,
+        };
+        expect(
+          {
+            for (final r in set.renditions.cast<CarBitmap>())
+              (r.idiom, r.scale, r.width, r.height, r.fileName, r.pixels[0]),
+          },
+          {
+            for (final (i, (idiom, scale, side, _, _)) in icons.indexed)
+              (idioms[idiom], scale, side, side, 'icon-$i.png', i),
+          },
+        );
+        expect(set.renditions, hasLength(icons.length));
+      });
+    }
+
+    /// The place in [content] of the rendition that has [key].
+    int at(CarContent content, List<int> key) => content.renditions.indexWhere(
+      (r) => r.$1.join(' ') == le16s(key).join(' '),
+    );
+    const phone20 = [0, 0, 2, 1, 0, 1, 7, 85, 220];
+    const padSizes = [0, 0, 1, 2, 0, 0, 7, 85, 218];
+    const copy = [0, 0, 2, 1, 1792, 7, 7, 85, 220];
+    CarContent without(List<int> key) {
+      final content = flutter();
+      return content..renditions.removeAt(at(content, key));
+    }
+
+    CarContent with_(List<int> key, List<int> Function(List<int> old) value) {
+      final content = flutter();
+      final i = at(content, key);
+      final (stored, old) = content.renditions[i];
+      return content..renditions[i] = (stored, value(old));
+    }
+
+    for (final (what, content, error) in [
+      for (final (what, key) in [
+        ('an icon', phone20),
+        ('a size list', padSizes),
+        ('the 180 px copy', copy),
+      ])
+        ('without $what', without(key), unsupported('"AppIcon"')),
+      (
+        'whose icon has another index',
+        (() {
+          final content = flutter();
+          final i = at(content, copy);
+          final value = content.renditions[i].$2;
+          return content
+            ..renditions[i] = (le16s([0, 0, 2, 1, 1792, 6, 7, 85, 220]), value);
+        })(),
+        unsupported('"AppIcon"'),
+      ),
+      (
+        'whose icon has another number of pixels',
+        with_(
+          phone20,
+          (_) => bitmap(
+            'icon-0.png',
+            width: 41,
+            height: 40,
+            scale: 200,
+            payload: mlec([]),
+          ),
+        ),
+        damaged('41 x 40 pixels'),
+      ),
+      (
+        'whose size list has other sizes',
+        with_(
+          padSizes,
+          (_) => sizeList('AppIcon', [
+            ...[(20, 20, 1), (29, 29, 2), (40, 40, 3), (76, 76, 5)],
+            (84, 84, 6),
+          ]),
+        ),
+        unsupported('84'),
+      ),
+      (
+        'whose size list has a size less',
+        with_(
+          padSizes,
+          (_) => sizeList('AppIcon', [
+            ...[(20, 20, 1), (29, 29, 2), (40, 40, 3), (76, 76, 5)],
+          ]),
+        ),
+        unsupported('4'),
+      ),
+      (
+        'whose mask of the subtype is not the one that was observed',
+        flutter()
+          ..bitmapKeys = [
+            (7, masks([-1, 1, 14, 70, 1, 511, -1, -1, -1])),
+          ],
+        damaged('the masks of "AppIcon": 1 in the place of 65537'),
+      ),
+    ]) {
+      test('is refused $what', () {
+        expect(() => readAssetsCar(content.build()), error);
+      });
+    }
   });
 
   group('the keys of the renditions:', () {

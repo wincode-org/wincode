@@ -387,6 +387,12 @@ void main() {
       ('icon-ipad-only', [2], 'AppIcon'),
       ('icon-other-name', [1, 2], 'BrandIcon'),
       ('icon-opaque-grey', [1, 2], 'AppIcon'),
+      // With an icon for each size, the one of 1,024 pixels is the marketing icon alone, for every device.
+      ('icon-each-size', [1, 2], 'AppIcon'),
+      ('icon-each-size-iphone-only', [1], 'AppIcon'),
+      ('icon-launcher-icons', [1, 2], 'AppIcon'),
+      ('icon-launcher-icons-ipad-only', [2], 'AppIcon'),
+      ('icon-flavors', [1, 2], 'AppIcon-dev'),
     ]) {
       test('passes the icon rule as $sample, for the families $families', () {
         expect(icon(sample, families), [
@@ -421,6 +427,12 @@ void main() {
       (
         'has an icon that is not opaque',
         'icon-transparent',
+        (Fixture fx) {},
+        ['the 1,024 pixel icon AppIcon is not opaque'],
+      ),
+      (
+        'has a marketing icon that is not opaque',
+        'icon-each-size-transparent',
         (Fixture fx) {},
         ['the 1,024 pixel icon AppIcon is not opaque'],
       ),

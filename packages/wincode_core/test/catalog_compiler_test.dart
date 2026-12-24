@@ -3,11 +3,13 @@
 // from it. An Assets.car is read with readAssetsCar, which has its own tests against the spec.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
 
+import 'car_builder.dart' as car;
 import 'png_builder.dart';
 
 /// The `info` of the closed list, with what is beside it in a `Contents.json`.
@@ -59,50 +61,97 @@ Map<String, Object?> iconSet(String? file) => contents({
   ],
 });
 
-/// The entries of the per-size app icon set that Flutter 3.47.5 writes: idiom, size, scale, and the pixels of a side.
-const flutterIcons = [
-  ('iphone', '20x20', '2x', 40),
-  ('iphone', '20x20', '3x', 60),
-  ('iphone', '29x29', '1x', 29),
-  ('iphone', '29x29', '2x', 58),
-  ('iphone', '29x29', '3x', 87),
-  ('iphone', '40x40', '2x', 80),
-  ('iphone', '40x40', '3x', 120),
-  ('iphone', '60x60', '2x', 120),
-  ('iphone', '60x60', '3x', 180),
-  ('ipad', '20x20', '1x', 20),
-  ('ipad', '20x20', '2x', 40),
-  ('ipad', '29x29', '1x', 29),
-  ('ipad', '29x29', '2x', 58),
-  ('ipad', '40x40', '1x', 40),
-  ('ipad', '40x40', '2x', 80),
-  ('ipad', '76x76', '1x', 76),
-  ('ipad', '76x76', '2x', 152),
-  ('ipad', '83.5x83.5', '2x', 167),
-  ('ios-marketing', '1024x1024', '1x', 1024),
+/// The entries of a per-size app icon set, from the tables of section 1: idiom, size, scale, the pixels of a side, and the
+/// index.
+typedef IconEntries = List<(String, String, String, int, int)>;
+
+/// The 19 that Flutter 3.47.5 writes.
+const IconEntries flutterIcons = [
+  ('iphone', '20x20', '2x', 40, 1),
+  ('iphone', '20x20', '3x', 60, 1),
+  ('iphone', '29x29', '1x', 29, 2),
+  ('iphone', '29x29', '2x', 58, 2),
+  ('iphone', '29x29', '3x', 87, 2),
+  ('iphone', '40x40', '2x', 80, 3),
+  ('iphone', '40x40', '3x', 120, 3),
+  ('iphone', '60x60', '2x', 120, 4),
+  ('iphone', '60x60', '3x', 180, 4),
+  ('ipad', '20x20', '1x', 20, 1),
+  ('ipad', '20x20', '2x', 40, 1),
+  ('ipad', '29x29', '1x', 29, 2),
+  ('ipad', '29x29', '2x', 58, 2),
+  ('ipad', '40x40', '1x', 40, 3),
+  ('ipad', '40x40', '2x', 80, 3),
+  ('ipad', '76x76', '1x', 76, 5),
+  ('ipad', '76x76', '2x', 152, 5),
+  ('ipad', '83.5x83.5', '2x', 167, 6),
+  ('ios-marketing', '1024x1024', '1x', 1024, 8),
 ];
 
-/// The per-size app icon set folder [name], with a file for each number of pixels that is named. [change] changes its images
-/// first.
+/// The 25 that flutter_launcher_icons 0.14.4 writes.
+const IconEntries launcherIcons = [
+  ('iphone', '20x20', '2x', 40, 1),
+  ('iphone', '20x20', '3x', 60, 1),
+  ('iphone', '29x29', '1x', 29, 2),
+  ('iphone', '29x29', '2x', 58, 2),
+  ('iphone', '29x29', '3x', 87, 2),
+  ('iphone', '40x40', '2x', 80, 3),
+  ('iphone', '40x40', '3x', 120, 3),
+  ('iphone', '57x57', '1x', 57, 5),
+  ('iphone', '57x57', '2x', 114, 5),
+  ('iphone', '60x60', '2x', 120, 6),
+  ('iphone', '60x60', '3x', 180, 6),
+  ('ipad', '20x20', '1x', 20, 1),
+  ('ipad', '20x20', '2x', 40, 1),
+  ('ipad', '29x29', '1x', 29, 2),
+  ('ipad', '29x29', '2x', 58, 2),
+  ('ipad', '40x40', '1x', 40, 3),
+  ('ipad', '40x40', '2x', 80, 3),
+  ('ipad', '50x50', '1x', 50, 4),
+  ('ipad', '50x50', '2x', 100, 4),
+  ('ipad', '72x72', '1x', 72, 7),
+  ('ipad', '72x72', '2x', 144, 7),
+  ('ipad', '76x76', '1x', 76, 8),
+  ('ipad', '76x76', '2x', 152, 8),
+  ('ipad', '83.5x83.5', '2x', 167, 9),
+  ('ios-marketing', '1024x1024', '1x', 1024, 11),
+];
+
+/// What the first pixel of the file for [size] and [scale] has as its red, green and blue, so that no two files have the
+/// same: a number of its own, the size in whole points and the scale.
+List<int> mark(String size, String scale) => [
+  200,
+  double.parse(size.split('x').first).toInt() & 255,
+  int.parse(scale[0]),
+];
+
+/// The per-size app icon set folder [name] with [icons], and a file for each size and scale that is named, by the name that
+/// Flutter's template gives it. [change] changes its images first.
 Map<String, Object> perSizeSet(
   String name, [
   void Function(List<Map<String, Object?>> images)? change,
+  IconEntries icons = flutterIcons,
 ]) {
   final images = [
-    for (final (idiom, size, scale, side) in flutterIcons)
+    for (final (idiom, size, scale, _, _) in icons)
       <String, Object?>{
         'size': size,
         'idiom': idiom,
-        'filename': '$side.png',
+        'filename': 'Icon-App-$size@$scale.png',
         'scale': scale,
       },
   ];
   change?.call(images);
+  final named = {for (final image in images) image['filename']};
   return {
     '$name.appiconset/Contents.json': contents({'images': images}),
-    for (final (_, _, _, side) in flutterIcons)
-      if (images.any((image) => image['filename'] == '$side.png'))
-        '$name.appiconset/$side.png': square(side),
+    for (final (_, size, scale, side, _) in icons)
+      if (named.contains('Icon-App-$size@$scale.png'))
+        '$name.appiconset/Icon-App-$size@$scale.png': pngFile([
+          ihdr(side, side, 2),
+          idat(Uint8List(side * (1 + 3 * side))..setAll(1, mark(size, scale))),
+          chunk('IEND'),
+        ]),
   };
 }
 
@@ -546,22 +595,764 @@ void main() {
     }
   });
 
-  // Section 1, "When the compiler stops the user".
-  group('a square icon of another size than 1024 x 1024 pixels', () {
-    Map<String, Object> sized(int side) => {
-      'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
-      'AppIcon.appiconset/icon.png': square(side),
+  group('the app catalog with an icon for each size', () {
+    // The numbers that sections 8 and 9 have for each list.
+    for (final (what, icons, copyIndex, sizes, dimension2) in [
+      (
+        'Flutter\'s 19 entries',
+        flutterIcons,
+        7,
+        const [
+          (1, 0, [(20, 20, 1), (29, 29, 2), (40, 40, 3), (60, 60, 4)]),
+          (1, 1792, [(90, 90, 7)]),
+          (
+            2,
+            0,
+            [(20, 20, 1), (29, 29, 2), (40, 40, 3), (76, 76, 5), (83, 83, 6)],
+          ),
+          (6, 0, [(1024, 1024, 8)]),
+        ],
+        511,
+      ),
+      (
+        'the 25 entries of flutter_launcher_icons',
+        launcherIcons,
+        10,
+        const [
+          (
+            1,
+            0,
+            [(20, 20, 1), (29, 29, 2), (40, 40, 3), (57, 57, 5), (60, 60, 6)],
+          ),
+          (1, 1792, [(90, 90, 10)]),
+          (
+            2,
+            0,
+            [
+              ...[(20, 20, 1), (29, 29, 2), (40, 40, 3), (50, 50, 4)],
+              ...[(72, 72, 7), (76, 76, 8), (83, 83, 9)],
+            ],
+          ),
+          (6, 0, [(1024, 1024, 11)]),
+        ],
+        4095,
+      ),
+    ]) {
+      test('stores $what as sections 8 and 9 have them', () {
+        final result = compile(
+          catalogOf(perSizeSet('AppIcon', null, icons)),
+          appIcon: 'AppIcon',
+        ) as CompiledCatalog;
+        expect(result.warnings, isEmpty);
+        expect(result.notes, isEmpty);
+        final parts = car.CarParts(result.assetsCar!);
+        expect(parts.named('KEYFORMAT'), [
+          ...'tmfk'.codeUnits,
+          ...car.le32s([0, 9, 7, 13, 12, 15, 16, 9, 17, 1, 2]),
+        ]);
+        expect(parts.entries('FACETKEYS'), [
+          ['AppIcon'.codeUnits, car.facet(220, 1)],
+        ]);
+        expect(parts.numbered('BITMAPKEYS'), [
+          [
+            1,
+            car.masks([-1, 1, 14, 70, 65537, dimension2, -1, -1, -1]),
+          ],
+        ]);
+
+        const idioms = {'iphone': 1, 'ipad': 2, 'ios-marketing': 6};
+        String key(int scale, int idiom, int subtype, int index, int part) =>
+            car
+                .le16s([0, 0, scale, idiom, subtype, index, 1, 85, part])
+                .join(' ');
+        final stored = {
+          for (final [key, value] in parts.entries('RENDITIONS'))
+            key.join(' '): value,
+        };
+        expect(stored, hasLength(icons.length + 5));
+        expect(
+          parts.named('CARHEADER').sublist(16, 20),
+          car.le32(icons.length + 5),
+        );
+        for (final (idiom, subtype, list) in sizes) {
+          expect(
+            stored[key(1, idiom, subtype, 0, 218)],
+            car.sizeList('AppIcon', list),
+            reason: 'the size list of $idiom, $subtype',
+          );
+        }
+        for (final (idiom, size, scale, side, index, subtype, keyScale) in [
+          for (final (idiom, size, scale, side, index) in icons)
+            (idiom, size, scale, side, index, 0, int.parse(scale[0])),
+          ('iphone', '60x60', '3x', 180, copyIndex, 1792, 2),
+        ]) {
+          final reason = '$idiom $size $scale, $subtype';
+          final bytes =
+              stored[key(keyScale, idioms[idiom]!, subtype, index, 220)];
+          final icon = car.BitmapParts(bytes ?? fail('no $reason'));
+          expect(icon.header, (
+            0,
+            side,
+            side,
+            100 * keyScale,
+            'BGRA',
+            1,
+          ), reason: reason);
+          expect(
+            icon.bytes.sublist(40, 168),
+            car.field('Icon-App-$size@$scale.png', 128),
+          );
+          final [red, green, blue] = mark(size, scale);
+          expect(icon.rows.take(4), [blue, green, red, 255], reason: reason);
+          expect(icon.rows, hasLength(side * icon.rowLength), reason: reason);
+        }
+      });
+    }
+  });
+
+  // Sections 1 and 2, for both lists.
+  for (final (list, icons) in [
+    ('Flutter\'s list', flutterIcons),
+    ('the list of flutter_launcher_icons', launcherIcons),
+  ]) {
+    group('the app catalog with an icon for each size, $list', () {
+      late final files = perSizeSet('AppIcon', null, icons);
+      CompiledCatalog compiled(
+        Map<String, Object> files, {
+        String deploymentTarget = '15.0',
+        Set<String> devices = const {'iphone', 'ipad'},
+      }) => compile(
+        catalogOf(files),
+        appIcon: 'AppIcon',
+        deploymentTarget: deploymentTarget,
+        devices: devices,
+      ) as CompiledCatalog;
+      late final whole = compiled(files);
+      void expectWhole(CompiledCatalog result) {
+        expect(result.assetsCar, whole.assetsCar);
+        expect(result.iconPngs, whole.iconPngs);
+        expect(result.partialInfoPlist, whole.partialInfoPlist);
+        expect(result.warnings, isEmpty);
+        expect(result.notes, isEmpty);
+      }
+
+      test('is the same file in any order of the entries', () {
+        for (final change in <void Function(List<Map<String, Object?>>)>[
+          (images) => images.setAll(0, images.reversed.toList()),
+          (images) => images.shuffle(Random(1)),
+          (images) => images.shuffle(Random(2)),
+        ]) {
+          expectWhole(compiled(perSizeSet('AppIcon', change, icons)));
+        }
+      });
+
+      test('is the same file for one device alone', () {
+        for (final device in ['iphone', 'ipad']) {
+          expectWhole(compiled(files, devices: {device}));
+        }
+      });
+
+      test('is read back from every deployment target', () {
+        for (final target in ['13.0', '13', '18.4.1', '26.5']) {
+          final set = readAssetsCar(
+            compiled(files, deploymentTarget: target).assetsCar!,
+          );
+          expect(set.platformVersion, target);
+          expect(set.assets.single.renditions, hasLength(icons.length + 1));
+        }
+      });
+
+      test('has both loose PNGs from its own two files, as they are', () {
+        final [icon60, icon76] = [
+          for (final (side, blue) in [(120, 60), (152, 76)])
+            (
+              side,
+              buildPng(side, side, 6, [
+                for (var i = 0; i < side * side; i++)
+                // Half clear pixels keep their colour: they are not premultiplied.
+                ...[i & 255, i >> 8, blue, i.isEven ? 255 : i % 3 * 64],
+              ]),
+            ),
+        ];
+        final result = compiled({
+          ...files,
+          'AppIcon.appiconset/Icon-App-60x60@2x.png': icon60.$2,
+          'AppIcon.appiconset/Icon-App-76x76@2x.png': icon76.$2,
+        });
+        expect(result.iconPngs.keys, [
+          'AppIcon60x60@2x.png',
+          'AppIcon76x76@2x~ipad.png',
+        ]);
+        for (final (name, (side, source)) in [
+          ('AppIcon60x60@2x.png', icon60),
+          ('AppIcon76x76@2x~ipad.png', icon76),
+        ]) {
+          final file = result.iconPngs[name]!;
+          expect(
+            [for (final (type, _) in readChunks(file)) type],
+            ['IHDR', 'sRGB', 'IDAT', 'IEND'], // section 13: a plain PNG
+          );
+          final image = decodePng(file);
+          expect((image.width, image.height), (side, side));
+          expect(image.rgba, decodePng(Uint8List.fromList(source)).rgba);
+        }
+      });
+
+      test('has the partial Info.plist of 713 bytes', () {
+        expect(whole.partialInfoPlist, hasLength(713));
+      });
+
+      test('takes one file for several entries, when its pixels fit', () {
+        // The phone's 40 at 3x and 60 at 2x both have 120 pixels (89).
+        final result = compiled(
+          perSizeSet('AppIcon', (images) {
+            for (final image in images) {
+              if (image['size'] == '40x40' && image['scale'] == '3x') {
+                image['filename'] = 'Icon-App-60x60@2x.png';
+              }
+            }
+          }, icons),
+        );
+        final set = readAssetsCar(result.assetsCar!).assets.single;
+        expect(
+          [
+            for (final r in set.renditions.cast<CarBitmap>())
+              if (r.width == 120) (r.scale, r.fileName, r.pixels[1]),
+          ],
+          [(2, 'Icon-App-60x60@2x.png', 60), (3, 'Icon-App-60x60@2x.png', 60)],
+        );
+      });
+
+      test('stores each icon by its own pixels, whatever its file is', () {
+        List<int> grey(int side, {required bool clear}) => buildPng(
+          side,
+          side,
+          4,
+          [
+            for (var i = 0; i < side * side; i++) ...[9, clear ? i & 255 : 255],
+          ],
+        );
+        final result = compiled({
+          ...files,
+          'AppIcon.appiconset/Icon-App-29x29@1x.png': grey(29, clear: false),
+          'AppIcon.appiconset/Icon-App-29x29@3x.png': grey(87, clear: true),
+          'AppIcon.appiconset/Icon-App-76x76@1x.png': buildPng(76, 76, 6, [
+            for (var i = 0; i < 76 * 76; i++) ...[200, 1, 2, i & 255],
+          ]),
+        });
+        final kinds = {
+          for (final r in readAssetsCar(
+            result.assetsCar!,
+          ).assets.single.renditions.cast<CarBitmap>())
+            r.fileName: (r.grey, r.opaque),
+        };
+        expect(kinds['Icon-App-29x29@1x.png'], (true, true));
+        expect(kinds['Icon-App-29x29@3x.png'], (true, false));
+        expect(kinds['Icon-App-76x76@1x.png'], (false, false));
+        expect(kinds['Icon-App-60x60@3x.png'], (false, true));
+      });
+
+      test('takes files of any ASCII name but one that ends in .PNG', () {
+        Map<String, Object> named(String file) => {
+          ...perSizeSet(
+            'AppIcon',
+            (images) => images.last['filename'] = file,
+            icons,
+          ),
+          'AppIcon.appiconset/$file': square(1024),
+        };
+        expect(compiled(named('store icon #1.png')).warnings, isEmpty);
+        expect(
+          compile(catalogOf(named('store.PNG')), appIcon: 'AppIcon'),
+          outOfScope([
+            '"AppIcon.appiconset/Contents.json", image ${icons.length}',
+            '"store.PNG"',
+            '.png',
+          ]),
+        );
+      });
+
+      test('is one catalog with other sets, and has another name', () {
+        final result = compile(
+          catalogOf({
+            ...perSizeSet('BrandIcon', null, icons),
+            'Sky.colorset/Contents.json': colourSet('0.100', '0.200', '0.300'),
+          }),
+          appIcon: 'BrandIcon',
+        ) as CompiledCatalog;
+        final [brand, sky] = readAssetsCar(result.assetsCar!).assets;
+        expect((brand.name, sky.name), ('BrandIcon', 'Sky'));
+        expect(brand.renditions, hasLength(icons.length + 1));
+        expect(result.iconPngs.keys, [
+          'BrandIcon60x60@2x.png',
+          'BrandIcon76x76@2x~ipad.png',
+        ]);
+      });
+    });
+  }
+
+  // Section 1, "Out of scope, and a probable mistake", for both lists.
+  for (final (list, icons) in [
+    ('Flutter\'s list', flutterIcons),
+    ('the list of flutter_launcher_icons', launcherIcons),
+  ]) {
+    group('a fault in an icon set with $list', () {
+      /// How a message names the entry of [idiom], [size] and [scale].
+      String named(String idiom, String size, String scale) {
+        final place = icons.indexWhere(
+          (e) => (e.$1, e.$2, e.$3) == (idiom, size, scale),
+        );
+        return '"AppIcon.appiconset/Contents.json", image ${place + 1} '
+            '("$idiom" "$size" "$scale")';
+      }
+
+      /// The set, with another file for some entries, or none.
+      CatalogResult compiled(
+        Map<(String, String, String), String?> files, [
+        Map<String, Object> more = const {},
+      ]) => compile(
+        catalogOf({
+          ...perSizeSet('AppIcon', (images) {
+            for (final image in images) {
+              final entry = (image['idiom'], image['size'], image['scale']);
+              if (!files.containsKey(entry)) continue;
+              files[entry] == null
+                  ? image.remove('filename')
+                  : image['filename'] = files[entry];
+            }
+          }, icons),
+          ...more,
+        }),
+        appIcon: 'AppIcon',
+      );
+
+      test('is a file of other pixels, and each entry is named', () {
+        final wrong = [
+          [
+            named('iphone', '60x60', '2x'),
+            ...['"small.png"', '119 x 119', '120 x 120'],
+          ],
+          [
+            named('ipad', '76x76', '1x'),
+            ...['"narrow.png"', '75 x 76', '76 x 76'],
+          ],
+          [
+            named('ipad', '83.5x83.5', '2x'),
+            ...['"wide.png"', '167 x 166', '167 x 167'],
+          ],
+        ];
+        final result = compiled(
+          {
+            ('iphone', '60x60', '2x'): 'small.png',
+            ('ipad', '76x76', '1x'): 'narrow.png',
+            ('ipad', '83.5x83.5', '2x'): 'wide.png',
+          },
+          {
+            'AppIcon.appiconset/small.png': square(119),
+            'AppIcon.appiconset/narrow.png': blank(75, 76),
+            'AppIcon.appiconset/wide.png': blank(167, 166),
+          },
+        );
+        expect(result, outOfScope(wrong.first, mistakes: wrong));
+      });
+
+      test('is a file whose pixels fit only one of its two entries', () {
+        final wrong = [
+          named('iphone', '40x40', '3x'),
+          ...['"Icon-App-60x60@3x.png"', '180 x 180', '120 x 120'],
+        ];
+        expect(
+          compiled({('iphone', '40x40', '3x'): 'Icon-App-60x60@3x.png'}),
+          outOfScope(wrong, mistakes: [wrong]),
+        );
+      });
+
+      test('is an entry without a file, and each is named', () {
+        final wrong = [
+          [named('iphone', '20x20', '3x'), 'names no file', '60 x 60'],
+          [
+            named('ios-marketing', '1024x1024', '1x'),
+            ...['names no file', '1024 x 1024'],
+          ],
+        ];
+        expect(
+          compiled({
+            ('iphone', '20x20', '3x'): null,
+            ('ios-marketing', '1024x1024', '1x'): null,
+          }),
+          outOfScope(wrong.first, mistakes: wrong),
+        );
+      });
+
+      test('is a missing file, and each entry that names it is named', () {
+        final wrong = [
+          for (final idiom in ['iphone', 'ipad'])
+            [named(idiom, '20x20', '2x'), '"gone.png"', 'not in'],
+        ];
+        expect(
+          compiled({
+            ('iphone', '20x20', '2x'): 'gone.png',
+            ('ipad', '20x20', '2x'): 'gone.png',
+          }),
+          outOfScope(wrong.first, mistakes: wrong),
+        );
+      });
+    });
+  }
+
+  // Section 1, "When the package's `ios` setting is a name".
+  group('what flutter_launcher_icons leaves with ios: "LauncherIcon"', () {
+    const name = 'LauncherIcon';
+    // The package's own file names, and the 25 entries of its list in one set, with their pictures in the other.
+    final whole = {
+      for (final MapEntry(:key, :value) in perSizeSet(
+        name,
+        (_) {},
+        launcherIcons,
+      ).entries)
+        key.replaceFirst('Icon-App', name): value,
     };
-    final small = sized(512);
+    final list = contents({
+      'images': [
+        for (final (idiom, size, scale, _, _) in launcherIcons)
+          {
+            'size': size,
+            'idiom': idiom,
+            'filename': '$name-$size@$scale.png',
+            'scale': scale,
+          },
+      ],
+    });
+    whole['$name.appiconset/Contents.json'] = list;
+    final pictures = [
+      for (final path in whole.keys)
+        if (path.endsWith('.png')) path.split('/').last,
+    ];
+    Map<String, Object> left([String group = '']) => {
+      for (final MapEntry(:key, :value) in perSizeSet('AppIcon').entries)
+        '$group$key': value,
+      '$group$name.appiconset/Contents.json': list,
+      for (final file in pictures)
+        '${group}AppIcon.appiconset/$file': whole['$name.appiconset/$file']!,
+    };
+    List<String> said([String group = '']) => [
+      '"$group$name.appiconset": ',
+      'flutter_launcher_icons',
+      'ios: "$name"',
+      'put the pictures into "${group}AppIcon.appiconset"',
+      'only their list into "$group$name.appiconset"',
+      '"$name" has no pictures',
+      'move',
+      '21 files from "${group}AppIcon.appiconset"',
+      'into "$group$name.appiconset"',
+    ];
+
+    test('is said in one message, with every file to move', () {
+      expect(pictures, hasLength(21));
+      // The project asks for the name that the package wrote into it, or still for AppIcon.
+      for (final asked in [name, 'AppIcon']) {
+        final result = compile(catalogOf(left()), appIcon: asked);
+        expect(result, outOfScope(said(), mistakes: [said()]), reason: asked);
+        final CatalogOutOfScope(:reason, :probableMistakes) =
+            result as CatalogOutOfScope;
+        expect(probableMistakes, [reason]);
+        for (final file in pictures) {
+          expect(reason, contains('"$file"'));
+        }
+        expect(reason, isNot(contains('Icon-App-')));
+      }
+    });
+
+    test('is said in a group folder too', () {
+      expect(
+        compile(catalogOf(left('Brand/')), appIcon: name),
+        outOfScope(said('Brand/'), mistakes: [said('Brand/')]),
+      );
+    });
+
+    test('is said with a dark icon in the list, beside what that is', () {
+      final files = left();
+      files['$name.appiconset/Contents.json'] = contents({
+        'images': [
+          {
+            'filename': '$name-1024x1024@1x.png',
+            'idiom': 'universal',
+            'platform': 'ios',
+            'size': '1024x1024',
+          },
+          {
+            'appearances': [
+              {'appearance': 'luminosity', 'value': 'dark'},
+            ],
+            'filename': '$name-20x20@2x.png',
+            'idiom': 'universal',
+            'platform': 'ios',
+            'size': '1024x1024',
+          },
+        ],
+      });
+      for (final file in pictures) {
+        if (file != '$name-1024x1024@1x.png' && file != '$name-20x20@2x.png') {
+          files.remove('AppIcon.appiconset/$file');
+        }
+      }
+      expect(
+        compile(catalogOf(files), appIcon: name),
+        outOfScope(
+          ['"$name.appiconset/Contents.json"', '"platform"'],
+          mistakes: [
+            [
+              '"$name.appiconset": ',
+              'flutter_launcher_icons',
+              '2 files',
+              '"$name-1024x1024@1x.png"',
+              '"$name-20x20@2x.png"',
+            ],
+          ],
+        ),
+      );
+    });
+
+    test('is in scope once the files are moved, and AppIcon as before', () {
+      final result = compile(
+        catalogOf({...perSizeSet('AppIcon'), ...whole}),
+        appIcon: name,
+      ) as CompiledCatalog;
+      final set = readAssetsCar(result.assetsCar!).assets.single;
+      expect((set.name, set.renditions.length), (name, 26));
+      expect(result.warnings, isEmpty);
+      expect(result.notes, [contains('"AppIcon.appiconset"')]);
+    });
+
+    // The sign is that no file is in the set's own folder, and that all are in the other one.
+    test('is not what a set is that has some of its files', () {
+      final some = left();
+      some['$name.appiconset/${pictures.first}'] = some.remove(
+        'AppIcon.appiconset/${pictures.first}',
+      )!;
+      final result =
+          compile(catalogOf(some), appIcon: name) as CatalogOutOfScope;
+      expect(result.probableMistakes.length, greaterThan(20));
+      expect(
+        result.probableMistakes,
+        everyElement(isNot(contains('flutter_launcher_icons'))),
+      );
+    });
+
+    test('is not what a set is that has its files, named as AppIcon\'s', () {
+      final result = compile(
+        catalogOf({...perSizeSet('AppIcon'), ...perSizeSet(name)}),
+        appIcon: name,
+      );
+      expect(result, isA<CompiledCatalog>());
+    });
+
+    test('is not what a set is whose files are not all in AppIcon', () {
+      final lost = left()..remove('AppIcon.appiconset/${pictures.last}');
+      final result =
+          compile(catalogOf(lost), appIcon: name) as CatalogOutOfScope;
+      expect(result.probableMistakes, hasLength(25));
+      expect(
+        result.probableMistakes,
+        everyElement(isNot(contains('flutter_launcher_icons'))),
+      );
+    });
+
+    test('is no mistake with ios: "AppIcon"', () {
+      final files = {
+        for (final MapEntry(:key, :value) in whole.entries)
+          key.replaceAll(name, 'AppIcon'): value,
+        'AppIcon.appiconset/Contents.json': contents({
+          'images': [
+            for (final (idiom, size, scale, _, _) in launcherIcons)
+              {
+                'size': size,
+                'idiom': idiom,
+                'filename': 'AppIcon-$size@$scale.png',
+                'scale': scale,
+              },
+          ],
+        }),
+      };
+      expect(
+        compile(catalogOf(files), appIcon: 'AppIcon'),
+        isA<CompiledCatalog>(),
+      );
+    });
+  });
+
+  // Section 1, "Out of scope: every other per-size list".
+  group('an icon for each size of another list', () {
+    const flutter = 'Flutter\'s template';
+    const launcher = 'flutter_launcher_icons';
+    Map<String, Object?> entry(String idiom, String size, String scale) => {
+      'size': size,
+      'idiom': idiom,
+      'filename': 'x.png',
+      'scale': scale,
+    };
+    bool isEntry(Map<String, Object?> image, String entry) =>
+        '${image['idiom']} ${image['size']} ${image['scale']}' == entry;
+    const old = ['"57x57" "1x"', '"57x57" "2x"', '"50x50" "1x"'];
+    for (final (what, icons, change, reason)
+        in <
+          (
+            String,
+            IconEntries,
+            void Function(List<Map<String, Object?>>),
+            List<String>,
+          )
+        >[
+          (
+            'two entries less than Flutter\'s',
+            flutterIcons,
+            (images) => images.removeWhere(
+              (image) =>
+                  isEntry(image, 'iphone 60x60 2x') ||
+                  isEntry(image, 'ipad 83.5x83.5 2x'),
+            ),
+            [
+              flutter,
+              'missing: "iphone" "60x60" "2x", "ipad" "83.5x83.5" "2x"',
+            ],
+          ),
+          (
+            'an entry more than Flutter\'s',
+            flutterIcons,
+            (images) => images.add(entry('iphone', '57x57', '1x')),
+            [flutter, 'extra: "iphone" "57x57" "1x"'],
+          ),
+          (
+            'an entry that stands twice',
+            flutterIcons,
+            (images) => images.add({...images.first}),
+            [flutter, 'extra: "iphone" "20x20" "2x"'],
+          ),
+          (
+            'one entry in the place of another',
+            flutterIcons,
+            (images) => images[0] = entry('car', '60x60', '2x'),
+            [
+              flutter,
+              'missing: "iphone" "20x20" "2x"',
+              'extra: "car" "60x60" "2x"',
+            ],
+          ),
+          (
+            'an entry whose scale is a number',
+            flutterIcons,
+            (images) => images[2]['scale'] = 1,
+            [
+              flutter,
+              'missing: "iphone" "29x29" "1x"',
+              'extra: "iphone" "29x29" 1',
+            ],
+          ),
+          (
+            'an entry less than the 25',
+            launcherIcons,
+            (images) => images.removeLast(),
+            [launcher, 'missing: "ios-marketing" "1024x1024" "1x"'],
+          ),
+          (
+            'an entry more than the 25',
+            launcherIcons,
+            (images) => images.add(entry('ipad', '29x29', '3x')),
+            [launcher, 'extra: "ipad" "29x29" "3x"'],
+          ),
+          // As far from the one list as from the other: Flutter's then. One entry more is nearer to the 25.
+          (
+            'half of the six that only the 25 have',
+            launcherIcons,
+            (images) => images.removeWhere(
+              (image) =>
+                  image['size'] == '72x72' || isEntry(image, 'ipad 50x50 2x'),
+            ),
+            [
+              flutter,
+              'extra: ${old.map((e) => e.startsWith('"57') ? '"iphone" $e' : '"ipad" $e').join(', ')}',
+            ],
+          ),
+          (
+            'four of the six that only the 25 have',
+            launcherIcons,
+            (images) => images.removeWhere((image) => image['size'] == '72x72'),
+            [launcher, 'missing: "ipad" "72x72" "1x", "ipad" "72x72" "2x"'],
+          ),
+        ]) {
+      test('is out of scope with $what, and the reason names them', () {
+        for (final name in ['AppIcon', 'BrandIcon']) {
+          final result = compile(
+            catalogOf({
+              if (name != 'AppIcon') ...perSizeSet('AppIcon'),
+              ...perSizeSet(name, change, icons),
+              '$name.appiconset/x.png': square(1),
+            }),
+            appIcon: 'AppIcon',
+          );
+          final place = '"$name.appiconset/Contents.json"';
+          expect(result, isA<CatalogOutOfScope>());
+          final reason0 = (result as CatalogOutOfScope).reason;
+          expect(reason0, stringContainsInOrder([place, ...reason]));
+          // It names no entry but those.
+          expect(
+            reason0.contains('missing: '),
+            reason.any((text) => text.startsWith('missing')),
+          );
+          expect(
+            reason0.contains('extra: '),
+            reason.any((text) => text.startsWith('extra')),
+          );
+          expect(reason0, endsWith(reason.last));
+          expect(result.probableMistakes, isEmpty);
+        }
+      });
+    }
+
+    test('is judged by its keys first, as with a dark icon', () {
+      // What flutter_launcher_icons writes then: the idiom universal, a platform and appearances (section 1).
+      final result = compile(
+        catalogOf(
+          perSizeSet('AppIcon', (images) {
+            images[1]
+              ..['idiom'] = 'universal'
+              ..['appearances'] = [
+                {'appearance': 'luminosity', 'value': 'dark'},
+              ];
+          }),
+        ),
+        appIcon: 'AppIcon',
+      );
+      expect(
+        result,
+        outOfScope([
+          '"AppIcon.appiconset/Contents.json", image 2',
+          '"appearances"',
+        ]),
+      );
+    });
+  });
+
+  // Section 1, "When the compiler stops the user".
+  group('a single-size icon of another size than 1024 x 1024 pixels', () {
+    Map<String, Object> sized(int width, int height) => {
+      'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
+      'AppIcon.appiconset/icon.png': blank(width, height),
+    };
+    final small = sized(512, 512);
     final said = ['"AppIcon.appiconset/icon.png"', '512 x 512', '1024 x 1024'];
 
-    // 512, 1,023 and 2,048 were observed, and the others are the maintainer's decision.
-    for (final side in [1, 180, 512, 1023, 1025, 2048]) {
-      test('is a mistake: $side', () {
+    // The squares of 512, 1,023 and 2,048 and the 1,024 x 512 were observed, and the others are the maintainer's decision.
+    for (final (width, height) in [
+      ...[(1, 1), (180, 180), (512, 512), (1023, 1023), (1025, 1025)],
+      ...[(2048, 2048), (1024, 512), (512, 1024), (1024, 1023), (60, 40)],
+    ]) {
+      final found = '$width x $height';
+      test('is a mistake: $found', () {
         expect(
-          compile(catalogOf(sized(side)), appIcon: 'AppIcon'),
+          compile(catalogOf(sized(width, height)), appIcon: 'AppIcon'),
           stops(
-            ['"AppIcon.appiconset/icon.png"', '$side x $side', '1024 x 1024'],
+            ['"AppIcon.appiconset/icon.png"', found, '1024 x 1024'],
             fix: ['1024 x 1024'],
           ),
         );
@@ -582,13 +1373,16 @@ void main() {
       );
       expect(
         compile(
-          catalogOf({...sized(2048), 'Font.dataset/Contents.json': contents()}),
+          catalogOf({
+            ...sized(1024, 512),
+            'Font.dataset/Contents.json': contents(),
+          }),
           appIcon: 'AppIcon',
         ),
         outOfScope(
           ['"Font.dataset"'],
           mistakes: [
-            ['"AppIcon.appiconset/icon.png"', '2048 x 2048'],
+            ['"AppIcon.appiconset/icon.png"', '1024 x 512'],
           ],
         ),
       );
@@ -847,6 +1641,29 @@ void main() {
             isEmpty,
           ),
           (
+            'that has Flutter\'s 19 entries in another order',
+            perSizeSet(
+              'BrandIcon',
+              (images) => images.setAll(0, images.reversed.toList()),
+            ),
+            ['BrandIcon'],
+            isEmpty,
+          ),
+          // The maintainer's decision, beyond the spec: an app with flavors has one for each.
+          (
+            'that has the 25 entries of flutter_launcher_icons, in any order',
+            {
+              ...perSizeSet('AppIcon-dev', null, launcherIcons),
+              ...perSizeSet(
+                'AppIcon-prod',
+                (images) => images.setAll(0, images.reversed.toList()),
+                launcherIcons,
+              ),
+            },
+            ['AppIcon-dev', 'AppIcon-prod'],
+            isEmpty,
+          ),
+          (
             'that has an icon for each size, in files of any name',
             {
               ...perSizeSet(
@@ -932,31 +1749,31 @@ void main() {
           (
             'an entry less',
             (images) => images.removeLast(),
-            [brand, '18 images', '19'],
+            [brand, 'missing', '"ios-marketing" "1024x1024" "1x"'],
             [],
           ),
           (
             'an entry more',
             (images) => images.add({...images.first}),
-            [brand, '20 images', '19'],
+            [brand, 'extra', '"iphone" "20x20" "2x"'],
             [],
           ),
           (
             'another size',
             (images) => images[2]['size'] = '30x30',
-            [brand, 'image 3', '"size"', '"30x30"', '"29x29"'],
+            [brand, 'missing', '"29x29" "1x"', 'extra', '"30x30" "1x"'],
             [],
           ),
           (
             'another scale',
             (images) => images[2]['scale'] = '3x',
-            [brand, 'image 3', '"scale"', '"3x"', '"1x"'],
+            [brand, 'missing', '"29x29" "1x"', 'extra', '"29x29" "3x"'],
             [],
           ),
           (
             'another idiom',
             (images) => images[18]['idiom'] = 'universal',
-            [brand, 'image 19', '"idiom"', '"universal"', '"ios-marketing"'],
+            [brand, 'missing', '"ios-marketing"', 'extra', '"universal"'],
             [],
           ),
           (
@@ -968,13 +1785,13 @@ void main() {
           (
             'an entry without a file',
             (images) => images[4].remove('filename'),
-            [brand, 'image 5', '"filename"'],
+            [brand, 'image 5', '"29x29" "3x"', 'names no file'],
             [],
           ),
           (
             'a file of another size',
-            (images) => images[4]['filename'] = '80.png',
-            [brand, 'image 5', '"80.png"', '80 x 80', '87 x 87'],
+            (images) => images[4]['filename'] = 'Icon-App-40x40@2x.png',
+            [brand, 'image 5', '40x40@2x.png"', '80 x 80', '87 x 87'],
             [],
           ),
           (
@@ -1034,24 +1851,16 @@ void main() {
     });
 
     test('is out of scope when its file is missing', () {
-      final said = ['"BrandIcon.appiconset/Contents.json"', '"icon.png"'];
+      final said = ['"BrandIcon.appiconset/Contents.json"', '"gone.png"'];
       expect(
         compile(
           catalogOf({
             ...asked,
-            'BrandIcon.appiconset/Contents.json': iconSet('icon.png'),
+            'BrandIcon.appiconset/Contents.json': iconSet('gone.png'),
           }),
           appIcon: 'AppIcon',
         ),
         outOfScope(said, mistakes: [said]),
-      );
-    });
-
-    // Section 1: only the set asked for is compiled, and it is not a per-size one yet.
-    test('is what makes a per-size set one that is read', () {
-      expect(
-        compile(catalogOf(perSizeSet('AppIcon')), appIcon: 'AppIcon'),
-        outOfScope(['"AppIcon.appiconset/Contents.json"', '19 images']),
       );
     });
 
@@ -1072,6 +1881,72 @@ void main() {
         compile(catalogOf(iconNamed('BrandIcon')), appIcon: 'AppIcon'),
         stops(['no app icon set', '"AppIcon"']),
       );
+    });
+  });
+
+  // Section 1, "A group folder": R9's catalog 74, and the maintainer's decision 3 after it for the rest.
+  group('an app icon set in a group folder', () {
+    final sky = {
+      'Sky.colorset/Contents.json': colourSet('0.100', '0.200', '0.300'),
+    };
+    Map<String, Object> iconIn(String path) => {
+      '$path.appiconset/Contents.json': iconSet('icon.png'),
+      '$path.appiconset/icon.png': icon,
+    };
+
+    test('is the one that is asked for, at any depth', () {
+      final top = compile(
+        catalogOf({...sky, ...iconIn('AppIcon')}),
+        appIcon: 'AppIcon',
+      ) as CompiledCatalog;
+      for (final group in ['Brand', 'Brand/Old/Older']) {
+        final result = compile(
+          catalogOf({...sky, ...iconIn('$group/AppIcon')}),
+          appIcon: 'AppIcon',
+        ) as CompiledCatalog;
+        expect(result.assetsCar, top.assetsCar, reason: group);
+        expect(result.iconPngs, top.iconPngs);
+        expect(result.partialInfoPlist, top.partialInfoPlist);
+        expect(result.warnings, isEmpty);
+        expect(result.notes, isEmpty);
+      }
+    });
+
+    test('is left out when it is not asked for, and the log has its path', () {
+      final alone = compile(
+        catalogOf(iconIn('AppIcon')),
+        appIcon: 'AppIcon',
+      ) as CompiledCatalog;
+      final result = compile(
+        catalogOf({...iconIn('AppIcon'), ...iconIn('Old/Older/BrandIcon')}),
+        appIcon: 'AppIcon',
+      ) as CompiledCatalog;
+      expect(result.assetsCar, alone.assetsCar);
+      expect(result.notes, [
+        stringContainsInOrder([
+          '"Old/Older/BrandIcon.appiconset"',
+          '"AppIcon"',
+        ]),
+      ]);
+    });
+
+    test('is out of scope beside another one of its name', () {
+      for (final (name, reason) in [
+        ('AppIcon', ['"AppIcon"', 'another set has this name']),
+        ('BrandIcon', ['BrandIcon.appiconset"', 'app icon set', 'this name']),
+      ]) {
+        expect(
+          compile(
+            catalogOf({
+              ...iconIn('AppIcon'),
+              ...iconIn(name),
+              ...iconIn('Old/$name'),
+            }),
+            appIcon: 'AppIcon',
+          ),
+          outOfScope(reason),
+        );
+      }
     });
   });
 
@@ -1168,10 +2043,15 @@ void main() {
   test('an alpha is stored as the nearest float32', () {
     for (final (text, number) in [
       ('0.000', 0.0),
+      ('0.0', 0.0),
       ('0.300', 0.30000001192092896),
+      ('0.3', 0.30000001192092896),
+      ('0.25', 0.25),
       ('0.500', 0.5),
       ('0.700', 0.699999988079071),
       ('1.000', 1.0),
+      ('1.00', 1.0),
+      ('1.0', 1.0),
     ]) {
       final result = compile(
         catalogOf({
@@ -1436,7 +2316,7 @@ void main() {
             'an icon set of two images',
             appIcon,
             images([iconSlot, iconSlot]),
-            ['2 images', 'one'],
+            ['image 1', '"platform"'],
           ),
           (
             'an icon for another platform',
@@ -1594,15 +2474,15 @@ void main() {
               ],
             ),
           for (final value in [
-            ...['1', '0', '1.0', '1.00', '0.3', '0.25', '0.5', '0.50', '255'],
-            ...['0xFF', '-1.000', '-0.000', '-0.100', '1.0000', '0.3000'],
-            ...['1.001', '1.200', '2.000', '.300', '0.300 ', '0.300\n', ''],
+            ...['1', '0', '255', '0xFF', '-1.000', '-0.000', '-0.100', '-0.0'],
+            ...['1.0000', '0.3000', '1.001', '1.01', '1.1', '1.200', '2.000'],
+            ...['00.3', '1.', '0.', '.300', '.3', '0.300 ', '0.300\n', ''],
           ])
             (
               'the alpha ${jsonEncode(value)}',
               sky,
               colourSet('0.100', '0.200', '0.300', value),
-              ['"alpha"', jsonEncode(value), '"0.000" to "1.000"', 'three'],
+              ['"alpha"', jsonEncode(value), '"0.0" to "1.000"', 'three'],
             ),
           (
             'a component that is a number',
@@ -1675,32 +2555,12 @@ void main() {
               },
               ['"Brand/Old/Contents.json"', '"version" is 2'],
             ),
-            (
-              'a group folder whose Contents.json has no info',
-              {'Brand/Contents.json': <String, Object>{}},
-              ['"Brand/Contents.json"', '"info"'],
-            ),
             for (final file in ['', '{', '{,}'])
               (
                 'a group folder whose Contents.json is broken: "$file"',
                 {'Brand/Contents.json': file},
                 ['"Brand/Contents.json"', 'not JSON'],
               ),
-            (
-              'a group folder with an image set and an app icon set',
-              {
-                'Brand/Badge.imageset/Contents.json': imageSet({'1x': 'b.png'}),
-                'Brand/Badge.imageset/b.png': dot(1, 2, 3),
-                'Brand/AppIcon.appiconset/Contents.json': iconSet('icon.png'),
-                'Brand/AppIcon.appiconset/icon.png': icon,
-              },
-              ['"Brand/AppIcon.appiconset"', 'group folder'],
-            ),
-            (
-              'an app icon set two group folders down',
-              {'Brand/Old/AppIcon.appiconset/Contents.json': iconSet(null)},
-              ['"Brand/Old/AppIcon.appiconset"', 'group folder'],
-            ),
             (
               'a set of another type in a group folder',
               {'Brand/Font.dataset/Contents.json': contents()},
@@ -1860,21 +2720,6 @@ void main() {
               appIcon: 'AppIcon',
             ),
             outOfScope(['"AppIcon.appiconset/$file"', 'no Contents.json']),
-          );
-        }
-      });
-
-      test('an app icon set in a group folder, which is not missing', () {
-        for (final group in ['Brand', 'Brand/Old/Older']) {
-          expect(
-            compile(
-              catalogOf({
-                '$group/AppIcon.appiconset/Contents.json': iconSet('icon.png'),
-                '$group/AppIcon.appiconset/icon.png': icon,
-              }),
-              appIcon: 'AppIcon',
-            ),
-            outOfScope(['"$group/AppIcon.appiconset"', 'group folder']),
           );
         }
       });
@@ -2126,6 +2971,7 @@ void main() {
               },
               'Brand/Old/notes.txt': 'x',
               'Brand/.txt': 'x',
+              'Brand/New/Contents.json': <String, Object>{},
             },
             isEmpty,
           ),
@@ -2394,7 +3240,7 @@ void main() {
         'size': size, 'idiom': 'iphone', 'filename': file, 'scale': '2x', //
       };
       for (final (images, reason) in [
-        ([icon('a.png', '20x20'), icon('b.png', '40x40')], '2 images'),
+        ([icon('a.png', '20x20'), icon('b.png', '40x40')], 'missing'),
         ([icon('a.png', '20x20')], '"20x20"'),
       ]) {
         expect(
@@ -2491,12 +3337,12 @@ void main() {
               '0.100',
               '0.200',
               '0.300',
-              '0.4',
+              '1.4',
             ),
           }),
         ),
         outOfScope(
-          ['"Sky.colorset/Contents.json"', '"0.4"'],
+          ['"Sky.colorset/Contents.json"', '"1.4"'],
           mistakes: [
             ['gone.png'],
           ],
@@ -2535,28 +3381,6 @@ void main() {
           ),
           outOfScope(broken, mistakes: [broken]),
           reason: text,
-        );
-      }
-    });
-
-    test('an icon that is not square', () {
-      for (final (width, height) in [
-        (1024, 512), (512, 1024), (1024, 1023), (1023, 1024), (60, 40), //
-      ]) {
-        final wrong = [
-          '"AppIcon.appiconset/icon.png"',
-          '$width x $height',
-          '1024 x 1024',
-        ];
-        expect(
-          compile(
-            catalogOf({
-              'AppIcon.appiconset/Contents.json': iconSet('icon.png'),
-              'AppIcon.appiconset/icon.png': blank(width, height),
-            }),
-            appIcon: 'AppIcon',
-          ),
-          outOfScope(wrong, mistakes: [wrong]),
         );
       }
     });
@@ -2631,10 +3455,11 @@ void main() {
             appIcon: 'AppIcon',
           ),
           outOfScope(
-            ['AppIcon.appiconset', '3 images'],
+            ['AppIcon.appiconset', 'missing'],
             mistakes: [
               ['A.imageset', 'a.png'],
-              ['AppIcon.appiconset', 'Icon-40.png'],
+              ['AppIcon.appiconset', '"iphone" "20x20" "2x"', 'Icon-40.png'],
+              ['AppIcon.appiconset', '"ipad" "20x20" "2x"', 'Icon-40.png'],
             ],
           ),
         );
@@ -2656,10 +3481,10 @@ void main() {
               '0.100',
               '0.200',
               '0.300',
-              '0.4',
+              '1.4',
             ),
           },
-          ['"Sky.colorset/Contents.json"', '"0.4"'],
+          ['"Sky.colorset/Contents.json"', '"1.4"'],
         ),
       ]) {
         expect(

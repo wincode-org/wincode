@@ -49,6 +49,23 @@ PngImage image(
   hasAlpha: true,
 );
 
+/// The 19 entries of Flutter's template (section 1): the idiom, the points and the scale.
+final flutterEntries = [
+  for (final (idiom, points, scales) in [
+    (CarIdiom.phone, 20, [2, 3]),
+    (CarIdiom.phone, 29, [1, 2, 3]),
+    (CarIdiom.phone, 40, [2, 3]),
+    (CarIdiom.phone, 60, [2, 3]),
+    (CarIdiom.pad, 20, [1, 2]),
+    (CarIdiom.pad, 29, [1, 2]),
+    (CarIdiom.pad, 40, [1, 2]),
+    (CarIdiom.pad, 76, [1, 2]),
+    (CarIdiom.pad, 83.5, [2]),
+    (CarIdiom.marketing, 1024, [1]),
+  ])
+    for (final scale in scales) (idiom, points, scale),
+];
+
 /// A 1,024-pixel icon, the same in every test: opaque, or with an alpha that falls from 255 to 0.
 PngImage icon({bool opaque = true, bool grey = false}) {
   final rgba = Uint8List(1024 * 1024 * 4);
@@ -1159,6 +1176,25 @@ void main() {
           appIcon('AppIcon', image(1024, 1023, (x, y) => const [1, 0, 0, 255])),
         ],
         ['AppIcon', 'icon.png', '1024 x 1023'],
+      ),
+      (
+        'an icon for one size alone, which is neither list of section 1',
+        [
+          AppIconSet.perSize('AppIcon', {
+            (CarIdiom.phone, 29, 1): (fileName: 'small.png', image: dot),
+          }),
+        ],
+        ['AppIcon', 'none of the two lists'],
+      ),
+      (
+        'an icon of other pixels than its size has',
+        [
+          AppIconSet.perSize('AppIcon', {
+            for (final entry in flutterEntries)
+              entry: (fileName: 'dot.png', image: dot),
+          }),
+        ],
+        ['AppIcon', 'dot.png', '1 x 1 pixels, not 40 x 40'],
       ),
       (
         'two app icon sets',

@@ -101,6 +101,16 @@ void main() {
     'sets-without-file',
     'icon-upper-case',
     'icon-more-sets',
+    'icon-each-size',
+    'icon-each-size-iphone-only',
+    'icon-launcher-icons',
+    'icon-launcher-icons-ipad-only',
+    'icon-each-size-transparent',
+    'icon-each-size-grey',
+    'icon-each-size-mixed',
+    'icon-flavors',
+    'icon-in-a-group-folder',
+    'alpha-forms',
   };
   const withoutCar = {'no-image-files', 'icon-in-a-package'};
 
@@ -120,7 +130,11 @@ void main() {
         'all-together' || 'public-sample' => true,
         _ => sample.startsWith('icon-'),
       };
-      final icon = sample == 'icon-other-name' ? 'BrandIcon' : 'AppIcon';
+      final icon = switch (sample) {
+        'icon-other-name' => 'BrandIcon',
+        'icon-flavors' => 'AppIcon-dev',
+        _ => 'AppIcon',
+      };
       final phoneIcon = '${icon}60x60@2x.png';
       final padIcon = '${icon}76x76@2x~ipad.png';
       expect(
@@ -164,7 +178,7 @@ void main() {
       final count = CarParts(bytes).entries('RENDITIONS').length;
       expect(text.join(' '), matches(RegExp('\\b$count renditions\\.')));
       expect(car.platformVersion, switch (sample) {
-        'target-13-0' => '13.0',
+        'target-13-0' || 'icon-flavors' => '13.0',
         'target-26-5' => '26.5',
         'target-15' => '15',
         'target-15-0-1' => '15.0.1',
@@ -285,6 +299,9 @@ void main() {
       ('group-folders', 'group-folder'),
       ('sets-without-file', 'group-folder'),
       ('icon-more-sets', 'all-together'),
+      ('icon-each-size-iphone-only', 'icon-each-size'),
+      ('icon-launcher-icons-ipad-only', 'icon-launcher-icons'),
+      ('icon-in-a-group-folder', 'icon-opaque'),
     ]) {
       final files = Directory('${folder.path}/$other').listSync();
       for (final file in files.whereType<File>()) {

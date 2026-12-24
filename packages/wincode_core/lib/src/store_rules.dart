@@ -574,8 +574,12 @@ List<StoreFinding> _compiledIcon(_Bundle b, AssetsCar car) {
       );
       continue;
     }
+    // A set with an icon for each size has it once, as the marketing icon.
     final large = icon.renditions.whereType<CarBitmap>().where(
-      (r) => r.idiom == idiom && r.width == 1024 && r.height == 1024,
+      (r) =>
+          (r.idiom == idiom || r.idiom == CarIdiom.marketing) &&
+          r.width == 1024 &&
+          r.height == 1024,
     );
     if (large.isEmpty) {
       problems.add(

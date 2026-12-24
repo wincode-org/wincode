@@ -12,7 +12,7 @@ import '../tool/sample_catalogs.dart';
 
 /// The version that made [_hashes]. When the output changes: raise `catalogCompilerVersion`, then write the new version
 /// and the new hashes here, together.
-const _version = '3';
+const _version = '4';
 
 /// For each sample catalog, the SHA-256 over the names and the SHA-256s of its files.
 const _hashes = {
@@ -94,6 +94,26 @@ const _hashes = {
       '4dc8d5cf4fb95d86b8b9c80ff65655410d1bb0fb0598134791fcd87ce0d78a7e',
   'icon-more-sets':
       'fcaa5a929c28cf9ea0ea7232dc5f0c750ec9cffb541af455b528ffde20dad113',
+  'icon-each-size':
+      'd01e2acb67eb18f9d1c3a201509dcc7cbfc70447c08f98563aad2113a525053d',
+  'icon-each-size-iphone-only':
+      'd01e2acb67eb18f9d1c3a201509dcc7cbfc70447c08f98563aad2113a525053d',
+  'icon-launcher-icons':
+      '734a8e1d8533d2a976064c836b3136583b19cea368d8b0879098257f2e8c6f08',
+  'icon-launcher-icons-ipad-only':
+      '734a8e1d8533d2a976064c836b3136583b19cea368d8b0879098257f2e8c6f08',
+  'icon-each-size-transparent':
+      'bf339fd056969adf55dfc259d1935d50662d8c6a6d8c2c1176aafee7040c6b55',
+  'icon-each-size-grey':
+      '2b391f4c8405f23642ee0462766353c5e94d9950e93208876d8a69600b46e328',
+  'icon-each-size-mixed':
+      'c27f2de46f031ad16caefcf4d9cbc9029c0e0d252d7d251f4e1da764b2e90879',
+  'icon-flavors':
+      'b00ec78e7e192781eb6b0cf4fc8e77fa3bb89dbf985059af4e8de0c7198f5a40',
+  'icon-in-a-group-folder':
+      'c15cf5923d409e2d05030770cadfd7e9f45f61e1612920dd969fab067d4f0175',
+  'alpha-forms':
+      '28ef37e59b9d85e97d36205d92e9eef8fbab56381de229291d25472df71e75e2',
 };
 
 void main() {

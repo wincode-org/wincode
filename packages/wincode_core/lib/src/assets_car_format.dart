@@ -61,9 +61,18 @@ enum CarAttribute {
   final int number;
 }
 
-/// The idioms, each at its number (section 5): an image or a colour is universal, and an app icon is stored for the phone
-/// and for the pad.
-enum CarIdiom { universal, phone, pad }
+/// The idioms (section 5): an image or a colour is universal, and an app icon is stored for the phone and for the pad. The
+/// one of 1,024 pixels of a per-size set is the marketing icon.
+enum CarIdiom {
+  universal(0),
+  phone(1),
+  pad(2),
+  marketing(6);
+
+  const CarIdiom(this.number);
+
+  final int number;
+}
 
 /// The attributes that a catalog's keys have (section 5).
 List<CarAttribute> carKeyFormat({required bool hasIcon}) => [
@@ -91,6 +100,99 @@ const carSizeListPart = 218;
 /// The side of the one icon of a single-size app icon set, in pixels (section 9).
 const carIconSide = 1024;
 
+/// An entry of a per-size app icon set: its idiom, its size in points and its scale.
+typedef CarIconEntry = (CarIdiom idiom, num points, int scale);
+
+/// The side in pixels of the image for an entry.
+int carIconPixels(CarIconEntry entry) => (entry.$2 * entry.$3).toInt();
+
+/// The 19 entries of Flutter's template (section 1).
+const carFlutterIcons = <CarIconEntry>[
+  (CarIdiom.phone, 20, 2),
+  (CarIdiom.phone, 20, 3),
+  (CarIdiom.phone, 29, 1),
+  (CarIdiom.phone, 29, 2),
+  (CarIdiom.phone, 29, 3),
+  (CarIdiom.phone, 40, 2),
+  (CarIdiom.phone, 40, 3),
+  (CarIdiom.phone, 60, 2),
+  (CarIdiom.phone, 60, 3),
+  (CarIdiom.pad, 20, 1),
+  (CarIdiom.pad, 20, 2),
+  (CarIdiom.pad, 29, 1),
+  (CarIdiom.pad, 29, 2),
+  (CarIdiom.pad, 40, 1),
+  (CarIdiom.pad, 40, 2),
+  (CarIdiom.pad, 76, 1),
+  (CarIdiom.pad, 76, 2),
+  (CarIdiom.pad, 83.5, 2),
+  (CarIdiom.marketing, 1024, 1),
+];
+
+/// The 25 entries of flutter_launcher_icons (section 1): Flutter's, and six for old versions of iOS.
+const carLauncherIcons = <CarIconEntry>[
+  ...carFlutterIcons,
+  (CarIdiom.phone, 57, 1),
+  (CarIdiom.phone, 57, 2),
+  (CarIdiom.pad, 50, 1),
+  (CarIdiom.pad, 50, 2),
+  (CarIdiom.pad, 72, 1),
+  (CarIdiom.pad, 72, 2),
+];
+
+/// An icon that an app icon set stores (section 9).
+typedef CarIcon = ({CarIdiom idiom, int subtype, num points, int scale});
+
+/// The entry of 180 pixels, whose image a per-size set stores a second time, and what it stores it as.
+const CarIconEntry carCopiedIcon = (CarIdiom.phone, 60, 3);
+const CarIcon carIconCopy = (
+  idiom: CarIdiom.phone,
+  subtype: _copySubtype,
+  points: 90,
+  scale: 2,
+);
+const _copySubtype = 1792;
+
+/// The key of a rendition of an app icon set, without what is the same in all of them. The [index] of a size list is 0.
+typedef CarIconKey = ({int scale, int idiom, int subtype, int index});
+
+/// What an app icon set that stores [icons] has as its renditions (section 9): the icons themselves, and a size list for
+/// each idiom and subtype, as the numbers of its payload. An icon's index is the place of its size among all the sizes,
+/// from 1.
+({Map<CarIconKey, CarIcon> icons, Map<CarIconKey, List<int>> sizeLists})
+carIconRenditions(Iterable<CarIcon> icons) {
+  final sizes = {for (final icon in icons) icon.points}.toList()..sort();
+  return (
+    icons: {
+      for (final icon in icons)
+        (
+          scale: icon.scale,
+          idiom: icon.idiom.number,
+          subtype: icon.subtype,
+          index: sizes.indexOf(icon.points) + 1,
+        ): icon,
+    },
+    sizeLists: {
+      for (final (idiom, subtype) in {
+        for (final icon in icons) (icon.idiom, icon.subtype),
+      })
+        (scale: 1, idiom: idiom.number, subtype: subtype, index: 0): [
+          for (final (i, points) in sizes.indexed)
+            if (icons.any(
+              (icon) =>
+                  icon.idiom == idiom &&
+                  icon.subtype == subtype &&
+                  icon.points == points,
+            )) ...[
+              points.toInt(),
+              points.toInt(),
+              i + 1,
+            ], // 83.5 is 83 here
+        ],
+    },
+  );
+}
+
 /// The float32 1.0, as the number of 32 bits that its bytes make.
 const carFloat1 = 0x3F800000;
 
@@ -105,8 +207,8 @@ int carRowBytes(int width, {required bool grey}) =>
     ((grey ? 2 : 4) * width + 31) ~/ 32 * 32;
 
 /// The value of a name's `BITMAPKEYS` entry for each attribute of [format] (section 8): a bit for each value that the
-/// name's renditions, whose keys are [keys], use for it, and -1 for four of the attributes. Every value here is far
-/// below 32, where the spec stops knowing the rule.
+/// name's renditions, whose keys are [keys], use for it, and -1 for four of the attributes. The rule is known for values
+/// below 32, and every value here is, but for the one subtype of a per-size icon, whose bit is 16.
 List<int> carMasks(
   List<CarAttribute> format,
   Iterable<Map<CarAttribute, int>> keys,
@@ -117,7 +219,10 @@ List<int> carMasks(
       CarAttribute.identifier ||
       CarAttribute.element ||
       CarAttribute.part => -1,
-      _ => keys.fold(0, (mask, key) => mask | 1 << (key[attribute] ?? 0)),
+      _ => keys.fold(0, (mask, key) {
+        final value = key[attribute] ?? 0;
+        return mask | 1 << (value == _copySubtype ? 16 : value);
+      }),
     },
 ];
 
