@@ -1,5 +1,5 @@
 // The Assets.car writer (ADR-0018, work order step 4): what docs/formats/assets-car.md says of the container, the catalog
-// blocks and the renditions, for image sets, colour sets and the single-size app icon set.
+// blocks and the renditions, for image sets, colour sets and the app icon set.
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -18,11 +18,16 @@ sealed class CatalogSet {
 /// An image file of a set: its name, and its pixels as [decodePng] reads them.
 typedef CatalogImage = ({String fileName, PngImage image});
 
-/// An app icon set of a single size: one image of 1,024 x 1,024 pixels for every device, or null when it names no file.
+/// An app icon set, of one of two kinds.
 class AppIconSet extends CatalogSet {
-  AppIconSet(super.name, this.icon);
+  /// A set of a single size, with an image of 1,024 x 1,024 pixels for every device, or null when it names no file.
+  AppIconSet(super.name, this.icon) : sizes = const {};
+
+  /// A set with an image for each entry of one of the two lists of section 1. It is stored whole, whatever the devices are.
+  AppIconSet.perSize(super.name, this.sizes) : icon = null;
 
   final CatalogImage? icon;
+  final Map<CarIconEntry, CatalogImage> sizes;
 }
 
 /// An image set, with the image of each slot that has one, by its scale: 1, 2 or 3.
@@ -163,7 +168,7 @@ Uint8List writeAssetsCar(
 
 /// Whether [set] has nothing to store: none of its slots names a file.
 bool isEmptySet(CatalogSet set) => switch (set) {
-  AppIconSet(:final icon) => icon == null,
+  AppIconSet(:final icon, :final sizes) => icon == null && sizes.isEmpty,
   ImageSet(:final images) => images.isEmpty,
   ColourSet() => false,
 };
@@ -237,15 +242,26 @@ List<CatalogSet> checkLimits(
     }
     if (isEmptySet(set)) continue; // it adds nothing (section 2)
     switch (set) {
-      case AppIconSet():
-        final icon = set.icon!;
-        checkImage(icon);
-        final PngImage(:width, :height) = icon.image;
-        if (checkIconSize && (width != carIconSide || height != carIconSide)) {
-          refuse(
-            '"${icon.fileName}" is $width x $height pixels, not $carIconSide '
-            'x $carIconSide',
-          );
+      case AppIconSet(:final icon, :final sizes):
+        if (icon == null &&
+            ![carFlutterIcons, carLauncherIcons].any(
+              (list) =>
+                  list.length == sizes.length && list.every(sizes.containsKey),
+            )) {
+          refuse('its icon sizes are none of the two lists that are read');
+        }
+        for (final (side, file) in [
+          if (icon != null) (carIconSide, icon),
+          for (final MapEntry(key: entry, value: file) in sizes.entries)
+            (carIconPixels(entry), file),
+        ]) {
+          checkImage(file);
+          final PngImage(:width, :height) = file.image;
+          if (checkIconSize && (width != side || height != side)) {
+            refuse(
+              '"${file.fileName}" is $width x $height pixels, not $side x $side',
+            );
+          }
         }
       case ImageSet(:final images):
         for (final MapEntry(key: scale, value: file) in images.entries) {
@@ -288,31 +304,40 @@ String _shown(String text) => text.replaceAllMapped(
 ({CarKind kind, List<(Map<CarAttribute, int>, Uint8List)> renditions})
 _renditionsOf(CatalogSet set, Set<CarIdiom> devices) {
   switch (set) {
-    case AppIconSet(:final icon):
-      final sizes = _sizeList(set.name);
-      final bitmap = _bitmap(icon!, scale: 1, flags: 0);
+    case AppIconSet(:final icon, :final sizes):
+      final files = {
+        if (icon != null)
+          for (final idiom in devices)
+            (idiom: idiom, subtype: 0, points: carIconSide, scale: 1): icon,
+        for (final MapEntry(key: (idiom, points, scale), value: file)
+            in sizes.entries)
+          (idiom: idiom, subtype: 0, points: points, scale: scale): file,
+        carIconCopy: ?sizes[carCopiedIcon],
+      };
+      final (:icons, :sizeLists) = carIconRenditions(files.keys);
+      Map<CarAttribute, int> attributes(CarIconKey key, int part) => {
+        CarAttribute.scale: key.scale,
+        CarAttribute.idiom: key.idiom,
+        CarAttribute.subtype: key.subtype,
+        CarAttribute.dimension2: key.index,
+        CarAttribute.part: part,
+      };
+      // One file at one scale is the same bytes for the phone and for the pad.
+      final bitmaps = <(CatalogImage, int), Uint8List>{};
       return (
         kind: CarKind.appIcon,
         renditions: [
-          for (final idiom in devices) ...[
+          for (final MapEntry(:key, value: numbers) in sizeLists.entries)
+            (attributes(key, carSizeListPart), _sizeList(set.name, numbers)),
+          for (final MapEntry(:key, value: icon) in icons.entries)
             (
-              {
-                CarAttribute.scale: 1,
-                CarAttribute.idiom: idiom.index,
-                CarAttribute.part: carSizeListPart,
-              },
-              sizes,
+              attributes(key, CarKind.appIcon.part),
+              bitmaps[(files[icon]!, icon.scale)] ??= _bitmap(
+                files[icon]!,
+                scale: icon.scale,
+                flags: 0,
+              ),
             ),
-            (
-              {
-                CarAttribute.scale: 1,
-                CarAttribute.idiom: idiom.index,
-                CarAttribute.dimension2: 1,
-                CarAttribute.part: CarKind.appIcon.part,
-              },
-              bitmap,
-            ),
-          ],
         ],
       );
     case ImageSet(:final images):
@@ -342,14 +367,15 @@ _renditionsOf(CatalogSet set, Set<CarIdiom> devices) {
   }
 }
 
-/// The app icon's size list (section 10), `assetutil`'s MultiSized Image: the one size of a single-size icon set.
-Uint8List _sizeList(String name) => _rendition(
+/// An app icon's size list (section 10), `assetutil`'s MultiSized Image: [numbers] are the width, the height and the index
+/// of each size.
+Uint8List _sizeList(String name, List<int> numbers) => _rendition(
   layout: carSizeListLayout,
   name: name,
   tlvs: _tlvsWithoutPixels(),
   payload: _join([
     'SISM'.codeUnits,
-    _u32s([1, 1, carIconSide, carIconSide, 1]), // 1, one size, and its index
+    _u32s([1, numbers.length ~/ 3, ...numbers]),
   ]),
 );
 

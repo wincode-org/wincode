@@ -231,7 +231,11 @@ List<int> mlec(List<List<int>> chunks, {int flags = 3, int compression = 4}) =>
       for (final chunk in chunks) ...chunk,
     ];
 
-List<int> sizeList(String name) => rendition(
+/// An app icon's size list, whose [sizes] are each a width, a height and an index: those of a single-size icon, or others.
+List<int> sizeList(
+  String name, [
+  List<(int, int, int)> sizes = const [(1024, 1024, 1)],
+]) => rendition(
   layout: 1010,
   name: name,
   tlvs: [
@@ -240,7 +244,9 @@ List<int> sizeList(String name) => rendition(
   ],
   payload: [
     ...'SISM'.codeUnits,
-    ...le32s([1, 1, 1024, 1024, 1]),
+    ...le32s([1, sizes.length]),
+    for (final (width, height, index) in sizes)
+      ...le32s([width, height, index]),
   ],
 );
 

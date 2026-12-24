@@ -61,7 +61,7 @@ class SampleCatalog {
 
   /// Whether it is compiled as the app's catalog, or else as a package's.
   late final bool isApp = inputs.keys.any(
-    (path) => path.startsWith('$iconName.appiconset/'),
+    (path) => '/$path'.contains('/$iconName.appiconset/'),
   );
 
   /// Writes its inputs to `Assets.xcassets` in [folder], compiles that, and returns the files it gives by name.
@@ -146,22 +146,70 @@ const _iconSizes = [
   ('ios-marketing', '1024x1024', '1x', 1024),
 ];
 
+/// The entries of the set that flutter_launcher_icons 0.14.4 writes, in its order (section 1).
+final _launcherSizes = [
+  ..._iconSizes.take(7),
+  ('iphone', '57x57', '1x', 57),
+  ('iphone', '57x57', '2x', 114),
+  ..._iconSizes.skip(7).take(8),
+  ('ipad', '50x50', '1x', 50),
+  ('ipad', '50x50', '2x', 100),
+  ('ipad', '72x72', '1x', 72),
+  ('ipad', '72x72', '2x', 144),
+  ..._iconSizes.skip(15),
+];
+
 /// The app icon set [name] with a file for each size, `Icon-<size>@<scale>.png`, which two entries of one size and scale
 /// share.
-SampleSet _iconForEachSize(String name) => {
+SampleSet _iconForEachSize(String name) => _iconSet(name, _iconSizes, 'Icon');
+
+/// The app icon set [name] with the entries [sizes], and a file for each size and scale, `<prefix>-<size>@<scale>.png`, of
+/// the colour type [type]. With [shifted], no two files have the same picture.
+SampleSet _iconSet(
+  String name,
+  Iterable<(String, String, String, int)> sizes,
+  String prefix, {
+  int type = _rgb,
+  bool shifted = false,
+}) => {
   '$name.appiconset/Contents.json': _json({
     'images': [
-      for (final (idiom, size, scale, _) in _iconSizes)
+      for (final (idiom, size, scale, _) in sizes)
         {
-          'filename': 'Icon-$size@$scale.png',
+          'filename': '$prefix-$size@$scale.png',
           'idiom': idiom,
           'scale': scale,
           'size': size,
         },
     ],
   }),
-  for (final (_, size, scale, side) in _iconSizes)
-    '$name.appiconset/Icon-$size@$scale.png': _png(side, side, _rgb),
+  for (final (i, (_, size, scale, side)) in sizes.indexed)
+    '$name.appiconset/$prefix-$size@$scale.png': _png(
+      side,
+      side,
+      type,
+      shift: shifted ? 9 * i : 0,
+    ),
+};
+
+/// The set [name] as flutter_launcher_icons writes it: the prefix [prefix], and a `Contents.json` on one line, without a
+/// line break at its end.
+SampleSet _launcherIcon(String name, String prefix) => {
+  ..._iconSet(name, _launcherSizes, prefix, shifted: true),
+  '$name.appiconset/Contents.json': utf8.encode(
+    jsonEncode({
+      'images': [
+        for (final (idiom, size, scale, _) in _launcherSizes)
+          {
+            'size': size,
+            'idiom': idiom,
+            'filename': '$prefix-$size@$scale.png',
+            'scale': scale,
+          },
+      ],
+      'info': {'version': 1, 'author': 'xcode'},
+    }),
+  ),
 };
 
 /// The image set [name], whose PNG at each scale is `name.png`, `name@2x.png` or `name@3x.png`, or null in an empty slot.
@@ -225,17 +273,17 @@ const _rgba = 6;
 
 /// A PNG of the colour type [type]. A turn, a flip or two channels in each other's place would show in it: red goes up
 /// from left to right and green from top to bottom, and blue or grey in stripes across both. The alpha goes from clear at
-/// the left to solid at the right, and the clear pixels have colours too.
-Uint8List _png(int width, int height, int type) =>
+/// the left to solid at the right, and the clear pixels have colours too. Blue and grey begin at [shift].
+Uint8List _png(int width, int height, int type, {int shift = 0}) =>
     buildPng(width, height, type, [
       for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++) ...[
           if (type == _grey || type == _greyAlpha)
-            (3 * x + 5 * y) % 256
+            (3 * x + 5 * y + shift) % 256
           else ...[
             x * 255 ~/ width,
             y * 255 ~/ height,
-            (7 * x + 13 * y) % 256,
+            (7 * x + 13 * y + shift) % 256,
           ],
           if (type == _greyAlpha || type == _rgba)
             (x * 340 ~/ width - 40).clamp(0, 255),
@@ -359,6 +407,75 @@ final _launchBackground = _colour(
 const _sizeLists =
     'Beside each icon there is a size list for its device, with one size: '
     '1024 x 1024, index 1.';
+
+/// What the texts say of the icons that a per-size set stores, whose files have the prefix [prefix] and are [kind].
+String _flutterIcons({
+  String prefix = 'Icon-App',
+  String kind = 'colour, opaque',
+}) =>
+    '''
+  phone, 1x: $prefix-29x29@1x.png, 29 x 29 pixels, $kind
+  pad, 1x: $prefix-20x20@1x.png, 20 x 20 pixels, $kind
+  pad, 1x: $prefix-29x29@1x.png, 29 x 29 pixels, $kind
+  pad, 1x: $prefix-40x40@1x.png, 40 x 40 pixels, $kind
+  pad, 1x: $prefix-76x76@1x.png, 76 x 76 pixels, $kind
+  marketing, 1x: $prefix-1024x1024@1x.png, 1024 x 1024 pixels, $kind
+  phone, 2x: $prefix-20x20@2x.png, 40 x 40 pixels, $kind
+  phone, 2x: $prefix-29x29@2x.png, 58 x 58 pixels, $kind
+  phone, 2x: $prefix-40x40@2x.png, 80 x 80 pixels, $kind
+  phone, 2x: $prefix-60x60@2x.png, 120 x 120 pixels, $kind
+  phone, 2x: $prefix-60x60@3x.png, 180 x 180 pixels, $kind
+  pad, 2x: $prefix-20x20@2x.png, 40 x 40 pixels, $kind
+  pad, 2x: $prefix-29x29@2x.png, 58 x 58 pixels, $kind
+  pad, 2x: $prefix-40x40@2x.png, 80 x 80 pixels, $kind
+  pad, 2x: $prefix-76x76@2x.png, 152 x 152 pixels, $kind
+  pad, 2x: $prefix-83.5x83.5@2x.png, 167 x 167 pixels, $kind
+  phone, 3x: $prefix-20x20@3x.png, 60 x 60 pixels, $kind
+  phone, 3x: $prefix-29x29@3x.png, 87 x 87 pixels, $kind
+  phone, 3x: $prefix-40x40@3x.png, 120 x 120 pixels, $kind
+  phone, 3x: $prefix-60x60@3x.png, 180 x 180 pixels, $kind
+''';
+String _launcherIcons({String prefix = 'Icon-App'}) =>
+    '''
+  phone, 1x: $prefix-29x29@1x.png, 29 x 29 pixels, colour, opaque
+  phone, 1x: $prefix-57x57@1x.png, 57 x 57 pixels, colour, opaque
+  pad, 1x: $prefix-20x20@1x.png, 20 x 20 pixels, colour, opaque
+  pad, 1x: $prefix-29x29@1x.png, 29 x 29 pixels, colour, opaque
+  pad, 1x: $prefix-40x40@1x.png, 40 x 40 pixels, colour, opaque
+  pad, 1x: $prefix-50x50@1x.png, 50 x 50 pixels, colour, opaque
+  pad, 1x: $prefix-72x72@1x.png, 72 x 72 pixels, colour, opaque
+  pad, 1x: $prefix-76x76@1x.png, 76 x 76 pixels, colour, opaque
+  marketing, 1x: $prefix-1024x1024@1x.png, 1024 x 1024 pixels, colour, opaque
+  phone, 2x: $prefix-20x20@2x.png, 40 x 40 pixels, colour, opaque
+  phone, 2x: $prefix-29x29@2x.png, 58 x 58 pixels, colour, opaque
+  phone, 2x: $prefix-40x40@2x.png, 80 x 80 pixels, colour, opaque
+  phone, 2x: $prefix-57x57@2x.png, 114 x 114 pixels, colour, opaque
+  phone, 2x: $prefix-60x60@2x.png, 120 x 120 pixels, colour, opaque
+  phone, 2x: $prefix-60x60@3x.png, 180 x 180 pixels, colour, opaque
+  pad, 2x: $prefix-20x20@2x.png, 40 x 40 pixels, colour, opaque
+  pad, 2x: $prefix-29x29@2x.png, 58 x 58 pixels, colour, opaque
+  pad, 2x: $prefix-40x40@2x.png, 80 x 80 pixels, colour, opaque
+  pad, 2x: $prefix-50x50@2x.png, 100 x 100 pixels, colour, opaque
+  pad, 2x: $prefix-72x72@2x.png, 144 x 144 pixels, colour, opaque
+  pad, 2x: $prefix-76x76@2x.png, 152 x 152 pixels, colour, opaque
+  pad, 2x: $prefix-83.5x83.5@2x.png, 167 x 167 pixels, colour, opaque
+  phone, 3x: $prefix-20x20@3x.png, 60 x 60 pixels, colour, opaque
+  phone, 3x: $prefix-29x29@3x.png, 87 x 87 pixels, colour, opaque
+  phone, 3x: $prefix-40x40@3x.png, 120 x 120 pixels, colour, opaque
+  phone, 3x: $prefix-60x60@3x.png, 180 x 180 pixels, colour, opaque
+''';
+
+/// What the texts say of the parts of a per-size set that the reader checks and does not list.
+const _flutterLists =
+    'Four size lists, as points and index. Phone: 20 1, 29 2, 40 3, 60 4. Phone, subtype 1792: 90 7. Pad: 20 1, 29 2, '
+    '40 3, 76 5, 83 6. Marketing: 1024 8. Each icon has the index of its size, and the 83.5 point one has 6. The phone\'s '
+    '180 pixel icon at 2x is the copy: subtype 1792, index 7. The masks of the icon: -1, 1, 14, 70, 65537, 511, -1, -1, '
+    '-1. The loose PNGs are the pixels of the phone\'s 60x60@2x and the pad\'s 76x76@2x file.';
+const _launcherLists =
+    'Four size lists, as points and index. Phone: 20 1, 29 2, 40 3, 57 5, 60 6. Phone, subtype 1792: 90 10. Pad: 20 1, '
+    '29 2, 40 3, 50 4, 72 7, 76 8, 83 9. Marketing: 1024 11. Each icon has the index of its size, and the 83.5 point one '
+    'has 9. The phone\'s 180 pixel icon at 2x is the copy: subtype 1792, index 10. The masks of the icon: -1, 1, 14, 70, '
+    '65537, 4095, -1, -1, -1. The loose PNGs are the pixels of the phone\'s 60x60@2x and the pad\'s 76x76@2x file.';
 
 /// What more than one sample holds.
 const _allTogether = '''
@@ -1031,5 +1148,176 @@ AppIcon: app icon, identifier 1
         'that names no file, one of 512 x 512 pixels, which winCode warns about, and one with the name of an image set. '
         'Every file is the one of all-together.\n18 renditions. $_sizeLists',
     holds: _allTogether,
+  ),
+
+  // What the third observation run (R9) brought into scope: section 14 of the spec, "What the B side changes after R9".
+  for (final (name, devices, about) in [
+    (
+      'icon-each-size',
+      const {'iphone', 'ipad'},
+      'An app icon set with the 19 entries of Flutter\'s template, from RGB images, and a colour set.',
+    ),
+    (
+      'icon-each-size-iphone-only',
+      const {'iphone'},
+      'The catalog of icon-each-size, for the iPhone alone. Every file is the one of icon-each-size.',
+    ),
+  ])
+    SampleCatalog(
+      name,
+      [
+        _iconSet('AppIcon', _iconSizes, 'Icon-App', shifted: true),
+        _launchBackground,
+      ],
+      devices: devices,
+      about: '$about\n25 renditions. $_flutterLists',
+      holds:
+          '''
+AppIcon: app icon, identifier 1
+${_flutterIcons()}LaunchBackground: colour set, identifier 2
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+''',
+    ),
+  for (final (name, devices, about) in [
+    (
+      'icon-launcher-icons',
+      const {'iphone', 'ipad'},
+      'An app icon set with the 25 entries of flutter_launcher_icons 0.14.4, in its order and with its file names. The '
+          'Contents.json is one line without a line break at its end.',
+    ),
+    (
+      'icon-launcher-icons-ipad-only',
+      const {'ipad'},
+      'The catalog of icon-launcher-icons, for the iPad alone. Every file is the one of icon-launcher-icons.',
+    ),
+  ])
+    SampleCatalog(
+      name,
+      [_launcherIcon('AppIcon', 'Icon-App')],
+      devices: devices,
+      about: '$about\n30 renditions. $_launcherLists',
+      holds: 'AppIcon: app icon, identifier 1\n${_launcherIcons()}',
+    ),
+  for (final (name, type, about, kind) in [
+    (
+      'icon-each-size-transparent',
+      _rgba,
+      'from RGBA images with clear, partly clear and solid pixels',
+      'colour, with transparency',
+    ),
+    (
+      'icon-each-size-grey',
+      _greyAlpha,
+      'from images in grey with alpha',
+      'grey, with transparency',
+    ),
+  ])
+    SampleCatalog(
+      name,
+      [_iconSet('AppIcon', _iconSizes, 'Icon-App', type: type, shifted: true)],
+      about:
+          'An app icon set with the 19 entries of Flutter\'s template, $about. The loose PNGs are not premultiplied.\n'
+          '24 renditions. $_flutterLists',
+      holds: 'AppIcon: app icon, identifier 1\n${_flutterIcons(kind: kind)}',
+    ),
+  SampleCatalog(
+    'icon-each-size-mixed',
+    [
+      {
+        ..._iconSet('AppIcon', _iconSizes.reversed, 'Icon-App', shifted: true)
+          ..remove('AppIcon.appiconset/Icon-App-40x40@3x.png'),
+        'AppIcon.appiconset/Contents.json': _json({
+          'images': [
+            for (final (idiom, size, scale, side) in _iconSizes.reversed)
+              {
+                // One file for both of the phone's icons of 120 pixels.
+                'filename':
+                    'Icon-App-${side == 120 ? '60x60@2x' : '$size@$scale'}.png',
+                'idiom': idiom,
+                'scale': scale,
+                'size': size,
+              },
+          ],
+        }),
+        'AppIcon.appiconset/Icon-App-29x29@1x.png': _png(29, 29, _grey),
+        'AppIcon.appiconset/Icon-App-76x76@1x.png': _png(76, 76, _greyAlpha),
+        'AppIcon.appiconset/Icon-App-60x60@3x.png': _png(180, 180, _rgba),
+      },
+    ],
+    about:
+        'The 19 entries of Flutter\'s template in the reverse order. The phone\'s 40x40 3x and 60x60 2x entries name one '
+        'file of 120 pixels. The files are of four kinds: 29x29@1x is grey, 76x76@1x is grey with alpha, 60x60@3x is RGBA '
+        'with transparency, and the others are RGB. Each icon is stored by its own pixels.\n24 renditions. $_flutterLists',
+    holds:
+        'AppIcon: app icon, identifier 1\n'
+        '${_flutterIcons().split('\n').map((line) => line.contains('29x29@1x')
+            ? line.replaceFirst('colour', 'grey')
+            : line.contains('76x76@1x')
+            ? line.replaceFirst('colour, opaque', 'grey, with transparency')
+            : line.contains('60x60@3x')
+            ? line.replaceFirst('opaque', 'with transparency')
+            : line.replaceFirst('40x40@3x', '60x60@2x')).join('\n')}',
+  ),
+  SampleCatalog(
+    'icon-flavors',
+    [
+      _launcherIcon('AppIcon-dev', 'AppIcon-dev'),
+      _launcherIcon('AppIcon-prod', 'AppIcon-prod'),
+      _iconSet('AppIcon', _iconSizes.reversed, 'Icon-App'),
+      _launchBackground,
+    ],
+    iconName: 'AppIcon-dev',
+    deploymentTarget: '13.0',
+    about:
+        'An app with two flavors, for iOS 13.0: AppIcon-dev, which is the icon asked for, and AppIcon-prod, each with the '
+        '25 entries of flutter_launcher_icons, and AppIcon with the 19 of Flutter\'s template, in the reverse order. The '
+        'two that are not asked for are left out, and the log says so. Leaving out a set with the 25 entries is the '
+        'maintainer\'s decision, and goes beyond the spec.\n31 renditions. $_launcherLists',
+    holds:
+        '''
+AppIcon-dev: app icon, identifier 1
+${_launcherIcons(prefix: 'AppIcon-dev')}LaunchBackground: colour set, identifier 2
+  universal, 1x: red 0.200, green 0.400, blue 0.600, alpha 1.000
+''',
+  ),
+  SampleCatalog(
+    'icon-in-a-group-folder',
+    [
+      _opaqueIcon.map((path, bytes) => MapEntry('Brand/Icons/$path', bytes)),
+      {'Brand/Contents.json': utf8.encode('{}\n')},
+    ],
+    about:
+        'The icon set of icon-opaque, two group folders down. The Contents.json of the first folder is {}. Every file is '
+        'the one of icon-opaque.\n4 renditions. $_sizeLists',
+    holds: '''
+AppIcon: app icon, identifier 1
+  phone, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+  pad, 1x: icon-1024.png, 1024 x 1024 pixels, colour, opaque
+''',
+  ),
+  SampleCatalog(
+    'alpha-forms',
+    [
+      for (final (name, alpha) in [
+        ('Clear', '0.0'),
+        ('Quarter', '0.25'),
+        ('Solid', '1.0'),
+        ('Third', '0.3'),
+      ])
+        _colour(name, '0.100', '0.200', '0.300', alpha),
+    ],
+    about:
+        'Colours whose alphas have one or two digits after the point: "0.0", "0.25", "1.0" and "0.3", each the number '
+        'rounded to float32.\n4 renditions.',
+    holds: '''
+Clear: colour set, identifier 1
+  universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 0.000
+Quarter: colour set, identifier 2
+  universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 0.250
+Solid: colour set, identifier 3
+  universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 1.000
+Third: colour set, identifier 4
+  universal, 1x: red 0.100, green 0.200, blue 0.300, alpha 0.300
+''',
   ),
 ];

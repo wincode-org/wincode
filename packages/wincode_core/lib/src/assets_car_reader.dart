@@ -1,5 +1,5 @@
 // The Assets.car reader (ADR-0018, work order step 4), from docs/formats/assets-car.md: the container, the catalog blocks
-// and the renditions of image sets, colour sets and the single-size app icon set.
+// and the renditions of image sets, colour sets and the app icon set.
 import 'dart:typed_data';
 
 import 'assets_car_format.dart';
@@ -179,9 +179,12 @@ AssetsCar readAssetsCar(Uint8List bytes) {
           if (key[CarAttribute.identifier] == identifier) (key, value),
       ],
   ];
+  final forms = <_IconForm?>[];
   for (final (i, (name, kind, identifier)) in facets.indexed) {
     final keys = [for (final (key, _) in stored[i]) key];
-    _checkKeys(name, kind, keys);
+    final form = kind == CarKind.appIcon ? _iconForm(keys) : null;
+    forms.add(form);
+    if (form == null) _checkKeys(name, kind, keys);
     final mask = _Fields(
       masks.remove(identifier) ?? _damaged('BITMAPKEYS: nothing for "$name"'),
       'the masks of "$name"',
@@ -213,7 +216,8 @@ AssetsCar readAssetsCar(Uint8List bytes) {
     assets: [
       for (final (i, (name, kind, identifier)) in facets.indexed)
         CarAsset._(name, kind, identifier, [
-          for (final (key, value) in stored[i]) ?_rendition(name, key, value),
+          for (final (key, value) in stored[i])
+            ?_rendition(name, key, value, forms[i]),
         ]),
     ],
   );
@@ -264,11 +268,10 @@ Map<CarAttribute, int> _key(Uint8List bytes, List<CarAttribute> format) {
   final fields = _Fields(bytes, 'a key of RENDITIONS');
   final key = {for (final attribute in format) attribute: fields.u16()};
   fields.end();
-  // Dark appearances, per-size icons and atlases are where these have another value.
+  // Dark appearances and atlases are where these have another value.
   for (final (attribute, known) in [
     (CarAttribute.appearance, 0),
     (CarAttribute.localization, 0),
-    (CarAttribute.subtype, 0),
     (CarAttribute.element, carElement),
   ]) {
     if (key[attribute] != known) {
@@ -278,7 +281,54 @@ Map<CarAttribute, int> _key(Uint8List bytes, List<CarAttribute> format) {
   return key;
 }
 
-/// Checks that [keys] are what section 9 has for the renditions of [name], a name of the kind [kind].
+/// What an app icon set stores, by the keys of its renditions.
+typedef _IconForm = ({
+  Map<CarIconKey, CarIcon> icons,
+  Map<CarIconKey, List<int>> sizeLists,
+});
+
+CarIconKey _iconKey(Map<CarAttribute, int> key) => (
+  scale: key[CarAttribute.scale]!,
+  idiom: key[CarAttribute.idiom]!,
+  subtype: key[CarAttribute.subtype]!,
+  index: key[CarAttribute.dimension2]!,
+);
+
+/// What the app icon set whose renditions have [keys] stores (section 9), or null when it is none of those that are known:
+/// one icon for the phone, for the pad or for both, or the icons of one of the two lists.
+_IconForm? _iconForm(List<Map<CarAttribute, int>> keys) {
+  final found = {
+    for (final key in keys) (_iconKey(key), key[CarAttribute.part]),
+  };
+  for (final icons in <List<CarIcon>>[
+    for (final devices in const [
+      [CarIdiom.phone, CarIdiom.pad],
+      [CarIdiom.phone],
+      [CarIdiom.pad],
+    ])
+      [
+        for (final idiom in devices)
+          (idiom: idiom, subtype: 0, points: carIconSide, scale: 1),
+      ],
+    for (final list in [carFlutterIcons, carLauncherIcons])
+      [
+        for (final (idiom, points, scale) in list)
+          (idiom: idiom, subtype: 0, points: points, scale: scale),
+        carIconCopy,
+      ],
+  ]) {
+    final form = carIconRenditions(icons);
+    final known = {
+      for (final key in form.icons.keys) (key, CarKind.appIcon.part),
+      for (final key in form.sizeLists.keys) (key, carSizeListPart),
+    };
+    if (found.length == known.length && found.containsAll(known)) return form;
+  }
+  return null;
+}
+
+/// Checks that [keys] are what section 9 has for the renditions of [name], a name of the kind [kind]. An app icon set comes
+/// here only when it is none that is known, and leaves with an error that says where it differs from a single-size one.
 void _checkKeys(
   String name,
   CarKind kind,
@@ -299,6 +349,7 @@ void _checkKeys(
     for (final (attribute, known) in [
       (CarAttribute.scale, kind == CarKind.image ? const [1, 2, 3] : const [1]),
       (CarAttribute.idiom, isIcon ? const [1, 2] : const [0]),
+      (CarAttribute.subtype, const [0]),
       (CarAttribute.dimension2, isIcon && !isSizeList ? const [1] : const [0]),
     ]) {
       final value = key[attribute] ?? 0;
@@ -311,22 +362,26 @@ void _checkKeys(
   for (final idiom in {...icons, ...sizeLists}) {
     if (!icons.contains(idiom) || !sizeLists.contains(idiom)) {
       _unsupported(
-        '"$name": for the ${CarIdiom.values[idiom].name}, only one of its '
+        '"$name": for the ${_idiom(idiom).name}, only one of its '
         'icon and its size list',
       );
     }
   }
 }
 
-/// Reads [value], the rendition of "[name]" that has [key] (section 10). An app icon's size list has only one form: it is
-/// checked, and gives null.
+CarIdiom _idiom(int number) =>
+    CarIdiom.values.firstWhere((idiom) => idiom.number == number);
+
+/// Reads [value], the rendition of "[name]" that has [key] (section 10). An app icon set has the form [icons], which says
+/// what each of its renditions has to be: a size list is checked, and gives null.
 CarRendition? _rendition(
   String name,
   Map<CarAttribute, int> key,
   Uint8List value,
+  _IconForm? icons,
 ) {
   final part = key[CarAttribute.part]!;
-  final idiom = CarIdiom.values[key[CarAttribute.idiom]!];
+  final idiom = _idiom(key[CarAttribute.idiom]!);
   final scale = key[CarAttribute.scale]!;
   final what = 'a rendition of "$name"';
   final header = _Fields(value, what)
@@ -348,9 +403,11 @@ CarRendition? _rendition(
     final size = '$what: $width x $height pixels';
     if (width == 0 || height == 0) _damaged(size);
     if (width > maxImagePixels ~/ height) _unsupported(size);
-    if (part == CarKind.appIcon.part &&
-        (width != carIconSide || height != carIconSide)) {
-      _damaged('$size, and its size list has $carIconSide x $carIconSide');
+    if (icons?.icons[_iconKey(key)] case final CarIcon icon) {
+      final side = carIconPixels((icon.idiom, icon.points, icon.scale));
+      if (width != side || height != side) {
+        _damaged('$size, and its size list has $side x $side');
+      }
     }
     if (header.u32() case final found when found != 100 * scale) {
       _damaged('$what: $found for the scale $scale');
@@ -397,14 +454,14 @@ CarRendition? _rendition(
     ..fixed(1)
     ..end();
   if (part == carSizeListPart) {
+    // The width, the height and the index of each size.
+    final numbers = icons!.sizeLists[_iconKey(key)]!;
     payload
       ..magic('SISM')
       ..fixed(1)
-      ..fixed(1) // one size: its width, height and index
-      ..fixed(carIconSide)
-      ..fixed(carIconSide)
-      ..fixed(1)
-      ..end();
+      ..fixed(numbers.length ~/ 3);
+    numbers.forEach(payload.fixed);
+    payload.end();
     return null;
   }
   payload
