@@ -8,7 +8,8 @@ Written as a design. Steps 2 to 7 of section 8 are done: the compiler is built, 
 **Amended last on 2026-12-24, after the second compare-mode run** (the spec's R8), which was the first with rung 2. It passed: Apple's loader gives every image and colour of winCode's files, equal to the source (section 3).
 - By the maintainer's standing rule and decision 1 after R7, more cases move into scope (section 1; the spec, section 14, "What moves after R8"). The compiler takes them from its version 3 on.
 - Rung 1 allows one more difference that atlases explain (section 3).
-- `actool` was seen to stop at three more inputs, and to leave out what the user wrote at others. What the compiler does there is not decided yet (section 2; the spec, section 14, "Waiting for the maintainer after R8").
+- `actool` was seen to stop at three more inputs, and to leave out what the user wrote at others. The maintainer decided on these the same day (section 2; the spec, section 14, "Decisions after R8"): the compiler stops at every wrong square size of a single-size icon and at an empty `Contents.json` of a set. The other cases stay out of scope, as probable mistakes.
+- There is no limit on the number of app icon sets that were not asked for, nor on the levels of group folders (section 1).
 
 **Amended on 2026-12-23, after the first compare-mode run** (the spec's R7; its section 14, "The decision after R7"). By the maintainer's standing rule, cases move into scope whose output is byte-identical to a control's, or whose form is now fully known and confirmed (section 1). `actool` was seen to stop at two more inputs, so the compiler stops there too (section 2). The maintainer's six decisions of the same day on what the run left open are in the spec, section 14, "Six decisions after R7":
 - the target, the region and the author of an `info` are no longer limited to the values seen, and a colour's components with a decimal point are not either (section 1);
@@ -93,7 +94,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - Out of scope, so the catalog goes to the cloud job: every other 16-bit PNG, any embedded ICC profile (Display P3, for example; `actool` adds a P3 rendition for one), `gAMA`, `cHRM`, `sBIT` or `eXIf` with another value, colour type or combination, and APNG.
   - A colour PNG with only grey pixels is stored as the grey PNG of the same pixels, as `actool` does (since R7). In scope: 8-bit RGB and RGBA, and since R8 also an 8-bit palette with only grey colours, 8-bit RGB with a grey `tRNS`, and 8-bit RGB with `sRGB` and `gAMA` 45,455. Since R8, the colour of a fully clear pixel of an 8-bit RGBA image does not count. A 16-bit one is out of scope, because `actool` adds a P3 rendition for it. So is every other form, until observed. The reason names the file.
   - The PNG decoder is new code in `wincode_core`, built on Dart's own zlib, not a new dependency.
-- **Files and folders** (2026-12-23): the catalog's top folder may lack `Contents.json`, and a `README.md` inside a set folder is ignored. Since R7, so are a `.DS_Store` and, with a warning, a PNG in an image set's folder that no `Contents.json` names. One level of group folder without `Contents.json` may hold image sets. Since R8, so may a second level, and a group folder may hold colour sets, a `Contents.json` with only an `info`, and a text file (the spec, section 1). An unnamed `.PNG` in an image set's folder is ignored too. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, makes the catalog out of scope, and the reason names it.
+- **Files and folders** (2026-12-23): the catalog's top folder may lack `Contents.json`, and a `README.md` inside a set folder is ignored. Since R7, so are a `.DS_Store` and, with a warning, a PNG in an image set's folder that no `Contents.json` names. One level of group folder without `Contents.json` may hold image sets. Since R8, group folders may lie in one another at any depth, and may hold colour sets, a `Contents.json` with only an `info`, and a text file. One with a point in its name is out of scope, whatever the suffix (the spec, section 1). An unnamed `.PNG` in an image set's folder is ignored too. Any other file that no `Contents.json` names, and any other folder without `Contents.json`, makes the catalog out of scope, and the reason names it.
 - **Out of scope for good** (2026-12-23), with no observation awaited:
   - a set's `Contents.json` whose `images` or `colors` list is missing or empty;
   - a `Contents.json` with a repeated key in one object, or with a byte order mark;
@@ -105,8 +106,8 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - Set names and PNG file names are ASCII.
   - `Assets.car` holds at most 126 names (image sets, colour sets and the app icon set). Then no tree in it needs a second node (the spec, section 3).
 
-  **Lifted by R7, or by the decisions after it:** the number of blocks, the development region, the devices (iPad alone is in), the app icon set's name (any ASCII name), a second app icon set (ignored), the length of a name, and the order when one name starts another (confirmed).
-- **Compiled as `actool` does, since R7:** one file in two entries of an image set, a file name ending in `.PNG` in an image set (with a warning; since R8 also for a single-size app icon), an image set with a named file that is not there, when at least one other is (with a warning that names the file), an app icon set without a file beside colour sets (with the warning that the app has no icon), and an app icon set alone in a package's catalog (nothing is stored). Since R8 also an app icon set without a file beside image sets, an image set without a file beside other sets, and up to two app icon sets that were not asked for (the spec, section 2).
+  **Lifted by R7, or by the decisions after it:** the number of blocks, the development region, the devices (iPad alone is in), the app icon set's name (any ASCII name), app icon sets that were not asked for (ignored, in any number), the length of a name, and the order when one name starts another (confirmed).
+- **Compiled as `actool` does, since R7:** one file in two entries of an image set, a file name ending in `.PNG` in an image set (with a warning; since R8 also for a single-size app icon), an image set with a named file that is not there, when at least one other is (with a warning that names the file), an app icon set without a file beside colour sets (with the warning that the app has no icon), and an app icon set alone in a package's catalog (nothing is stored). Since R8 also an app icon set without a file beside image sets, an image set without a file beside other sets, and app icon sets that were not asked for, of the kinds observed (the spec, section 2).
 - **An out-of-scope catalog is never compiled in part.** With the compiler opted in, it goes to the cloud job when the app has one. Otherwise the build stops and says which key or file made it out of scope.
 
 **Scenario:** an app made with `flutter_native_splash` has a launch image with a dark variant. In milestone 1 its whole app catalog goes to the cloud job, not half of it.
@@ -155,14 +156,18 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - If compare mode or a Proven build shows that a reader needs Apple's string, this record is amended with that evidence.
 
 **What the compiler refuses, and what `doctor --store` checks:**
-- **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). These are three cases: an app catalog without the app icon set, and since R7 a set's `Contents.json` that ends before its JSON is complete, and a single-size icon of 512 × 512 pixels. For the second one, only the form that was observed stops the user, by the maintainer's decision when the B side built it (the spec, section 14, "Two corrections to draft 5"). In R8 `actool` also stopped at an icon of 1,023 and of 2,048 pixels, and at an empty `Contents.json`. Whether the compiler stops there as well is not decided (the spec, section 14, "Waiting for the maintainer after R8").
+- **The compiler stops the user only where `actool` was observed to stop** (2026-12-23). For the icon's size, the maintainer extended this from the three sizes observed to every square one (2026-12-24). These are four cases:
+  - an app catalog without the app icon set;
+  - since R7, a set's `Contents.json` that ends before its JSON is complete. Only the form that was observed stops the user, by the maintainer's decision when the B side built it (the spec, section 14, "Two corrections to draft 5");
+  - since R8, a set's `Contents.json` of 0 bytes;
+  - a single-size icon whose PNG is square and not 1,024 × 1,024 pixels. `actool` was seen to stop at 512 (R7), 1,023 and 2,048 pixels (R8).
 - Any other input it cannot compile faithfully is out of scope, with the reason. The catalog goes to the cloud job, or the build ends for want of a producer when the app has no job (section 1).
-- These of them are also reported as probable mistakes, because the user most likely did not mean them. In R7 `actool` was not seen to stop at any (for R8, see above):
+- These of them are also reported as probable mistakes, because the user most likely did not mean them. `actool` was not seen to stop at any (R7, R8):
   - an image set that a missing file leaves with no image, and an app icon whose file is missing;
-  - two images at one scale in one set;
+  - two images at one scale in one set, and since R8 an entry without a file before one with a file at the same scale;
   - a damaged PNG;
-  - any other syntax error in a set's `Contents.json`;
-  - a single-size icon of any wrong size other than 512 × 512 pixels.
+  - any other syntax error in a set's `Contents.json`, a comma after the last entry included, although `actool` reads such a file (R8);
+  - a single-size icon that is not square, which was not observed.
 - A catalog with nothing to store (no image and no colour) gives no `Assets.car`, no loose PNG and an empty partial `Info.plist`. An app icon set whose entries name no file gives a warning that the app will have no icon.
 - App Store rules about the art stay in `doctor --store`, which reads the compiler's file with winCode's reader. One example: a 1,024-pixel icon with an alpha channel.
 - Catalogs made by the cloud job keep being checked through the job's `assetutil` dump.
@@ -206,7 +211,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all.
 - **The per-size icon set is an exception to the flip:** builds 21 and 22 both have single-size sets (section 4), so neither proves a per-size one. Until a build with one is Proven, a per-size set is compiled only for an app that has opted in. Which build that is, is open.
 
-**As built (step 6, and the changes after the first compare-mode run, 2026-12-23).**
+**As built (step 6, and the changes after the first compare-mode run, 2026-12-23).** This part describes the compiler's version 2. Version 3 follows sections 1 and 2 as amended after R8, and changes three things below: the build also stops at a single-size icon of any other wrong square size, it also stops at a set's `Contents.json` of 0 bytes, and the compiler leaves out any number of app icon sets that were not asked for, of the kinds that the spec lists.
 
 - **The key is `catalog_compiler: true`** in `wincode.yaml`: true or false without quotes, off when absent, allowed in `defaults`, and read by `--lane pc` only. With it off, the lane makes the same IPA and the same build manifest as before.
 - **What the lane does with the key on,** once the commit is copied and before anything long runs:
@@ -251,7 +256,7 @@ For each build, in order:
 4. The maintainer's device test: the home-screen icon, the launch colour, and the icon in TestFlight, on one iPhone. iPad is not covered.
 
 **Every day, in public CI (Linux and Windows, no macOS):**
-- the spec's rules (the closed list, the one error, the probable mistakes, the layout rules);
+- the spec's rules (the closed list, the inputs at which it stops, the probable mistakes, the layout rules);
 - winCode's reader on winCode's own file: every rendition is read back and equals what the inputs say;
 - lzfse against the C reference, on Linux only.
 
@@ -349,7 +354,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
 7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own. It records `actool`'s exit code and message as well, because they decide where the compiler may stop the user (section 2). Its first part (rung 1, thinning and those catalogs) was run on 2026-12-23 (R7). The B side's changes from R7 are in the spec, section 14, and the chunk cut among them comes before the next part. **Both parts were run on 2026-12-24 (R8), so this step is done.** Rung 2 (Part B) passed. The first part was repeated on the compiler's version 2 and compiled 35 more small catalogs with `actool` (the spec, section 15). Its one difference in 66 catalogs was the atlases' number, which `actool` alone needs. Judged again with the rule for it (section 3), it passed as well. The B side's changes from R8 are in the spec, section 14, and make the compiler's version 3.
 8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
-9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`).
+9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`). The same run compiles the six catalogs that the spec lists for it (section 15, "To carry in the next compare run").
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
 11. The per-size icon set (milestone 1's second step): Flutter's 19 entries in the structure of the spec's section 9, without atlases or rle, and a compare-mode run on it (`RUN`). No planned build carries one (section 4).
 12. The Linux watcher and the format-watch run, at any point after step 4.
