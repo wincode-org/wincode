@@ -2,11 +2,11 @@
 
 Specifications of Apple file formats (for example `Assets.car`), written from observed outputs only. Implementations are written from these specs, never from Apple software. See CONTRIBUTING.md.
 
-Status: the Mach-O conformance check, the entitlements read-back and the signature read-back are implemented in `packages/wincode_core`; nothing of `Assets.car` is.
+Status: the Mach-O conformance check, the entitlements read-back and the signature read-back are implemented in `packages/wincode_core`, and so are a writer and a reader of `Assets.car` for the catalogs that the spec covers (the catalog compiler, ADR-0018).
 
 | File | Format | State |
 | --- | --- | --- |
-| [assets-car.md](assets-car.md) | `Assets.car`: the spec the catalog compiler is written from (ADR-0018) | Draft 4: the public sample, two observation runs (R5 and R6) and the decisions after them recorded; nothing blocks work order steps 4 and 5 (section 14) |
+| [assets-car.md](assets-car.md) | `Assets.car`: the spec the catalog compiler is written from (ADR-0018) | Draft 7: the public sample, two observation runs (R5 and R6), two compare-mode runs (R7 and R8) and the decisions after them |
 | [assets-car-app-icon.md](assets-car-app-icon.md) | `Assets.car`, app icon | A-side observations from run 39513689791 |
 | [assets-car-recipe.md](assets-car-recipe.md) | `Assets.car`, the `actool` invocations Xcode makes (app catalog, package bundle) | A-side observations from runs 44903169894 and 47323376814 |
 | [macho-conformance.md](macho-conformance.md) | Mach-O load commands and chained fixups, SDK text stubs (`.tbd`) | Design of the conformance check, from public LLVM references |

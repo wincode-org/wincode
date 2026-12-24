@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-20
 
-Written as a design. Steps 2 to 7 of section 8 are done: the compiler is built, and compare mode has run in full (section 3). No upload has carried a file from the compiler. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
+Written as a design. Steps 2 to 8 of section 8 are done: the compiler is built, compare mode has run in full (section 3), and build 21 carried its files to App Store Connect and onto an iPhone (2026-12-24; section 4, "Build 21"). The compiler as a whole is not Proven: that takes build 22 as well. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
 **Amended last on 2026-12-24, after the second compare-mode run** (the spec's R8), which was the first with rung 2. It passed: Apple's loader gives every image and colour of winCode's files, equal to the source (section 3).
 - By the maintainer's standing rule and decision 1 after R7, more cases move into scope (section 1; the spec, section 14, "What moves after R8"). The compiler takes them from its version 3 on.
@@ -49,12 +49,12 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **A Flutter app's own catalog is small.** `flutter create` writes an app icon set and a launch image set. The pure lane adds a launch colour set, since it has no storyboard. Packages such as `flutter_launcher_icons` and `flutter_native_splash` write the same kinds of sets, sometimes with dark variants.
 - **The clean-room rule** (CONTRIBUTING.md, the plan) splits the work. The A side observes the outputs of Apple's tools and writes the spec in `docs/formats/`. The B side writes the implementation from that spec only.
 - **`actool` is not byte-stable itself.** With build 18, two of the three package catalogs with dark variants gave other bytes on a second compile (ADR-0016, section 14).
-- **Others write `Assets.car` now.** A survey made on 2026-12-20 found two MIT-licensed writers that run without Xcode, both from 2026 (section 9). So these sentences are out of date:
+- **Others write `Assets.car` now.** A survey made on 2026-12-20 found two MIT-licensed writers that run without Xcode, both from 2026 (section 9). So these sentences were out of date:
   - `docs/PLAN.md`: "The two pieces no open-source project provides yet: … an `Assets.car` compiler".
   - ADR-0016, Context: "no open format description covers vector and packed renditions".
   - `docs/producer-matrix.md`, "What remains Apple-made": the same words as ADR-0016.
 
-  Fixing them is a separate docs pull request, so this one keeps to one concern. The plan's quote of xtool's author ("asset catalogs require reverse engineering") is history, but xtool now has a draft that uses a catalog writer (section 9).
+  They were corrected on 2026-12-24, with the record of build 21. The plan's quote of xtool's author ("asset catalogs require reverse engineering") is history, but xtool now has a draft that uses a catalog writer (section 9).
 
 ## Decision
 
@@ -64,7 +64,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - Milestone 2: dark appearances.
   - Package catalogs stay with the cloud job. A catalog with anything outside the list is never compiled in part.
 - **Lzfse is the one storage form for bitmap renditions,** in two steps. Step A, a writer that emits uncompressed lzfse blocks, goes into build 21. Step B, a port of Apple's open-source encoder, goes into build 22. There is no image packing.
-- **The loose icon PNGs are plain PNG files in milestone 1,** not the CgBI form `actool` writes. Apple's CgBI patent family must not block milestone 1, and Apple calls the chunk deprecated. Build 21 proves plain PNGs. If App Store Connect refuses them, every app catalog goes back to the cloud job, and CgBI stays a later option after the legal review.
+- **The loose icon PNGs are plain PNG files in milestone 1,** not the CgBI form `actool` writes. Apple's CgBI patent family must not block milestone 1, and Apple calls the chunk deprecated. Build 21 was the test of plain PNGs, and App Store Connect accepted them (section 4). CgBI stays a later option after the legal review.
 - **Opt-in per app** until the compiler is Proven, then the default for in-scope catalogs. The build manifest names the producer of every `Assets.car`, and ADR-0017's rule ("a `.car` only from the cloud job") gains this second producer.
 - **The gate is Proven.** Build 21 (the public sample) and build 22 (the measured app) carry an app catalog from the compiler.
   - The everyday check in public CI runs on Linux and Windows, no macOS: the spec's rules, plus winCode's own reader on winCode's own file. The lzfse check against the C reference runs on Linux only.
@@ -126,7 +126,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **Step A, carried by build 21:**
   - a Dart port of the lzfse decoder, for winCode's reader;
   - a writer that emits lzfse streams made only of the format's uncompressed blocks. Every lzfse decoder reads those, and no compression code is needed.
-  - The cost is size: a 1,024-pixel icon takes about 4 MB per idiom instead of about 75 KB, so build 21's app catalog holds about 8 MB of icon.
+  - The cost is size: a 1,024-pixel icon takes about 4 MB per idiom instead of about 75 KB, so build 21's app catalog holds about 8 MB of icon. As measured, build 21's `Assets.car` has 8,408,440 bytes, and its signed IPA, which is a zip, is 208,467 bytes larger than build 19's.
   - A compare-mode run checks step A before build 21. This separates errors of the container from errors of the codec.
 - **Step B, carried by build 22:** a Dart port of the lzfse encoder.
   - A second compare-mode run checks it before build 22.
@@ -142,8 +142,8 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 - **Why not CgBI, which `actool` writes for a full-colour icon** (the spec, section 11):
   - the CgBI patent family must not block milestone 1 (section 6);
   - Apple's engineer calls the chunk deprecated.
-- **What proves it:** no uploaded build has yet carried plain loose icon PNGs, and build 21 is the first.
-  - If App Store Connect refuses it for them, every app catalog goes back to the cloud job.
+- **What proves it:** build 21, the first upload with plain loose icon PNGs. App Store Connect accepted them without an error or a warning about them (2026-12-24, section 4).
+  - Had it refused them, every app catalog would have gone back to the cloud job.
   - CgBI stays a later option, after the legal review, under an amendment of this record.
   - The spec keeps its CgBI observations as facts about `actool`.
 - **The pixels:**
@@ -247,13 +247,43 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 
 Both apps have a single-size icon set: one 1,024 px `universal` image (`samples/plugins_demo`; and the measured app, ADR-0016, section 13). So builds 21 and 22 prove the single-size step, and no planned build proves the per-size step. Compare mode checks it.
 
-Build 21 is the first upload with plain loose icon PNGs. If App Store Connect refuses it for them, every app catalog goes back to the cloud job until this record is amended (section 2).
+Build 21 was the first upload with plain loose icon PNGs, and App Store Connect accepted it ("Build 21", below).
 
 For each build, in order:
 1. A compare-mode run (`RUN`) on that build's form.
 2. The usual checks: `sign`, `sign --verify-only`, `preflight`, `upload --dry-run`, `doctor --store`.
 3. `UPLOAD`, then valid in App Store Connect.
 4. The maintainer's device test: the home-screen icon, the launch colour, and the icon in TestFlight, on one iPhone. iPad is not covered.
+
+### Build 21 (2026-12-24)
+
+**Passed.** The public sample `samples/plugins_demo`, made from scratch by `wincode build --lane pc`, with its app catalog from the catalog compiler, version 2. winCode was `main` with #94. Nothing ran on macOS.
+
+- **The sample's one change** is `catalog_compiler: true` in its `wincode.yaml`. It was made for this build only. On `main` the sample keeps the key off, because the key stays opt-in until the compiler is Proven (section 3). The build ran in a private clone with the same files as the public sample. The identity of the test record is set in a configuration outside the repository.
+- **The compare-mode run on this form** is the second one (R8, section 3), which ran the same version 2.
+- **What the compiler made:** `Assets.car` (8,408,440 bytes: a single-size icon and the launch colour, the icon in uncompressed lzfse blocks) and the two loose icon PNGs, as plain PNG files. The build manifest names "the catalog compiler 2" as the producer of all three. The plugin's catalog came from the stored result of the cloud job (`9b03a029…`, as in build 19), so no `RUN` was needed.
+- **The unsigned IPA:** 52 files, 6,892,303 bytes, each with its producer. A second build from empty folders gave the same bytes, manifests included.
+- **Against the same build with the key off:** only those three files differ. The build with the key off differs from build 19's only in `CFBundleVersion`.
+- **The checks before the upload:** `sign`, `sign --verify-only`, `preflight` (20 builds, the highest 20, so 21 was free), `upload --dry-run` and `doctor --store` passed.
+- **What was sent:** the signed IPA, version 1.0.0 (21), 6,734,732 bytes, to the test record, internal group only, after the maintainer had read those results and typed `UPLOAD`.
+- **Apple's answer:** valid, about two minutes after the upload started, with no error. The only notice was warning 90725, the iOS 26.5 SDK notice of builds 17 to 20 (ADR-0017, section 6). **App Store Connect accepted plain loose icon PNGs.**
+- **The device test,** by the maintainer: an iPhone 15 on iOS 27.2.1, installed from TestFlight. The icon in TestFlight, the icon on the home screen, in Spotlight and in Settings, and the launch colour at two launches were right. The app opens and works, and shows the plugin's image in light and in dark mode (that image is the cloud job's).
+
+**What it proves,** in the producer matrix's sense and for this form only: a single-size icon, a launch colour, uncompressed lzfse (step A), plain loose icon PNGs, and version 2 of the compiler, on one iPhone.
+- The launch colour is only in the compiler's `Assets.car`, so iOS on a device read that file and found the colour by its name.
+- The icon is in `Assets.car` and in the loose PNGs. Which of them iOS showed cannot be told from the test. The compiler made both.
+
+**What it does not prove:**
+- App Review;
+- an iPad, and any other iOS version;
+- image sets in the app catalog: the sample's has none, so compare mode alone covers them;
+- the per-size icon set;
+- the compressed form (step B), which build 22 carries;
+- version 3 of the compiler, with the cases that move into scope with it.
+
+So the gate stays open. The compiler is Proven once build 22 has passed too, and until then the key stays opt-in.
+
+### Between the builds
 
 **Every day, in public CI (Linux and Windows, no macOS):**
 - the spec's rules (the closed list, the inputs at which it stops, the probable mistakes, the layout rules);
@@ -353,7 +383,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 5. Reading the catalog: the closed list, the settings, the partial `Info.plist`, the loose icon PNGs.
 6. The producer, the opt-in key, the assembler's rule, and `doctor --store` through winCode's reader.
 7. Compare mode in the cloud job, and its run on step A's output (`RUN`). The same run compiles the catalogs of the spec's section 15, last list, with `actool`, so that the limits of section 1 can be lifted without an observation run of their own. It records `actool`'s exit code and message as well, because they decide where the compiler may stop the user (section 2). Its first part (rung 1, thinning and those catalogs) was run on 2026-12-23 (R7). The B side's changes from R7 are in the spec, section 14, and the chunk cut among them comes before the next part. **Both parts were run on 2026-12-24 (R8), so this step is done.** Rung 2 (Part B) passed. The first part was repeated on the compiler's version 2 and compiled 35 more small catalogs with `actool` (the spec, section 15). Its one difference in 66 catalogs was the atlases' number, which `actool` alone needs. Judged again with the rule for it (section 3), it passed as well. The B side's changes from R8 are in the spec, section 14, and make the compiler's version 3.
-8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). A refusal of the plain PNGs stops here (section 2).
+8. Build 21: step A, plain loose PNGs (`UPLOAD`, device test). **Done on 2026-12-24:** sent to the test record, processed as valid, and passed the maintainer's device test. App Store Connect accepted the plain PNGs (section 4, "Build 21").
 9. lzfse step B: the encoder port, and a compare-mode run on its output (`RUN`). The same run compiles the six catalogs that the spec lists for it (section 15, "To carry in the next compare run").
 10. Build 22: step B, plain loose PNGs (`UPLOAD`, device test).
 11. The per-size icon set (milestone 1's second step): Flutter's 19 entries in the structure of the spec's section 9, without atlases or rle, and a compare-mode run on it (`RUN`). No planned build carries one (section 4).
@@ -382,9 +412,9 @@ Checked on 2026-12-20. "Checked" means the licence or the quoted sentence was re
 - An app whose only catalog is in scope builds with no Mac at all once the default flips. Changing its icon costs no macOS minute.
 - The cloud job stays: for package catalogs, for out-of-scope app catalogs, and as the oracle of compare mode and the format-watch runs.
 - New code to keep: the compiler, a reader, a PNG decoder and writer, and an lzfse port, all in `wincode_core`. The closed list grows only by milestone, each step backed by an observation.
-- The loose icon PNGs differ from Xcode's in form (plain against CgBI) as well as in pixels. Build 21 is the first test of that at App Store Connect. A refusal sends every app catalog back to the cloud job until CgBI has been through the legal review.
-- Build 21's app catalog is large (about 8 MB of icon in uncompressed lzfse blocks). Build 22 is the first with the encoder.
-- winCode's identifiers differ from `actool`'s for the same names. `assetutil` accepts them (R7), and so does Apple's loader in the Simulator (R8). No device has read one yet.
+- The loose icon PNGs differ from Xcode's in form (plain against CgBI) as well as in pixels. App Store Connect accepted them so in build 21, and the icon looked right on an iPhone.
+- Until step B, an app catalog with an icon is large: about 8 MB of icon in uncompressed lzfse blocks, as in build 21. Build 22 is the first with the encoder.
+- winCode's identifiers differ from `actool`'s for the same names. `assetutil` accepts them (R7), and so does Apple's loader in the Simulator (R8). On an iPhone, iOS found build 21's launch colour by its name.
 - The per-size icon set has no Proven build in the plan. It depends on compare mode alone until one is chosen.
 - Each new Xcode build costs one format-watch run. A finding in it can turn the compiler off until the spec and the code catch up.
 - The everyday check proves agreement with the spec, not with Apple. Only compare mode and Proven builds do that, and they need `RUN` and `UPLOAD`.
@@ -399,7 +429,7 @@ Checked on 2026-12-20. "Checked" means the licence or the quoted sentence was re
   - Either one adds a second language's toolchain to every build.
   - Kept as candidate producers for package catalogs, each under its own record and the same compare mode and Proven gate.
 - **Byte equality with `actool`.** `actool` is not byte-stable itself, and it would mean reproducing deepmap2, packing and `NameIdentifier` values from no source of fact, again for each Xcode build.
-- **CgBI loose icon PNGs in milestone 1, as `actool` writes them.** They are the only form Proven so far. But the CgBI patent family must not block milestone 1, and Apple's engineer calls the chunk deprecated. Kept as a later option, after the legal review.
+- **CgBI loose icon PNGs in milestone 1, as `actool` writes them.** They were the only form Proven when this was decided (build 21 has since proven plain ones). But the CgBI patent family must not block milestone 1, and Apple's engineer calls the chunk deprecated. Kept as a later option, after the legal review.
 - **The lzfse encoder before both Proven builds.** Both builds would then carry the form that ships. Rejected so that build 21 tests the container, the catalog blocks and the plain PNGs without the encoder, and build 22 adds only the encoder.
 - **Everything in one milestone** (vectors, packing, package catalogs). The longest path to the first Proven build, for files the cloud job already makes.
 - **deepmap2 for image sets, as `actool` does.** Only the hint source describes it, and one form keeps the reader and the writer small.

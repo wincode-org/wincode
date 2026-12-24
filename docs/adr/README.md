@@ -19,6 +19,6 @@ Architecture Decision Records. Copy `0000-template.md` for each new decision.
 | [0013](0013-wincode-cli-build-sign-upload.md) | wincode CLI: build, sign, upload | Proposed |
 | [0014](0014-one-project-many-apps.md) | One project, many apps: several apps in one wincode.yaml, a credentials reference per app | Accepted |
 | [0015](0015-wincode-build.md) | wincode build: the unsigned IPA from a GitHub macOS runner, started and followed through GitHub's REST API | Accepted |
-| [0016](0016-asset-catalog-cloud-job.md) | A cloud job compiles asset catalogs with `actool`, cached by a hash of its inputs (design; recipe proven by a replay) | Proposed |
+| [0016](0016-asset-catalog-cloud-job.md) | A cloud job compiles asset catalogs with `actool`, cached by a hash of its inputs (built, and proven by build 18) | Proposed |
 | [0017](0017-ipa-from-scratch.md) | An IPA from scratch: `wincode build --lane pc` assembles the bundle from the app's sources, checked by rules instead of an Xcode-built copy (an opt-in lane; `mac` stays the default) | Accepted |
-| [0018](0018-clean-room-catalog-compiler.md) | A clean-room catalog compiler makes the app catalog on the PC; the cloud job keeps package catalogs and stays the oracle (built up to the opt-in producer) | Proposed |
+| [0018](0018-clean-room-catalog-compiler.md) | A clean-room catalog compiler makes the app catalog on the PC; the cloud job keeps package catalogs and stays the oracle (built, as an opt-in; the first of its two proof builds, build 21, has passed) | Proposed |

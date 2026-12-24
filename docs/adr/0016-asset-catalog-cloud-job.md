@@ -11,7 +11,7 @@ In the measured app (`docs/producer-matrix.md`) seven files are still made by a 
 
 That works for an app that has such a copy and whose catalogs did not change. A new app has no copy, and an app whose icon or whose package version changes has an out-of-date one. Nothing else in the IPA needs the Mac any more: build 17 has no storyboard, so `ibtool` is not needed either (row 10).
 
-winCode's own `Assets.car` writer is the clean-room track (PNG only for now; no open format description covers vector and packed renditions). It is separate and later. The maintainer decided on 2026-11-19 that a cloud job on a macOS runner is the first producer of these files. This record is its design.
+winCode's own compiler for asset catalogs is the clean-room track. It was separate and later when this was written, and has its own record since: ADR-0018, which also lists the open format descriptions and writers that exist. The maintainer decided on 2026-11-19 that a cloud job on a macOS runner is the first producer of these files. This record is its design.
 
 ## Decision
 
@@ -317,6 +317,7 @@ Build 18 is build 17 with the seven files of this job (the four package catalogs
 - Rows 7 to 9 of the matrix read "made by the cloud job" since rung 3 passed (build 18, section 14); row 9 (the loose PNGs) has `actool`'s own PNGs as the delivered form (section 10, decision 4). The storyboard needs nothing (row 10).
 - A new file contract (`wincode-assets.json`, `recipe.json`, `manifest.json`) and a private repository per user have to be kept. Each new Xcode build needs a new capture.
 - Not decided here: the `wincode` commands that compute the hash (on Windows, in WSL2: section 4), check the store, dispatch and download. They are a later part, as `build` was.
+- **Since ADR-0018,** an app that opts in gets its own catalog and the loose icon PNGs from winCode's catalog compiler when the catalog is in scope. Build 21 carried such files (2026-12-24). The job still makes every package catalog and every app catalog out of scope, and it is the oracle of compare mode.
 - Revisit when winCode's own `Assets.car` writer covers vector and packed renditions: the job then stays only as the oracle that the writer is checked against.
 
 ## Alternatives considered
