@@ -34,13 +34,13 @@ import 'lzfse_support.dart';
 import 'lzvn.dart';
 
 /// "bvx$": the end of a stream (`LZFSE_ENDOFSTREAM_BLOCK_MAGIC`, 0x24787662).
-const int _endOfStreamMagic = 0x24787662;
+const int lzfseEndOfStreamMagic = 0x24787662;
 
 /// "bvx-": a block of raw bytes (`LZFSE_UNCOMPRESSED_BLOCK_MAGIC`, 0x2d787662).
 const int _uncompressedMagic = 0x2d787662;
 
 /// "bvxn": a block compressed with LZVN (`LZFSE_COMPRESSEDLZVN_BLOCK_MAGIC`, 0x6e787662).
-const int _lzvnMagic = 0x6e787662;
+const int lzfseLzvnMagic = 0x6e787662;
 
 /// The most the reference writes as an uncompressed block: it checks `original_size < INT32_MAX`.
 const int _maxUncompressedBytes = 0x7ffffffe;
@@ -64,7 +64,7 @@ Uint8List lzfseEncodeUncompressed(Uint8List data) {
   view.setUint32(0, _uncompressedMagic, Endian.little);
   view.setUint32(4, data.length, Endian.little);
   out.setRange(8, 8 + data.length, data);
-  view.setUint32(8 + data.length, _endOfStreamMagic, Endian.little);
+  view.setUint32(8 + data.length, lzfseEndOfStreamMagic, Endian.little);
   return out;
 }
 
@@ -72,45 +72,47 @@ Uint8List lzfseEncodeUncompressed(Uint8List data) {
 const int _compressedV1Magic = 0x31787662;
 
 /// "bvx2": a block compressed with LZFSE, its frequency tables compressed (`LZFSE_COMPRESSEDV2_BLOCK_MAGIC`).
-const int _compressedV2Magic = 0x32787662;
+const int lzfseCompressedV2Magic = 0x32787662;
 
 // The symbols and the states of the four FSE streams of a block (lzfse_internal.h).
-const int _lSymbols = 20;
-const int _mSymbols = 20;
-const int _dSymbols = 64;
-const int _literalSymbols = 256;
-const int _lStates = 64;
-const int _mStates = 64;
-const int _dStates = 256;
-const int _literalStates = 1024;
+const int lzfseLSymbols = 20;
+const int lzfseMSymbols = 20;
+const int lzfseDSymbols = 64;
+const int lzfseLiteralSymbols = 256;
+const int lzfseLStates = 64;
+const int lzfseMStates = 64;
+const int lzfseDStates = 256;
+const int lzfseLiteralStates = 1024;
 
 /// The most matches a block holds, and the most literal bytes (four for each match).
-const int _matchesPerBlock = 10000;
-const int _literalsPerBlock = 4 * _matchesPerBlock;
+const int lzfseMatchesPerBlock = 10000;
+const int lzfseLiteralsPerBlock = 4 * lzfseMatchesPerBlock;
 
 /// The size of a `bvx1` header: 770 bytes of fields, and two bytes of padding at the end of the C structure.
 const int _v1HeaderSize = 772;
 
 /// L, M and D are each a base value that an FSE symbol gives, plus extra bits (`l_extra_bits` and the rest of
 /// lzfse_internal.h).
-const List<int> _lExtraBits = [
+const List<int> lzfseLExtraBits = [
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
   2, 3, 5, 8,
 ];
-const List<int> _lBase = [
+const List<int> lzfseLBase = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, //
   16, 20, 28, 60,
 ];
-const List<int> _mExtraBits = [
+const List<int> lzfseMExtraBits = [
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, //
   3, 5, 8, 11,
 ];
-const List<int> _mBase = [
+const List<int> lzfseMBase = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, //
   16, 24, 56, 312,
 ];
-final List<int> _dExtraBits = [for (var i = 0; i < _dSymbols; i++) i ~/ 4];
-const List<int> _dBase = [
+final List<int> lzfseDExtraBits = [
+  for (var i = 0; i < lzfseDSymbols; i++) i ~/ 4,
+];
+const List<int> lzfseDBase = [
   0, 1, 2, 3, 4, 6, 8, 10, 12, 16, //
   20, 24, 28, 36, 44, 52, 60, 76, 92, 108, //
   124, 156, 188, 220, 252, 316, 380, 444, 508, 636, //
@@ -198,10 +200,10 @@ _BlockHeader _readV1Header(ByteData view, int pos) {
     lState: view.getUint16(pos + 44, Endian.little),
     mState: view.getUint16(pos + 46, Endian.little),
     dState: view.getUint16(pos + 48, Endian.little),
-    lFreq: freqs(50, _lSymbols),
-    mFreq: freqs(90, _mSymbols),
-    dFreq: freqs(130, _dSymbols),
-    literalFreq: freqs(258, _literalSymbols),
+    lFreq: freqs(50, lzfseLSymbols),
+    mFreq: freqs(90, lzfseMSymbols),
+    dFreq: freqs(130, lzfseDSymbols),
+    literalFreq: freqs(258, lzfseLiteralSymbols),
   );
 }
 
@@ -214,7 +216,9 @@ _BlockHeader _readV2Header(Uint8List stream, ByteData view, int pos, int size) {
 
   // The frequencies of the four tables (L, M, D and the literals), one after the other, from a bit stream that must end
   // exactly with the header. A header of 32 bytes has none: every table is empty.
-  final freq = Uint16List(_lSymbols + _mSymbols + _dSymbols + _literalSymbols);
+  final freq = Uint16List(
+    lzfseLSymbols + lzfseMSymbols + lzfseDSymbols + lzfseLiteralSymbols,
+  );
   var at = pos + 32;
   final end = pos + size;
   if (at != end) {
@@ -262,16 +266,20 @@ _BlockHeader _readV2Header(Uint8List stream, ByteData view, int pos, int size) {
     lState: _field(v2, 32, 10),
     mState: _field(v2, 42, 10),
     dState: _field(v2, 52, 10),
-    lFreq: Uint16List.sublistView(freq, 0, _lSymbols),
-    mFreq: Uint16List.sublistView(freq, _lSymbols, _lSymbols + _mSymbols),
+    lFreq: Uint16List.sublistView(freq, 0, lzfseLSymbols),
+    mFreq: Uint16List.sublistView(
+      freq,
+      lzfseLSymbols,
+      lzfseLSymbols + lzfseMSymbols,
+    ),
     dFreq: Uint16List.sublistView(
       freq,
-      _lSymbols + _mSymbols,
-      _lSymbols + _mSymbols + _dSymbols,
+      lzfseLSymbols + lzfseMSymbols,
+      lzfseLSymbols + lzfseMSymbols + lzfseDSymbols,
     ),
     literalFreq: Uint16List.sublistView(
       freq,
-      _lSymbols + _mSymbols + _dSymbols,
+      lzfseLSymbols + lzfseMSymbols + lzfseDSymbols,
     ),
   );
 }
@@ -319,19 +327,34 @@ int _decodeFseBlock(
     );
   }
   // What lzfse_check_block_header_v1 requires.
-  if (h.literals > _literalsPerBlock ||
-      h.matches > _matchesPerBlock ||
-      h.literalStates.any((s) => s >= _literalStates) ||
-      h.lState >= _lStates ||
-      h.mState >= _mStates ||
-      h.dState >= _dStates) {
+  if (h.literals > lzfseLiteralsPerBlock ||
+      h.matches > lzfseMatchesPerBlock ||
+      h.literalStates.any((s) => s >= lzfseLiteralStates) ||
+      h.lState >= lzfseLStates ||
+      h.mState >= lzfseMStates ||
+      h.dState >= lzfseDStates) {
     throw lzfseError('a compressed block header with a value out of range');
   }
 
-  final literalDecoder = FseDecoder(_literalStates, h.literalFreq);
-  final lDecoder = FseValueDecoder(_lStates, h.lFreq, _lExtraBits, _lBase);
-  final mDecoder = FseValueDecoder(_mStates, h.mFreq, _mExtraBits, _mBase);
-  final dDecoder = FseValueDecoder(_dStates, h.dFreq, _dExtraBits, _dBase);
+  final literalDecoder = FseDecoder(lzfseLiteralStates, h.literalFreq);
+  final lDecoder = FseValueDecoder(
+    lzfseLStates,
+    h.lFreq,
+    lzfseLExtraBits,
+    lzfseLBase,
+  );
+  final mDecoder = FseValueDecoder(
+    lzfseMStates,
+    h.mFreq,
+    lzfseMExtraBits,
+    lzfseMBase,
+  );
+  final dDecoder = FseValueDecoder(
+    lzfseDStates,
+    h.dFreq,
+    lzfseDExtraBits,
+    lzfseDBase,
+  );
 
   // The literals: four interleaved streams, so a multiple of four of them is always decoded.
   final literals = Uint8List((h.literals + 3) & ~3);
@@ -416,7 +439,7 @@ Uint8List lzfseDecode(Uint8List stream, {int? maxOutputBytes}) {
     }
     final magic = view.getUint32(pos, Endian.little);
     switch (magic) {
-      case _endOfStreamMagic:
+      case lzfseEndOfStreamMagic:
         pos += 4;
         if (pos != stream.length) {
           throw lzfseError(
@@ -437,7 +460,7 @@ Uint8List lzfseDecode(Uint8List stream, {int? maxOutputBytes}) {
         }
         out.addBytes(stream, pos, count);
         pos += count;
-      case _lzvnMagic:
+      case lzfseLzvnMagic:
         // The header: the magic, the decoded size and the payload size, three 32-bit integers.
         if (pos + 12 > stream.length) {
           throw lzfseError('an LZVN block with a truncated header');
@@ -454,7 +477,7 @@ Uint8List lzfseDecode(Uint8List stream, {int? maxOutputBytes}) {
         pos += payloadBytes;
       case _compressedV1Magic:
         pos = _decodeFseBlock(stream, view, pos, false, out);
-      case _compressedV2Magic:
+      case lzfseCompressedV2Magic:
         pos = _decodeFseBlock(stream, view, pos, true, out);
       default:
         throw lzfseError(

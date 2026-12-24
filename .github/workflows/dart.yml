@@ -114,9 +114,9 @@ jobs:
 
   lzfse:
     # ADR-0018, section 4: the lzfse port against Apple's own code. Apple's lzfse is built from source at the pinned commit
-    # (its library and its command-line tool), and so is tool/lzfse_decode_once.c, which links the library. The tests then
-    # decode what Apple's encoder writes, and Apple's decoder decodes what the port writes, and a missing reference fails
-    # the job instead of skipping the tests.
+    # (its library and its command-line tool), and so are tool/lzfse_decode_once.c and tool/lzfse_encode_once.c, which link
+    # the library. The tests then compare the streams of the port's encoder with those of Apple's, byte for byte, and
+    # decode what Apple's encoder writes. A missing reference fails the job instead of skipping the tests.
     name: lzfse against Apple's C reference (Linux)
     runs-on: ubuntu-latest
     env:
@@ -135,12 +135,14 @@ jobs:
       - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
         with:
           sdk: 3.13.4
-      - name: build Apple's lzfse, and the one-shot decoder that links it
+      - name: build Apple's lzfse, and the one-shot decoder and encoder that link it
         run: |
           set -euo pipefail
           test "$(git -C lzfse rev-parse HEAD)" = "$LZFSE_COMMIT"
           make -C lzfse
-          cc -std=c99 -O1 -I lzfse/src wc/packages/wincode_core/tool/lzfse_decode_once.c lzfse/build/bin/liblzfse.a -o lzfse/build/bin/lzfse_decode_once
+          for tool in lzfse_decode_once lzfse_encode_once; do
+            cc -std=c99 -O1 -I lzfse/src "wc/packages/wincode_core/tool/$tool.c" lzfse/build/bin/liblzfse.a -o "lzfse/build/bin/$tool"
+          done
           ls -l lzfse/build/bin
       - name: pub get
         working-directory: wc/packages/wincode_core
@@ -150,6 +152,7 @@ jobs:
         env:
           WINCODE_LZFSE_REFERENCE: ${{ github.workspace }}/lzfse/build/bin/lzfse
           WINCODE_LZFSE_DECODE_ONCE: ${{ github.workspace }}/lzfse/build/bin/lzfse_decode_once
+          WINCODE_LZFSE_ENCODE_ONCE: ${{ github.workspace }}/lzfse/build/bin/lzfse_encode_once
           WINCODE_REQUIRE_LZFSE_REFERENCE: '1'
         run: dart test -r expanded test/lzfse_test.dart
 

@@ -1,11 +1,15 @@
-// The lzfse port (ADR-0018, step A), tested at its public functions: with what the format says, and against Apple's own
+// The lzfse port (ADR-0018, steps A and B), tested at its public functions: with what the format says, and against Apple's own
 // C reference, built from source (the "lzfse" job of dart.yml, Linux only: it sets WINCODE_LZFSE_REFERENCE to the built
 // `lzfse` tool and WINCODE_REQUIRE_LZFSE_REFERENCE to 1, so that a missing reference fails there instead of skipping).
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
+
+import '../tool/sample_catalogs.dart';
+import 'car_builder.dart';
 
 final String? _reference = Platform.environment['WINCODE_LZFSE_REFERENCE'];
 final bool _referenceRequired =
@@ -20,6 +24,17 @@ final String? _decodeOnce = Platform.environment['WINCODE_LZFSE_DECODE_ONCE'];
 final Object _skipWithoutDecodeOnce = _decodeOnce == null
     ? 'no built one-shot decoder: set WINCODE_LZFSE_DECODE_ONCE'
     : false;
+
+/// Another one (tool/lzfse_encode_once.c), that encodes into a buffer of the input's length plus 12 bytes, as the port
+/// does. Apple's tool gives its encoder another buffer, and the size of the buffer can change the stream.
+final String? _encodeOnce = Platform.environment['WINCODE_LZFSE_ENCODE_ONCE'];
+final Object _skipWithoutEncodeOnce = _encodeOnce == null
+    ? 'no built one-shot encoder: set WINCODE_LZFSE_ENCODE_ONCE'
+    : false;
+
+/// [_digest] over what Apple's library writes for [_encoderInputs].
+const _referenceDigest =
+    '236e8e8ae7f507f8d2bfe416fe4d11308abdb2828c97d2c8d3a265b37b3adb96';
 
 late Directory _scratch;
 
@@ -60,6 +75,17 @@ Uint8List? _referenceDecodeOnce(Uint8List stream) {
   }
 }
 
+/// Apple's encoder, with a buffer of [data].length + 12 bytes.
+Uint8List _referenceEncodeOnce(Uint8List data) {
+  final source = File('${_scratch.path}/raw')..writeAsBytesSync(data);
+  final target = File('${_scratch.path}/stream');
+  final done = Process.runSync(_encodeOnce!, [source.path, target.path]);
+  if (done.exitCode != 0) {
+    fail('the one-shot encoder failed (${done.exitCode}): ${done.stderr}');
+  }
+  return target.readAsBytesSync();
+}
+
 Uint8List _referenceEncode(Uint8List data) => _referenceRun('-encode', data)!;
 
 Uint8List? _referenceDecode(Uint8List stream) =>
@@ -70,7 +96,7 @@ void main() {
   tearDownAll(() => _scratch.deleteSync(recursive: true));
 
   test('a missing reference fails where CI asks for it', () {
-    if (_referenceRequired && _reference == null) {
+    if (_referenceRequired && (_reference == null || _encodeOnce == null)) {
       fail('WINCODE_REQUIRE_LZFSE_REFERENCE is 1 and no reference is built');
     }
   });
@@ -122,6 +148,163 @@ void main() {
       },
       skip: _skipWithoutReference,
     );
+  });
+
+  // The streams that Apple's library writes for these inputs, into a buffer of the input's length plus 12 bytes
+  // (tool/lzfse_encode_once.c). The other inputs are compared with the library itself, further down.
+  group('the encoder writes what Apple\'s library does', () {
+    for (final (what, input, stream) in [
+      ('nothing', <int>[], '6276782d0000000062767824'),
+      (
+        '7 bytes, which it does not try to compress',
+        'abcdefg'.codeUnits,
+        '6276782d070000006162636465666762767824',
+      ),
+      (
+        '8 bytes that LZVN does not make smaller',
+        [0, 1, 2, 3, 4, 5, 6, 7],
+        '6276782d08000000000102030405060762767824',
+      ),
+      (
+        'a text with repeats, in LZVN',
+        ('hello ' * 8).codeUnits,
+        '6276786e3000000015000000e668656c6c6f203806f00fe120060000000000000062767824',
+      ),
+      (
+        'a run of zeros, in LZVN',
+        List.filled(32, 0),
+        '6276786e2000000010000000680100f005e20000060000000000000062767824',
+      ),
+      (
+        '4,096 zeros, in an lzfse block',
+        List.filled(4096, 0),
+        '6276783200100000040000000003007000000000000c0050830000002490000ce7d75c030000005c03000000c04ff0937c0f'
+            '${'00' * 15}f0e803${'00' * 71}3456ff3f62767824',
+      ),
+    ]) {
+      test('for $what', () {
+        expect(_hex(lzfseEncode(Uint8List.fromList(input))), stream);
+      });
+    }
+
+    group('for inputs on both sides of every limit of its source:', () {
+      final inputs = _encoderInputs();
+      late final streams = inputs.map(
+        (what, input) => MapEntry(what, lzfseEncode(input)),
+      );
+      late final references = inputs.map(
+        (what, input) => MapEntry(what, _referenceEncodeOnce(input)),
+      );
+
+      test('the same streams, byte for byte', () {
+        for (final MapEntry(key: what, value: stream) in streams.entries) {
+          expect(
+            _firstDifference(stream, references[what]!),
+            isNull,
+            reason: what,
+          );
+        }
+      }, skip: _skipWithoutEncodeOnce);
+
+      // Without the library, the digest of what it writes stands in for it.
+      test('streams with the digest of the library\'s', () {
+        expect(_digest(streams.values), _referenceDigest);
+      });
+
+      test('that digest is of the library\'s streams', () {
+        expect(_digest(references.values), _referenceDigest);
+      }, skip: _skipWithoutEncodeOnce);
+
+      test('streams that the decoder reads back to their inputs', () {
+        for (final MapEntry(key: what, value: input) in inputs.entries) {
+          expect(
+            _firstDifference(lzfseDecode(streams[what]!), input),
+            isNull,
+            reason: what,
+          );
+        }
+      });
+
+      test('streams of bvx-, bvxn and bvx2 blocks, of which none is bvx1, and none longer than '
+          'its input plus 12 bytes', () {
+        final kinds = <String, int>{};
+        for (final MapEntry(key: what, value: input) in inputs.entries) {
+          final stream = streams[what]!;
+          final kind = String.fromCharCodes(stream.take(4));
+          kinds[kind] = (kinds[kind] ?? 0) + 1;
+          expect(
+            stream.length,
+            lessThanOrEqualTo(input.length + 12),
+            reason: what,
+          );
+        }
+        expect(kinds.keys, unorderedEquals(['bvx-', 'bvxn', 'bvx2']));
+      });
+    });
+  });
+
+  group('the streams of the sample catalogs', () {
+    // By what the file says of their image: grey or not, and opaque or not. One of each, since most icons are the same.
+    late final Map<(bool, bool), List<List<Uint8List>>> images;
+
+    setUpAll(() {
+      final found = <(bool, bool), Map<String, List<Uint8List>>>{};
+      for (final sample in sampleCatalogs) {
+        final car = sample.compileIn(
+          Directory('${_scratch.path}/${sample.name}'),
+        )['Assets.car'];
+        if (car == null) continue;
+        for (final [_, bytes] in CarParts(car).entries('RENDITIONS')) {
+          final parts = BitmapParts(bytes);
+          final (_, width, _, _, format, _) = parts.header;
+          if (width == 0) continue; // a colour, or the icon's list of sizes
+          final streams = parts.streams;
+          (found[(format == ' 8AG', parts.payload.$1 & 2 != 0)] ??= {})[_digest(
+                streams,
+              )] =
+              streams;
+        }
+      }
+      images = {
+        for (final MapEntry(:key, :value) in found.entries)
+          key: value.values.toList(),
+      };
+    });
+
+    test('are those that Apple\'s library writes for the same rows', () {
+      for (final image in images.values.expand((images) => images)) {
+        for (final stream in image) {
+          expect(
+            _firstDifference(stream, _referenceEncodeOnce(lzfseDecode(stream))),
+            isNull,
+          );
+        }
+      }
+    }, skip: _skipWithoutEncodeOnce);
+
+    // What compare mode has to load before build 22 (docs/formats/assets-car.md, section 12).
+    test('have every kind of block in every kind of image, a stream of several blocks, an image '
+        'with several kinds, and one stream without chunks', () {
+      String kind(Uint8List stream) => String.fromCharCodes(stream.take(4));
+      expect(
+        {
+          for (final MapEntry(:key, :value) in images.entries)
+            key: {for (final image in value) ...image.map(kind)},
+        },
+        {
+          for (final grey in [false, true])
+            for (final opaque in [false, true])
+              (grey, opaque): unorderedEquals(['bvx-', 'bvxn', 'bvx2']),
+        },
+      );
+      final all = images.values.expand((images) => images);
+      expect(
+        all.any((image) => image.any((stream) => _blocks(stream).length > 2)),
+        isTrue,
+      );
+      expect(all.any((image) => {...image.map(kind)}.length > 1), isTrue);
+      expect(all.any((image) => image.length == 1), isTrue);
+    });
   });
 
   group('the decoder, on uncompressed blocks', () {
@@ -1080,6 +1263,227 @@ List<Uint8List> _compressible(int limit) {
   }
   return out;
 }
+
+/// Inputs for the encoder. LZVN takes those under 4,096 bytes, and lzfse the others.
+Map<String, Uint8List> _encoderInputs() {
+  final out = <String, Uint8List>{};
+  // Every short length, and those around the limit between the two compressors.
+  for (final size in [
+    for (var i = 0; i <= 40; i++) i,
+    for (var i = 4088; i <= 4104; i++) i,
+  ]) {
+    out['$size zeros'] = Uint8List(size);
+    out['$size counting bytes'] = Uint8List.fromList([
+      for (var i = 0; i < size; i++) i & 0xFF,
+    ]);
+    out['$size bytes of noise'] = _bytes(size, seed: 70 + size);
+    out['$size bytes of three values'] = Uint8List.fromList([
+      for (final byte in _bytes(size, seed: 90 + size)) byte % 3,
+    ]);
+  }
+
+  // Matches of each length at each distance, with none to four literals before them, then runs of literals of each
+  // length. Of each list, some numbers are the last that one form holds, and some the first that it does not.
+  for (final distance in [1, 2, 8, 9, 1535, 1536, 1537, 2047, 2048]) {
+    for (final length in [
+      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 25, 26, 27, 33, 34, 35, 36, //
+      39, 40, 41, 280, 281, 282, 297, 298,
+    ]) {
+      out['LZVN: $length bytes from $distance back'] = _pieces([
+        (1, 1, 200), // a run, so that the whole gets smaller
+        (distance, distance, length),
+        for (var literals = 0; literals < 5; literals++)
+          (literals, distance, length),
+        (20, 7, 0),
+      ]);
+    }
+  }
+  for (final distance in [
+    1, 2, 3, 4, 59, 60, 1019, 1020, 16379, 16380, //
+    262138, 262139, 262140, 262141,
+  ]) {
+    for (final length in [3, 4, 5, 39, 40, 41, 2359, 2360, 4718, 4719]) {
+      out['lzfse: $length bytes from $distance back'] = _pieces([
+        (distance, distance, length),
+        for (var literals = 0; literals < 5; literals++)
+          (literals, distance, length),
+        (4100, 7, 0),
+      ]);
+    }
+  }
+  for (final length in [235899, 235900, 235901, 235908, 235909, 471801]) {
+    out['lzfse: a match of $length bytes'] = _pieces([
+      (3, 3, length),
+      (1, 2, 50),
+    ]);
+  }
+  for (final count in [
+    14, 15, 16, 17, 270, 271, 272, 273, 285, 286, 287, 288, //
+    398, 399, 400, 401, 402, 542, 543, 671, 672, 673, 814,
+  ]) {
+    out['LZVN: $count literals'] = _pieces([
+      (1, 1, 200),
+      (40, 30, 12),
+      (count, 50, 6),
+      (count, 60, 9),
+      (9, 1, 0),
+    ]);
+  }
+  for (final count in [
+    314, 315, 316, 629, 630, 631, 2518, 2519, 2520, 2521, 2522, 2835, //
+    2836, 5000,
+  ]) {
+    out['lzfse: $count literals'] = _pieces([
+      (4000, 3000, 12),
+      (count, 50, 9),
+      (count, 60, 41),
+      (9, 1, 0),
+    ]);
+  }
+
+  // Noise with an end that compresses, a little more each time: from where the output buffer is too short to where the
+  // compressed stream fits. The noise has several lengths, because what is left over at the end goes by fours.
+  for (final noise in [900, 901, 902, 903, 1003]) {
+    for (var zeros = 15; zeros < 55; zeros++) {
+      out['LZVN: $noise bytes of noise and $zeros zeros'] = Uint8List.fromList([
+        ..._bytes(noise, seed: 3),
+        ...Uint8List(zeros),
+      ]);
+    }
+  }
+  for (var zeros = 0; zeros < 1000; zeros += 10) {
+    out['lzfse: noise and $zeros zeros'] = Uint8List.fromList([
+      ..._bytes(8000, seed: 4),
+      ...Uint8List(zeros),
+    ]);
+  }
+  // The same in the second block, which a first one full of literals leaves little room.
+  for (var zeros = 0; zeros < 1000; zeros += 50) {
+    out['lzfse: a block of literals and $zeros zeros'] = Uint8List.fromList([
+      for (final byte in _bytes(40300, seed: 5)) byte % 240,
+      ...Uint8List(zeros),
+    ]);
+  }
+
+  // A block holds 39,984 literals: 126 times 315 of them, and 294.
+  for (final count in [39983, 39984, 39985, 39986]) {
+    out['lzfse: $count literals before a match'] = Uint8List.fromList([
+      ..._pieces([(count, 100, 50)]).map((byte) => byte % 240),
+      ...Uint8List(3000),
+    ]);
+  }
+
+  // Some rules decide only where rare matches meet. These seeds were searched for: without them a test run did not notice
+  // when the rule was broken.
+  for (final (seed, limit) in [
+    (501, 1000),
+    (5275, 1000),
+    (655, 4096),
+    (721, 4096),
+    (905, 4096),
+    (353, 40000),
+  ]) {
+    out['mix $seed of $limit'] = _mix(seed, limit);
+  }
+  for (final (seed, limit) in [
+    (29, 1000),
+    (61, 1000),
+    (4, 4096),
+    (396, 60000),
+  ]) {
+    out['tight mix $seed of $limit'] = _tight(seed, limit);
+  }
+  for (var seed = 1; seed <= 400; seed++) {
+    out['LZVN: mix $seed'] = _mix(seed, 4096);
+  }
+  for (var seed = 1; seed <= 200; seed++) {
+    out['lzfse: mix $seed'] = _mix(seed, 40000);
+  }
+  for (final (i, input) in _compressible(4095).indexed) {
+    out['compressible input $i'] = input;
+  }
+  return out..addAll(_large());
+}
+
+/// Up to [limit] bytes that begin with a run, and go on with literals and matches in any order. Half of their numbers are
+/// near a limit of the encoder's, and with few different bytes many matches overlap.
+Uint8List _mix(int seed, int limit) {
+  const counts = [3, 4, 10, 15, 16, 34, 40, 271, 315, 400, 542, 2359, 2520];
+  const distances = [1, 2, 60, 1020, 1536, 2048, 16380];
+  final rng = _Rng(seed);
+  int near(List<int> limits) =>
+      limits[rng.next(limits.length)] + rng.next(3) - 1;
+  final size = limit ~/ 2 + rng.next(limit ~/ 2);
+  final values = const [3, 16, 256, 256][rng.next(4)];
+  final out = List.filled(limit ~/ 16, 0, growable: true);
+  while (out.length < size) {
+    final literals = rng.next(2) == 0 ? rng.next(5) : near(counts);
+    for (var i = 0; i < literals; i++) {
+      out.add(rng.next(values));
+    }
+    final distance = rng.next(2) == 0
+        ? 1 + rng.next(out.length)
+        : near(distances).clamp(1, out.length);
+    final length = rng.next(2) == 0 ? 3 + rng.next(9) : near(counts);
+    for (var i = 0; i < length; i++) {
+      out.add(out[out.length - distance]);
+    }
+  }
+  return Uint8List.fromList(out.sublist(0, size));
+}
+
+/// Up to [limit] bytes of noise with a few short matches, so that the stream just fits its buffer, or just does not.
+Uint8List _tight(int seed, int limit) {
+  final rng = _Rng(seed);
+  final size = limit ~/ 4 + rng.next(limit * 3 ~/ 4);
+  final out = List.filled(1, 0, growable: true);
+  while (out.length < size) {
+    for (
+      var i = 20 + rng.next(rng.next(2) == 0 ? 300 : limit ~/ 4);
+      i > 0;
+      i--
+    ) {
+      out.add(rng.next(256));
+    }
+    final distance = 1 + rng.next(out.length);
+    for (var i = 3 + rng.next(rng.next(2) == 0 ? 8 : 40); i > 0; i--) {
+      out.add(out[out.length - distance]);
+    }
+  }
+  return Uint8List.fromList(out.sublist(0, size));
+}
+
+/// For each (literals, distance, length): that many bytes of noise, and then as many as [length] says from [distance]
+/// back.
+Uint8List _pieces(List<(int, int, int)> pieces) {
+  final out = <int>[];
+  for (final (i, (literals, distance, length)) in pieces.indexed) {
+    out.addAll(_bytes(literals, seed: 500 + i));
+    for (var k = 0; k < length; k++) {
+      out.add(out[out.length - distance]);
+    }
+  }
+  return Uint8List.fromList(out);
+}
+
+/// Where two lists of bytes differ first, or null. A matcher would take minutes over the long ones.
+String? _firstDifference(Uint8List actual, Uint8List expected) {
+  if (actual.length != expected.length) {
+    return '${actual.length} bytes, not ${expected.length}';
+  }
+  for (var i = 0; i < actual.length; i++) {
+    if (actual[i] != expected[i]) return 'other bytes from $i on';
+  }
+  return null;
+}
+
+/// The SHA-256 over the SHA-256s of [streams].
+String _digest(Iterable<Uint8List> streams) => sha256.convert([
+  for (final stream in streams) ...sha256.convert(stream).bytes,
+]).toString();
+
+String _hex(Uint8List bytes) =>
+    [for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0')].join();
 
 /// Deterministic bytes that no compressor can shrink: the top byte of a 64-bit linear congruential generator.
 Uint8List _bytes(int n, {required int seed}) {

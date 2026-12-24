@@ -3,6 +3,8 @@
 // written down from the spec a second time.
 import 'dart:typed_data';
 
+import 'package:wincode_core/wincode_core.dart' show lzfseDecode;
+
 List<int> le16(int v) => [v & 255, v >> 8 & 255];
 List<int> le32(int v) => [...le16(v), ...le16(v >> 16)];
 List<int> be16(int v) => le16(v).reversed.toList();
@@ -45,28 +47,35 @@ class BitmapParts {
   /// The payload's flags and compression, after `MLEC`.
   (int, int) get payload => (_u32(292), _u32(296));
 
-  /// Every stored row: from the chunks, or without them from the one stream that is the whole body, whose length the
-  /// payload's third number then gives. Either way the bytes are in uncompressed blocks: bvx-, the length, the bytes, bvx$.
-  List<int> get rows {
-    if (payload.$1 & 1 != 0) return [for (final (_, bytes) in chunks) ...bytes];
+  /// Every stored row.
+  List<int> get rows => [for (final stream in streams) ...lzfseDecode(stream)];
+
+  /// The lzfse streams: those of the chunks, or without chunks the one that is the whole body, whose length the payload's
+  /// third number then gives.
+  List<Uint8List> get streams {
+    if (payload.$1 & 1 != 0) return [for (final (_, s) in _chunks) s];
     if (304 + _u32(300) != bytes.length) throw StateError('not one stream');
-    return bytes.sublist(312, 312 + _u32(308));
+    return [Uint8List.fromList(bytes.sublist(304))];
   }
 
-  /// The chunks: how many rows each says it has, and the bytes of its one uncompressed block. None when the flag of
-  /// value 1 is not set.
-  late final List<(int, List<int>)> chunks = () {
-    final found = <(int, List<int>)>[];
+  /// The chunks: how many rows each says it has, and the bytes that its stream decodes to. None when the flag of value 1
+  /// is not set.
+  late final List<(int, List<int>)> chunks = [
+    for (final (rows, stream) in _chunks) (rows, lzfseDecode(stream)),
+  ];
+
+  late final List<(int, Uint8List)> _chunks = () {
+    final found = <(int, Uint8List)>[];
     if (payload.$1 & 1 == 0) return found;
     var at = 304;
     for (var i = 0; i < _u32(300); i++) {
-      // KCBC, 0, 0, the rows, the stream's length; then bvx-, the block's length, its bytes and bvx$.
+      // KCBC, 0, 0, the rows, the stream's length; then the stream.
       final stream = at + 20;
-      found.add((
-        _u32(at + 12),
-        bytes.sublist(stream + 8, stream + 8 + _u32(stream + 4)),
-      ));
       at = stream + _u32(at + 16);
+      found.add((
+        _u32(stream - 8),
+        Uint8List.fromList(bytes.sublist(stream, at)),
+      ));
     }
     if (at != bytes.length) throw StateError('the chunks end at $at');
     return found;

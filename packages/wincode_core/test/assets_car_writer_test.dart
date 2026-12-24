@@ -305,7 +305,16 @@ void main() {
         for (var y = from; y < from + 32; y++)
           for (var x = 0; x < 96; x++) ...[200 + (x + y) % 50, y, x, 255],
       ];
-      const payload = 16 + 3 * (20 + 12 + 32 * 384);
+      // The encoder is compared with Apple's own in lzfse_test.dart.
+      final streams = [
+        for (final from in [0, 32, 64])
+          lzfseEncode(Uint8List.fromList(rows(from))),
+      ];
+      for (final stream in streams) {
+        expect(stream.take(4), 'bvx2'.codeUnits);
+      }
+      final payload =
+          16 + streams.fold<int>(0, (sum, stream) => sum + 20 + stream.length);
       expect(car.entries('RENDITIONS'), [
         [
           le16s([0, 0, 2, 0, 0, 1, 85, 181]),
@@ -323,9 +332,7 @@ void main() {
             ...le32s([1007, 4, 384]),
             ...'MLEC'.codeUnits,
             ...le32s([3, 4, 3]), // opaque and in chunks; lzfse; three chunks
-            ...uncompressedChunk(32, rows(0)),
-            ...uncompressedChunk(32, rows(32)),
-            ...uncompressedChunk(32, rows(64)),
+            for (final stream in streams) ...chunk(32, stream),
           ],
         ],
       ]);
@@ -472,7 +479,15 @@ void main() {
           le32s([1, 0, 36, 8, -1, 1, 14, 1, 1, -1, -1, -1]),
         ],
       ]);
-      const payload = 16 + 12 + 32;
+      // What Apple's library makes of 32 zeros (tool/lzfse_encode_once.c): a block of LZVN, 32 raw bytes in 16.
+      final stream = [
+        ...'bvxn'.codeUnits,
+        ...le32s([32, 16]),
+        ...[0x68, 0x01, 0x00, 0xF0, 0x05, 0xE2, 0x00, 0x00],
+        ...[0x06, 0, 0, 0, 0, 0, 0, 0],
+        ...r'bvx$'.codeUnits,
+      ];
+      const payload = 16 + 32;
       expect(car.entries('RENDITIONS'), [
         for (final (scale, name) in [
           (1, 'LaunchImage.png'),
@@ -494,8 +509,8 @@ void main() {
               ...le32s([1006, 4, 1]),
               ...le32s([1007, 4, 32]),
               ...'MLEC'.codeUnits,
-              ...le32s([0, 4, 12 + 32]), // no flag; lzfse; the stream's length
-              ...uncompressedStream(zeros(32)),
+              ...le32s([0, 4, 32]), // no flag; lzfse; the stream's length
+              ...stream,
             ],
           ],
       ]);
@@ -982,9 +997,12 @@ void main() {
     });
 
     test('has the icon of 1,024 pixels, for each device', () {
-      const payload = 16 + 4 * (20 + 12) + 1024 * 4096;
       for (final at in [2, 4]) {
         final bytes = renditions[at][1];
+        final payload =
+            16 +
+            BitmapParts(bytes).streams
+                .fold<int>(0, (sum, stream) => sum + 20 + stream.length);
         expect(bytes.sublist(0, 304), [
           ...'ISTC'.codeUnits,
           ...le32s([1, 0, 1024, 1024, 100]),
@@ -1034,9 +1052,10 @@ void main() {
     });
 
     test('has the size of S1\'s, but for what its icons\' pixels take', () {
-      // S1's file has 29 blocks, and its variables at 168,256. Its two icons take 75,744 bytes each there, compressed,
-      // and here 184 + 104 + 4,194,448, which is a multiple of 16.
-      const variables = 168256 - 2 * 75744 + 2 * 4194736;
+      // S1's file has 29 blocks, and its variables at 168,256. Its two icons take 75,744 bytes each there. Here they are
+      // cut into other chunks, and their picture is another one. A block takes a multiple of 16 bytes.
+      final icon = car.entries('RENDITIONS')[2][1].length;
+      final variables = 168256 - 2 * 75744 + 2 * ((icon + 15) & ~15);
       expect(car.blockCount, 29);
       expect(car.variablesOffset, variables);
       expect(car.tableOffset, variables + 128);
