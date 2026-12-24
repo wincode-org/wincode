@@ -319,6 +319,41 @@ void main() {
     });
   });
 
+  // A file's own path can hold a word too, such as a framework named like the project's folder.
+  group('a word in the path of a file is masked', () {
+    PathLeakReport reportOf(String path, List<LeakWord> words) =>
+        check({path: file('a zebrafish b')}, words: words);
+
+    test('in any case, wherever it is', () {
+      final report = reportOf(
+        'Payload/A.app/ZebraFish.framework/zebrafish_ZEBRAFISH.txt',
+        [LeakWord(LeakKind.projectName, 'zebrafish')],
+      );
+      expect(
+        PathLeakException(report).message,
+        endsWith(
+          "\n  Payload/A.app/***.framework/***_***.txt: the project's folder name",
+        ),
+      );
+    });
+
+    test('whole, when one word is a part of another', () {
+      final report = reportOf('A.app/zebrafish-4217.txt', [
+        LeakWord(LeakKind.projectName, 'zebrafish'),
+        LeakWord(LeakKind.remoteName, 'zebrafish-4217'),
+      ]);
+      expect(report.findings.single.file, 'A.app/***.txt');
+    });
+
+    test('and other paths stay as they are', () {
+      final report = reportOf('A.app/x.y', [
+        LeakWord(LeakKind.listedWord, 'zebrafish'),
+        LeakWord(LeakKind.userName, 'x.z'),
+      ]);
+      expect(report.findings.single.file, 'A.app/x.y');
+    });
+  });
+
   group('requireNoPathLeaks', () {
     test('passes a clean report', () {
       requireNoPathLeaks(check({'f': file('clean')}));

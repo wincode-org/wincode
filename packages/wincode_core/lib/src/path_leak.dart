@@ -45,7 +45,7 @@ class LeakWord {
 class LeakFinding {
   const LeakFinding(this.file, this.kind, this.count);
 
-  /// The file as the caller named it, such as `Payload/Runner.app/Runner`.
+  /// The file as the caller named it, such as `Payload/Runner.app/Runner`, with `***` for each word that is in it.
   final String file;
   final LeakKind kind;
   final int count;
@@ -99,6 +99,8 @@ void requireNoPathLeaks(PathLeakReport report) {
 /// - **Words**, from [words]: each searched as it is, in UTF-8, in UTF-16 little endian and in UTF-16 big endian.
 ///
 /// ASCII letters are matched without regard to case; other characters exactly. Text inside compressed data is not seen.
+///
+/// A file's own path is not searched. A finding shows it without the words, since a file can be named after one.
 PathLeakReport checkPathLeaks(
   Iterable<String> files,
   Uint8List Function(String name) read, {
@@ -106,11 +108,20 @@ PathLeakReport checkPathLeaks(
   List<String> buildRoots = const [windowsBuildRoot, linuxBuildRoot],
 }) {
   final checker = _Checker(words, buildRoots);
+  // The longest first, so that a word that holds another is masked whole.
+  final texts = [for (final word in words) RegExp.escape(word.text.trim())]
+    ..sort((a, b) => b.length - a.length);
+  final private = RegExp(texts.join('|'), caseSensitive: false);
+  String shown(String file) =>
+      texts.isEmpty ? file : file.replaceAll(private, '***');
   final findings = <LeakFinding>[];
   final neutral = <String, int>{};
   for (final file in files) {
     final result = checker.scan(file, read(file));
-    findings.addAll(result.findings);
+    findings.addAll([
+      for (final f in result.findings)
+        LeakFinding(shown(file), f.kind, f.count),
+    ]);
     if (result.inBuildFolder > 0) neutral[file] = result.inBuildFolder;
   }
   return PathLeakReport(findings, neutral);
