@@ -1331,13 +1331,21 @@ void main() {
           at(1, offset, le32(3)),
           unsupported('the payload of "LaunchBackground": 3 at'),
         ),
-      // 33 ÷ 255 as a float64: of the whole numbers, only 1 was observed.
-      for (final component in [0.2, 33 / 255, double.nan, double.infinity])
+      // Section 10: a whole number is divided by 255, and not multiplied by 1 / 255, which gives another number for 33.
+      for (final component in [
+        ...[0.3, 33 * (1 / 255), 33.5 / 255, 256 / 255, -1 / 255],
+        ...[double.nan, double.infinity],
+      ])
         (
           'the component $component',
           at(1, 228, f64(component)),
           damaged('the payload of "LaunchBackground": $component'),
         ),
+      (
+        'an alpha that is a whole number divided by 255',
+        at(1, 252, f64(33 / 255)),
+        damaged('the payload of "LaunchBackground": ${33 / 255}'),
+      ),
 
       // A size list has the TLVs of a colour, and its payload at 212 too.
       ('another size list', sizes(212, [0]), damaged('no SISM')),
@@ -1374,11 +1382,13 @@ void main() {
       expect((colour.red, colour.green), (-0.5, 1.25));
     });
 
-    // Section 10, "As a whole number": 1 ÷ 255, which is not rounded to float32.
-    test('of the colour 1 ÷ 255 is reported as it is', () {
-      final car = readAssetsCar(at(1, 228, f64(1 / 255)));
-      final colour = car.assets[1].renditions.single as CarColour;
-      expect(colour.red, 1 / 255);
+    // Section 10, "As a whole number": the quotient, which is not rounded to float32.
+    test('of a colour that is a whole number ÷ 255 is reported as it is', () {
+      for (var number = 0; number <= 255; number++) {
+        final car = readAssetsCar(at(1, 228, f64(number / 255)));
+        final colour = car.assets[1].renditions.single as CarColour;
+        expect(colour.red, number / 255);
+      }
     });
 
     test('is read from one stream without chunks', () {

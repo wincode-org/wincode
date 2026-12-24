@@ -85,7 +85,7 @@ class CarBitmap extends CarRendition {
   final Uint8List pixels;
 }
 
-/// An sRGB colour. Each number is a float32, or 1 ÷ 255 as a float64 (section 10).
+/// An sRGB colour. Each number is a float32, or, but for the alpha, a whole number ÷ 255 as a float64 (section 10).
 class CarColour extends CarRendition {
   CarColour._(
     super.idiom,
@@ -413,7 +413,7 @@ CarRendition? _rendition(
     ..fixed(1) // srgb
     ..fixed(4); // the components
   final [red, green, blue, alpha] = [
-    for (var i = 0; i < 4; i++) payload.component(),
+    for (var i = 0; i < 4; i++) payload.component(isAlpha: i == 3),
   ];
   payload.end();
   return CarColour._(idiom, scale, red, green, blue, alpha);
@@ -800,12 +800,19 @@ class _Fields {
     }
   }
 
-  /// A component of a colour: a float32, or 1 ÷ 255, stored as a float64.
-  double component() {
+  /// A component of a colour, stored as a float64: a float32, or a whole number from 0 to 255 divided by 255, which an
+  /// alpha is not.
+  double component({required bool isAlpha}) {
     final value = ByteData.sublistView(take(8)).getFloat64(0, _endian);
-    if (!value.isFinite ||
-        value != 1 / 255 && Float32List.fromList([value]).single != value) {
-      _damaged('$what: $value, which is no float32');
+    final isFloat32 =
+        value.isFinite && Float32List.fromList([value]).single == value;
+    final isWhole =
+        !isAlpha &&
+        value >= 0 &&
+        value <= 1 &&
+        (value * 255).round() / 255 == value;
+    if (!isFloat32 && !isWhole) {
+      _damaged('$what: $value, which is no number that a colour stores');
     }
     return value;
   }

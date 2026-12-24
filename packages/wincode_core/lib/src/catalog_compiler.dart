@@ -60,8 +60,8 @@ final class CatalogOutOfScope extends CatalogResult {
 }
 
 /// The catalog is one that `actool` was observed to refuse too, so the build stops (section 1, "When the compiler stops the
-/// user"): the app's without the app icon set asked for, or with a single-size icon of 512 x 512 pixels, and any with a
-/// set whose `Contents.json` is cut off.
+/// user"): the app's without the app icon set asked for, or with a single-size icon that is square and of another size than
+/// 1024 x 1024 pixels, and any with a set whose `Contents.json` is cut off or has 0 bytes.
 final class CatalogMistake extends CatalogResult {
   CatalogMistake({
     required this.problem,
@@ -102,15 +102,13 @@ CatalogResult compileCatalog(
     :warnings,
     :notes,
     :iconMistake,
-    :cutOff,
+    :incomplete,
   ) = reader;
   // Whatever else is found, actool makes nothing of such a catalog.
-  if (cutOff.isNotEmpty) {
+  if (incomplete.isNotEmpty) {
     return CatalogMistake(
-      problem: cutOff.join('; '),
-      fix:
-          'restore each Contents.json that is named here, or write the rest of '
-          'it',
+      problem: incomplete.join('; '),
+      fix: 'restore each Contents.json that is named here, or write it in full',
       warnings: [...warnings, ...mistakes, ?iconMistake?.problem],
       notes: notes,
     );
@@ -121,7 +119,7 @@ CatalogResult compileCatalog(
         sets,
         deploymentTarget: deploymentTarget,
         // An icon at which actool stops is told of only when nothing else is out of scope.
-        iconSide: iconMistake == null ? carIconSide : _refusedIconSide,
+        checkIconSize: iconMistake == null,
       );
     } on CatalogOutOfScopeException catch (e) {
       outOfScope.add(e.reason);
@@ -191,9 +189,6 @@ PlistMap _iconKeys(String name, Set<String> devices) => {
   },
 };
 
-/// The side of the single-size icon at which `actool` was observed to stop (section 1).
-const _refusedIconSide = 512;
-
 const _contentsName = 'Contents.json';
 
 /// A file that macOS leaves in a folder. It changes nothing in the catalog's folder and in an image set's (section 1).
@@ -208,22 +203,60 @@ final _setFolder = RegExp(
 /// A colour component with a decimal point, as in `0.200`, `0.2` or `-0.100`. A minus zero is not read.
 final _decimal = RegExp(r'^(?!-0\.0+$)-?\d\.\d{1,3}$');
 
+/// An alpha, from `0.000` to `1.000`. No other number of digits was observed.
+final _alpha = RegExp(r'^(0\.\d{3}|1\.000)$');
+
+/// A colour component as a whole number, or as one in hexadecimal, of which only the first can be past 255.
+final _whole = RegExp(r'^(0|[1-9]\d{0,2}|0x[0-9A-F]{2})$');
+
 /// The number that a colour stores for [value], a component of its `Contents.json`, or null for a form that is not read
-/// (section 10, "The colour payload"). Where two rules fit what was observed, only the texts that were seen are read.
-double? _component(String name, Object? value) => switch ((name, value)) {
-  ('alpha', '1.000') => 1,
-  ('alpha', '0.500') => 0.5,
-  ('alpha', _) => null,
-  (_, '1') => 1 / 255, // not rounded to float32
-  (_, '255' || '0xFF') => 1,
-  (_, final String text) when _decimal.hasMatch(text) => Float32List.fromList([
-    double.parse(text),
-  ]).single,
-  _ => null,
-};
+/// (section 10, "The colour payload").
+double? _component(String name, Object? value) {
+  if (value is! String) return null;
+  if ((name == 'alpha' ? _alpha : _decimal).hasMatch(value)) {
+    return Float32List.fromList([double.parse(value)]).single;
+  }
+  if (name == 'alpha' || !_whole.hasMatch(value)) return null;
+  final number = int.parse(value);
+  // One division, which is not rounded to float32. A multiplication by 1 / 255 gives other numbers.
+  return number > 255 ? null : number / 255;
+}
+
+/// The forms that [_component] reads, for a message.
+String _componentForms(String name) => name == 'alpha'
+    ? '"0.000" to "1.000", with three digits after the point'
+    : 'a number such as "0.200", with one to three digits after the point, '
+          '"0" to "255", and "0x00" to "0xFF"';
 
 /// A file name that can lead out of its set folder, on Windows or elsewhere. No such name is ever looked up.
 final _outside = RegExp(r'[/\\:]|^\.\.?$');
+
+/// The one list of icon sizes that is read (section 1), that of Flutter's template, in its order: the idiom, the size and
+/// the scale of each image, and the side in pixels that they make.
+const _iconSizes = [
+  ('iphone', '20x20', '2x', 40),
+  ('iphone', '20x20', '3x', 60),
+  ('iphone', '29x29', '1x', 29),
+  ('iphone', '29x29', '2x', 58),
+  ('iphone', '29x29', '3x', 87),
+  ('iphone', '40x40', '2x', 80),
+  ('iphone', '40x40', '3x', 120),
+  ('iphone', '60x60', '2x', 120),
+  ('iphone', '60x60', '3x', 180),
+  ('ipad', '20x20', '1x', 20),
+  ('ipad', '20x20', '2x', 40),
+  ('ipad', '29x29', '1x', 29),
+  ('ipad', '29x29', '2x', 58),
+  ('ipad', '40x40', '1x', 40),
+  ('ipad', '40x40', '2x', 80),
+  ('ipad', '76x76', '1x', 76),
+  ('ipad', '76x76', '2x', 152),
+  ('ipad', '83.5x83.5', '2x', 167),
+  ('ios-marketing', '1024x1024', '1x', 1024),
+];
+
+/// The side at which `actool` only warns of the single-size icon of a set that was not asked for (section 2).
+const _warnedIconSide = 512;
 
 /// The values that the closed list has for keys that are in more than one kind of set.
 const _universal = {
@@ -244,8 +277,8 @@ class _CatalogReader {
   final warnings = <String>[];
   final notes = <String>[];
 
-  /// The sets whose `Contents.json` is cut off.
-  final cutOff = <String>[];
+  /// What is wrong with each set's `Contents.json` that is cut off or has 0 bytes.
+  final incomplete = <String>[];
 
   /// What `actool` refuses of the app icon set asked for: that it is not there, or the size of its icon, which is in [sets]
   /// all the same.
@@ -278,30 +311,7 @@ class _CatalogReader {
     if (!folder.endsWith('.xcassets')) {
       _refuse(_shown(folder), 'the folder is not named .xcassets');
     }
-    final entries = _entriesOf(catalog);
-    if (entries[_contentsName] case final File file) {
-      entries.remove(_contentsName);
-      final json = _readJson(file, _shown(_contentsName), isSet: false);
-      if (json != null) _object(_shown(_contentsName), json, const {});
-    }
-    if (entries[_finderFile] is File) entries.remove(_finderFile);
-    for (final MapEntry(key: name, value: entry) in entries.entries) {
-      final match = _setFolder.firstMatch(name);
-      if (entry is! Directory) {
-        _refuseEntry(name, entry);
-      } else if (match != null) {
-        _readSet(entry, name, name: match[1]!, type: match[2]!);
-      } else if (_isGroup(name)) {
-        _readGroup(entry, name);
-      } else {
-        _refuse(
-          _shown(name),
-          'only an .appiconset, an .imageset and a .colorset folder, and a '
-          'group folder of image sets without a point in its name, are on the '
-          'closed list',
-        );
-      }
-    }
+    _readFolder(catalog, '');
     if (appIcon case final name? when !hasAppIconSet(catalog, name)) {
       iconMistake = (
         problem: 'the catalog has no app icon set named ${_shown(name)}',
@@ -313,62 +323,67 @@ class _CatalogReader {
     _leaveOutIcons();
   }
 
-  /// Reads the group folder [folder] named [group]. Only image sets are known in one, which are stored as if they lay in the
-  /// catalog's folder (section 1). Any other set is read for its mistakes.
-  void _readGroup(Directory folder, String group) {
-    if (nameProblem(group) case final problem?) {
-      _refuse(_shown(group), 'the name of this group folder $problem');
-    }
+  /// Reads [folder], which is the catalog's folder, or a group folder, whose path in the catalog is [group] with a slash at
+  /// its end. The sets in a group folder are stored as if they lay in the catalog's folder (section 1).
+  void _readFolder(Directory folder, String group) {
+    final isGroup = group.isNotEmpty;
     final entries = _entriesOf(folder);
-    if (entries.isEmpty) {
-      _refuse(_shown(group), 'a group folder without an image set');
+    if (entries[_contentsName] case final File file) {
+      entries.remove(_contentsName);
+      final place = _shown('$group$_contentsName');
+      final json = _readJson(file, place, isSet: false);
+      if (json != null) _object(place, json, const {});
+      if (isGroup && json is Map && !json.containsKey('info')) {
+        _refuse(place, 'a group folder\'s Contents.json without an "info"');
+      }
     }
+    if (!isGroup && entries[_finderFile] is File) entries.remove(_finderFile);
     for (final MapEntry(key: name, value: entry) in entries.entries) {
-      final path = '$group/$name';
+      final path = '$group$name';
       final match = _setFolder.firstMatch(name);
-      if (name == _contentsName) {
-        _refuse(_shown(path), 'a group folder that has a Contents.json');
-      } else if (entry is! Directory) {
+      if (entry is! Directory) {
+        if (isGroup && entry is File && name.endsWith('.txt')) continue;
         _refuseEntry(path, entry);
-      } else {
-        if (match?[2] != 'imageset') {
+      } else if (match != null) {
+        if (isGroup && match[2] == 'appiconset') {
           _refuse(
             _shown(path),
-            'only image sets were observed in a group folder',
+            'an app icon set was not observed in a group folder',
           );
         }
-        if (match != null) {
-          _readSet(entry, path, name: match[1]!, type: match[2]!);
-        }
+        _readSet(entry, path, name: match[1]!, type: match[2]!);
+      } else if (_isGroup(name)) {
+        _readFolder(entry, '$path/');
+      } else {
+        _refuse(
+          _shown(path),
+          'only an .appiconset, an .imageset and a .colorset folder, and a '
+          'group folder without a point in its name, are on the closed list',
+        );
       }
     }
   }
 
-  /// Leaves out the app icon set that was not asked for (sections 1 and 2). It was observed beside the one asked for, and
-  /// alone in a package's catalog. No writer sees it, so its name is checked here.
+  /// Leaves out the app icon sets that were not asked for (section 2). In a package's catalog one was observed alone only. No
+  /// writer sees them, so their names are checked here.
   void _leaveOutIcons() {
-    if (_otherIcons.isEmpty) return;
-    final [name, ...more] = _otherIcons;
-    final shown = _shown('$name.appiconset');
-    if (more.isNotEmpty) {
-      _refuse(
-        _shown('${more.first}.appiconset'),
-        'an app icon set that was not asked for beside another one, $shown',
-      );
-    } else if (nameProblem(name) case final problem?) {
-      _refuse(shown, 'its name $problem');
-    } else if (sets.any((set) => set.name == name)) {
-      _refuse(shown, 'another set has this name');
-    } else if (appIcon == null && _setFolders > 1) {
-      _refuse(
-        shown,
-        'an app icon set in a catalog that is not the app\'s, where it was '
-        'observed alone only',
-      );
-    } else {
-      notes.add(
-        '$shown is left out: ${appIcon == null ? 'the catalog is not the app\'s' : 'the app icon is ${_shown(appIcon)}'}',
-      );
+    for (final name in _otherIcons) {
+      final shown = _shown('$name.appiconset');
+      if (nameProblem(name) case final problem?) {
+        _refuse(shown, 'its name $problem');
+      } else if (sets.any((set) => set is ColourSet && set.name == name)) {
+        _refuse(shown, 'a colour set has this name too');
+      } else if (appIcon == null && _setFolders > 1) {
+        _refuse(
+          shown,
+          'an app icon set in a catalog that is not the app\'s, where it was '
+          'observed alone only',
+        );
+      } else {
+        notes.add(
+          '$shown is left out: ${appIcon == null ? 'the catalog is not the app\'s' : 'the app icon is ${_shown(appIcon)}'}',
+        );
+      }
     }
   }
 
@@ -415,7 +430,8 @@ class _CatalogReader {
     }
     entries.forEach((file, entry) {
       if (type == 'imageset' && entry is File) {
-        if (file == _finderFile) return;
+        // actool warns about a .png, and not about the others (section 1).
+        if (file == _finderFile || file.endsWith('.PNG')) return;
         if (file.endsWith('.png')) {
           warnings.add(
             '${_shown('$path/$file')} is left out: no Contents.json names it',
@@ -442,34 +458,50 @@ class _CatalogReader {
     if (images.isEmpty) {
       _refuse(place, '"images" is not a list of at least one image');
     }
-    if (isIcon && images.length > 1) {
+    final isPerSize = isIcon && images.length > 1;
+    if (isPerSize && name == appIcon) {
       _refuse(
         place,
         'it has ${images.length} images, and only an app icon set of one image '
         'for every size is compiled yet',
       );
+    } else if (isPerSize && images.length != _iconSizes.length) {
+      _refuse(
+        place,
+        'it has ${images.length} images, and the one list of icon sizes that '
+        'is read, that of Flutter\'s template, has ${_iconSizes.length}',
+      );
     }
     final mistakesBefore = mistakes.length;
-    // The first slot that names each file, the file of each scale, and that of the one icon.
+    // The first slot that names each file, the file of each scale, that of the one icon, and those of a list of sizes.
     final slots = <String, String>{};
     final scales = <String, String?>{};
     String? iconFile;
+    final sized = <({String at, String file, int side})>[];
     for (final (i, image) in images.indexed) {
       final at = '$place, image ${i + 1}';
       final refusedBefore = outOfScope.length;
+      final iconSize = isPerSize ? _iconSizes.elementAtOrNull(i) : null;
       final slot = _object(
         at,
         image,
-        isIcon
-            ? const {
-                ..._universal,
-                'platform': {'ios'},
-                'size': {'1024x1024'},
-              }
-            : const {
-                ..._universal,
-                'scale': {'1x', '2x', '3x'},
-              },
+        switch (iconSize) {
+          (final idiom, final size, final scale, _) => {
+            'idiom': {idiom},
+            'size': {size},
+            'scale': {scale},
+            'filename': null,
+          },
+          _ when isIcon => const {
+            ..._universal,
+            'platform': {'ios'},
+            'size': {'1024x1024'},
+          },
+          _ => const {
+            ..._universal,
+            'scale': {'1x', '2x', '3x'},
+          },
+        },
         optional: 'filename',
         info: false,
       );
@@ -486,7 +518,10 @@ class _CatalogReader {
       // An image of another kind, such as a dark one or an icon for one size, is not held against these.
       if (outOfScope.length > refusedBefore) continue;
       if (isIcon) {
-        if (images.length == 1) iconFile = file as String?;
+        if (!isPerSize) iconFile = file as String?;
+        if ((iconSize, file) case ((_, _, _, final side), final String file)) {
+          sized.add((at: at, file: file, side: side));
+        }
         continue;
       }
       final scale = slot['scale']! as String;
@@ -497,14 +532,21 @@ class _CatalogReader {
           '${_shown(other)}',
         );
       } else if (scales.containsKey(scale)) {
-        _refuse(at, 'another image has the scale $scale too');
+        final only = other ?? file;
+        const twice = 'another image has the scale';
+        only == null
+            ? _refuse(at, '$twice $scale too')
+            : mistakes.add(
+                '$at: $twice $scale too, and only one of the two names a file, '
+                '${_shown(only)}',
+              );
       }
       scales[scale] = other ?? file as String?;
     }
 
-    // `.PNG` was observed in an image set only.
+    // `.PNG` was not observed in a list of icon sizes.
     bool isPng(String file) =>
-        file.endsWith('.png') || !isIcon && file.endsWith('.PNG');
+        file.endsWith('.png') || !isPerSize && file.endsWith('.PNG');
     final named = {
       for (final MapEntry(key: file, value: at) in slots.entries)
         if (_isFileName(at, file)) file: at,
@@ -555,18 +597,20 @@ class _CatalogReader {
       );
     }
     final icon = isIcon ? read[iconFile] : null;
-    if (icon != null) _checkIconSize(path, icon);
-    // Without the image of a mistake the set could look empty, and be refused for that.
-    if (mistakes.length > mistakesBefore) return;
-    if (isIcon && name != appIcon) {
-      if (icon == null) {
+    if (icon != null) _checkIconSize(path, icon, isAsked: name == appIcon);
+    for (final (:at, :file, :side) in sized) {
+      if (read[file]?.image case PngImage(:final width, :final height)
+          when width != side || height != side) {
         _refuse(
-          _shown(path),
-          'an app icon set that was not asked for, and that has no image',
+          at,
+          'the file ${_shown(file)} has $width x $height pixels, and this image '
+          'needs $side x $side',
         );
       }
-      return;
     }
+    // The limits are checked for the sets without a mistake (CatalogOutOfScope.reason).
+    if (mistakes.length > mistakesBefore) return;
+    if (isIcon && name != appIcon) return;
     sets.add(
       isIcon
           ? AppIconSet(name, icon)
@@ -577,22 +621,25 @@ class _CatalogReader {
     );
   }
 
-  /// Checks that [icon], the one of the set folder [path], has the size that a single-size icon needs. `actool` was seen to
-  /// stop at one other size (section 1).
-  void _checkIconSize(String path, CatalogImage icon) {
+  /// Checks that [icon], the one of the set folder [path], has the size that a single-size icon needs. In the set asked for,
+  /// `actool` was seen to stop at three other sizes, all square, and the compiler stops at every square one (section 1). In
+  /// another set it was seen to warn at one of them (section 2).
+  void _checkIconSize(String path, CatalogImage icon, {required bool isAsked}) {
     final PngImage(:width, :height) = icon.image;
     if (width == carIconSide && height == carIconSide) return;
     const size = '$carIconSide x $carIconSide';
     final problem =
         '${_shown('$path/${icon.fileName}')} has $width x $height pixels, and a '
         'single-size app icon has $size';
-    if (path == '$appIcon.appiconset' &&
-        width == _refusedIconSide &&
-        height == _refusedIconSide) {
+    if (isAsked && width == height) {
       iconMistake = (
         problem: problem,
         fix: 'put an icon of $size pixels in its place',
       );
+    } else if (!isAsked &&
+        width == _warnedIconSide &&
+        height == _warnedIconSide) {
+      warnings.add('$problem. This icon is not used');
     } else {
       mistakes.add(problem);
     }
@@ -658,9 +705,7 @@ class _CatalogReader {
             _refuse(
               place,
               'the component "$name" is ${_shown(values[name])}, and the forms '
-              'that are read are ${name == 'alpha' ? '"1.000" and "0.500"' : 'a '
-                        'number such as "0.200", with one to three digits '
-                        'after the point, and "1", "255" and "0xFF"'}',
+              'that are read are ${_componentForms(name)}',
             ),
     ];
     if (numbers case [
@@ -723,10 +768,14 @@ class _CatalogReader {
   }
 
   /// What the JSON file [file] holds, or null when it cannot be read. What is refused here can still be read further, for
-  /// the mistakes in it. What `actool` does with broken JSON was observed for a set only, and only for a file that is cut
-  /// off.
+  /// the mistakes in it. `actool` was seen to stop at broken JSON for a set only, and only at a file that is cut off or that
+  /// has 0 bytes.
   Object? _readJson(File file, String place, {required bool isSet}) {
     final bytes = file.readAsBytesSync();
+    if (isSet && bytes.isEmpty) {
+      incomplete.add('$place is empty');
+      return null;
+    }
     // Dart's decoder drops the byte order mark of UTF-8, and its parser all but the last of a key's values. Neither is
     // passed over here.
     if (bytes
@@ -758,7 +807,7 @@ class _CatalogReader {
       // The parser stops at the end of a text that is cut off, and before it at any other error.
       final offset = e.offset ?? 0;
       if (isSet && offset == text.length && text.trim().isNotEmpty) {
-        cutOff.add('$place ends before its JSON is complete');
+        incomplete.add('$place ends before its JSON is complete');
         return null;
       }
       final line = '\n'.allMatches(text.substring(0, offset)).length + 1;
@@ -786,21 +835,19 @@ Map<String, FileSystemEntity> _entriesOf(Directory folder) {
   };
 }
 
-/// Whether a folder of this [name] in the catalog's folder is a group folder.
+/// Whether a folder of this [name] that is no set folder is a group folder.
 bool _isGroup(String name) => !name.contains('.');
 
 /// Whether [catalog] has the app icon set [name], which can also be in a group folder. Upper and lower case count on every
 /// system.
-bool hasAppIconSet(Directory catalog, String name) {
-  final set = '$name.appiconset';
-  return _entriesOf(catalog).entries.any(
-    (entry) =>
-        entry.key == set ||
-        entry.value is Directory &&
-            _isGroup(entry.key) &&
-            _entriesOf(entry.value as Directory).containsKey(set),
-  );
-}
+bool hasAppIconSet(Directory catalog, String name) =>
+    _entriesOf(catalog).entries.any(
+      (entry) =>
+          entry.key == '$name.appiconset' ||
+          entry.value is Directory &&
+              _isGroup(entry.key) &&
+              hasAppIconSet(entry.value as Directory, name),
+    );
 
 /// [value] of a JSON file for a message: a text in quotes, with its control characters written out, and a list or an object
 /// without what it holds.

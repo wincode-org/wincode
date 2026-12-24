@@ -12,7 +12,7 @@ import 'catalog_compiler.dart';
 /// The version of the catalog compiler: a number of its own, raised whenever the compiler makes other bytes from the same
 /// input. The build manifest and the `Assets.car` name it. `test/catalog_compiler_version_test.dart` holds what this
 /// version makes.
-const catalogCompilerVersion = '2';
+const catalogCompilerVersion = '3';
 
 const _iconSetting = 'ASSETCATALOG_COMPILER_APPICON_NAME';
 

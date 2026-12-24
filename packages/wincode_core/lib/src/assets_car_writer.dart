@@ -180,17 +180,16 @@ String? nameProblem(String name) {
 /// sorted (section 3).
 ///
 /// Throws a [CatalogOutOfScopeException] for the first thing in them that the spec does not settle, whether or not they
-/// have something to store. [iconSide] is the side that an app icon has to have, in pixels.
+/// have something to store. With [checkIconSize] off, the app icon may have any size.
 List<CatalogSet> checkLimits(
   List<CatalogSet> sets, {
   required String deploymentTarget,
-  int iconSide = carIconSide,
+  bool checkIconSize = true,
 }) {
   final sorted = [...sets]..sort((a, b) => a.name.compareTo(b.name));
-  final allEmpty = sets.every(isEmptySet);
   if (!_isKnownTarget(deploymentTarget)) {
     throw CatalogOutOfScopeException(
-      'the deployment target "$deploymentTarget" is not one from 13.0 to 26.5, written as two numbers with a point',
+      'the deployment target "$deploymentTarget" is not one from 13.0 to 26.5, written as one, two or three numbers with points between them',
     );
   }
   final names = sets.where((set) => !isEmptySet(set)).length;
@@ -214,17 +213,12 @@ List<CatalogSet> checkLimits(
     void checkImage(CatalogImage file) {
       final name = '"${_shown(file.fileName)}"';
       checkName('the file name $name', file.fileName);
-      final PngImage(:width, :height, :opaque) = file.image;
+      final PngImage(:width, :height, :onlyGrey, :knownAsGrey) = file.image;
       final grey = _storedGrey(file.image);
-      if (grey && !file.image.grey) {
-        // Two forms are known: RGB, and RGBA with a pixel that is not solid.
-        if (!file.image.plainColour || opaque && file.image.hasAlpha) {
-          refuse(
-            '$name is a colour image with only grey pixels, in a form that was not observed',
-          );
-        }
-      } else if (!grey && file.image.visiblyGrey) {
-        refuse('the only pixels of $name that are not grey are fully clear');
+      if (grey && !file.image.grey && !knownAsGrey) {
+        refuse(
+          '${onlyGrey ? '$name is a colour image with only grey pixels' : 'the only pixels of $name that are not grey are fully clear'}, in a form that is not on the closed list',
+        );
       }
       pixelBytes += carRowBytes(width, grey: grey) * height;
       if (pixelBytes > _mostPixelBytes) {
@@ -241,23 +235,16 @@ List<CatalogSet> checkLimits(
       if (icon != null) refuse('an app icon set beside "$icon"');
       icon = set.name;
     }
-    if (isEmptySet(set)) {
-      if (allEmpty) continue;
-      // Section 2: beside colour sets alone, an app icon set without an image adds nothing.
-      if (set is AppIconSet && sets.every((s) => s == set || s is ColourSet)) {
-        continue;
-      }
-      refuse('it has no image, and other sets have something to store');
-    }
+    if (isEmptySet(set)) continue; // it adds nothing (section 2)
     switch (set) {
       case AppIconSet():
         final icon = set.icon!;
         checkImage(icon);
         final PngImage(:width, :height) = icon.image;
-        if (width != iconSide || height != iconSide) {
+        if (checkIconSize && (width != carIconSide || height != carIconSide)) {
           refuse(
-            '"${icon.fileName}" is $width x $height pixels, not $iconSide '
-            'x $iconSide',
+            '"${icon.fileName}" is $width x $height pixels, not $carIconSide '
+            'x $carIconSide',
           );
         }
       case ImageSet(:final images):
@@ -271,19 +258,23 @@ List<CatalogSet> checkLimits(
   return sorted;
 }
 
-/// Whether [target] is from 13.0 to 26.5, written as two whole numbers with a point between them (section 1).
+/// One, two or three whole numbers with points between them, without leading zeros.
+final _target = RegExp(r'^[1-9]\d*(\.(0|[1-9]\d*)){0,2}$');
+
+/// Whether [target] is from 13.0 to 26.5 (section 1). A number that it does not have counts as 0.
 bool _isKnownTarget(String target) {
-  final match = RegExp(r'^([1-9]\d*)\.(0|[1-9]\d*)$').firstMatch(target);
-  final (major, minor) = (
-    int.tryParse(match?[1] ?? ''),
-    int.tryParse(match?[2] ?? ''),
-  );
-  if (major == null || minor == null) return false;
-  return major >= 13 && (major < 26 || major == 26 && minor <= 5);
+  if (!_target.hasMatch(target)) return false;
+  final [major, minor, patch, ...] = [
+    ...target.split('.').map(int.tryParse),
+    ...[0, 0],
+  ];
+  if (major == null || minor == null || patch == null) return false;
+  return major >= 13 &&
+      (major < 26 || major == 26 && (minor < 5 || minor == 5 && patch == 0));
 }
 
-/// Whether [image] is stored as grey (section 1): a grey file, and a colour one with only grey pixels.
-bool _storedGrey(PngImage image) => image.grey || image.onlyGrey;
+/// Whether [image] is stored as grey (section 1): a grey file, and a colour one whose every pixel is grey or fully clear.
+bool _storedGrey(PngImage image) => image.grey || image.visiblyGrey;
 
 final _control = RegExp(r'[\x00-\x1F\x7F]');
 
