@@ -19,9 +19,10 @@ Available commands:
   doctor      Check the setup, or a Mach-O binary against the SDK or a reference build.
   init        Write wincode.yaml for the Flutter project in this folder.
   preflight   Check the signed IPA and App Store Connect before an upload. Read-only.
+  ship        Build, sign, check and upload one app, in one command (ADR-0019).
   sign        Sign the IPA for the App Store with zsign (in WSL2 on Windows, directly on Linux), and check the result (ADR-0013, phase 3a).
   status      Show the state of the app's latest uploads in App Store Connect. Read-only.
-  upload      Upload the signed IPA to App Store Connect and wait for its processing (ADR-0013, phase 4). The only command that writes to Apple.
+  upload      Upload the signed IPA to App Store Connect and wait for its processing (ADR-0013, phase 4). Only this command, and ship through it, writes to Apple.
 
 Run "wincode help <command>" for more information about a command.
 Global options go before or after the command.
@@ -30,10 +31,10 @@ Exit codes:
   0   done
   1   failed: a check found a problem, an input is wrong, or Apple or GitHub refused the work
   64  usage error, or not implemented yet
-  65  upload: Apple took the IPA and then failed its processing
+  65  upload or ship: Apple took the IPA and then failed its processing
   69  a tool, the SDK or the network is missing
   70  a bug in winCode
-  75  upload or build: Apple had not finished processing, or the run was still going, when winCode stopped waiting (--timeout)
+  75  upload, build or ship: Apple had not finished processing, or the run was still going, when winCode stopped waiting (--timeout)
   77  Apple or GitHub refused the credentials
   78  wincode.yaml or an environment variable is wrong
 
@@ -57,11 +58,11 @@ Usage: wincode build [--app <name>]
     --build-name=<x.y.z>       The version (CFBundleShortVersionString), for this build only. Without it: build_name in wincode.yaml, else pubspec.yaml's version at the ref.
     --build-number=<n|auto>    The build number, or auto: one above the highest that App Store Connect and the last day's runs of the app know. Without it: auto for a file of apps, and pubspec.yaml's number at the ref for a flat file.
     --allow-public             Build in a public repository, whose artifacts anyone with a GitHub account can download until they expire. winCode deletes the artifact as soon as it has downloaded and checked it.
+    --lane=<mac|pc>            Who makes the IPA: mac, a GitHub macOS runner with Xcode, or pc, this PC with no Mac (ADR-0017). Without it: lane: in wincode.yaml, else mac.
+                               [mac, pc]
     --timeout=<minutes>        How long to wait for the run, from the dispatch: a number of minutes, such as 60, or of seconds with an s. When it passes, the exit code is 75 and the run goes on: this ends the wait, never the run.
                                (defaults to "60")
 -y, --yes                      Start the run without asking. Needed in CI, with --json or --events, and without a terminal.
-    --lane=<mac|pc>            Who makes the IPA: mac, a GitHub macOS runner with Xcode, or pc, this PC with no Mac (ADR-0017). Without it: lane: in wincode.yaml, else mac.
-                               [mac, pc]
     --run=<id>                 Start nothing: wait for this run, which an earlier wincode build started, then download and check its IPA. Cannot be combined with --ref, --build-name or --build-number: the run has them.
 
 Run "wincode help" to see global options.
@@ -123,6 +124,37 @@ Usage: wincode preflight [<signed .ipa>]
 
 Run "wincode help" to see global options.
 
+$ wincode help ship
+Build, sign, check and upload one app, in one command (ADR-0019).
+
+ship runs these steps, each as its own command does it, and stops at the first that fails:
+  1. checks: the settings, the keys, the profile, the certificate, App Store Connect with the build number, and zsign, so that none of them fails after a long build;
+  2. build: wincode build, on GitHub (--lane mac, which checks the build number itself) or on this PC (--lane pc);
+  3. sign: wincode sign, which verifies every signature;
+  4. store: wincode doctor --store on the signed IPA, in the pc lane;
+  5. upload: wincode upload, which runs preflight and the signature checks again, shows what it will send, and asks you to type the name of the app.
+
+Only the IPA of this run is uploaded, never an older signed.ipa. After a failure, ship says which step failed and which command to run next: a build that was made is kept, and does not have to be made again.
+
+In the cloud Mac lane, ship also asks before it starts a run, as build does. --yes answers both questions, and without a terminal, in CI or with --json or --events, --yes is required.
+
+--dry-run sends nothing and starts nothing, so it builds and signs nothing: it checks what this PC can check, and says what each step would do.
+
+The exit code is that of the step that failed.
+
+Usage: wincode ship [--app <name>]
+-h, --help                     Print this usage information.
+    --events                   Write progress as JSON lines on stdout, one event each as it happens, and the result as the last line: the object that --json prints, with "event": "result". The messages for people go to stderr. The question needs --yes, as with --json. Cannot be combined with --json.
+    --ref=<branch or tag>      Build this branch or tag instead of the @<ref> of workflow: in wincode.yaml. A commit SHA is refused: GitHub starts a workflow on a branch or a tag.
+    --build-name=<x.y.z>       The version (CFBundleShortVersionString), for this build only. Without it: build_name in wincode.yaml, else pubspec.yaml's version at the ref.
+    --build-number=<n|auto>    The build number, or auto: one above the highest that App Store Connect and the last day's runs of the app know. Without it: auto for a file of apps, and pubspec.yaml's number at the ref for a flat file.
+    --allow-public             Build in a public repository, whose artifacts anyone with a GitHub account can download until they expire. winCode deletes the artifact as soon as it has downloaded and checked it.
+    --lane=<mac|pc>            Who makes the IPA: mac, a GitHub macOS runner with Xcode, or pc, this PC with no Mac (ADR-0017). Without it: lane: in wincode.yaml, else mac.
+                               [mac, pc]
+-y, --yes                      Ask nothing: neither whether to start a run on GitHub, nor for the name of the app before the upload. Needed in CI, with --json or --events, and without a terminal.
+
+Run "wincode help" to see global options.
+
 $ wincode help sign
 Sign the IPA for the App Store with zsign (in WSL2 on Windows, directly on Linux), and check the result (ADR-0013, phase 3a).
 
@@ -147,7 +179,7 @@ Usage: wincode status
 Run "wincode help" to see global options.
 
 $ wincode help upload
-Upload the signed IPA to App Store Connect and wait for its processing (ADR-0013, phase 4). The only command that writes to Apple.
+Upload the signed IPA to App Store Connect and wait for its processing (ADR-0013, phase 4). Only this command, and ship through it, writes to Apple.
 
 Every check runs first, and one that fails stops the command before a single upload request: the IPA (signed.ipa in the output folder by default) must be signed, its signatures must verify against the profile in wincode.yaml and a distribution certificate that App Store Connect lists, and its build number must be above every build the app has. Then it prints what it will send and asks you to type the name of the app (the bundle ID for a file without names); --yes skips that, and without a terminal, in CI or with --json, --yes is required.
 

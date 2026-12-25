@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'build.dart' show BuildPlan;
+import 'build.dart' show BuildChecker, BuildPlan;
 import 'build_artifact.dart';
 import 'build_number.dart';
 import 'config.dart';
 import 'events.dart';
 import 'failure.dart';
 import 'github.dart';
-import 'preflight.dart' show Finding;
+import 'preflight.dart' show Finding, jsonOf, writeFindings, writeSummary;
 import 'redact.dart';
 
 /// The wait for a run when `--timeout` is not given (ADR-0015, section 4), counted from the dispatch.
@@ -57,6 +57,120 @@ const buildConfirmationRequired = WincodeException(
       'run wincode build --dry-run to read the plan, wincode doctor --build to make the checks, then run it in a '
       'terminal, or give --yes. Nothing was started.',
 );
+
+/// `wincode build` in the cloud Mac lane, from the checks of [checker] to the IPA, for `build` itself and for
+/// `wincode ship`. It writes the checks, the plan and the outcome to [report], and gives every finding and the object of
+/// `--json`.
+///
+/// With [dry], the plan and the dispatch request are printed and nothing is sent. With [collecting], the run of that id,
+/// which an earlier build started, is followed instead of a new one. Without [yes], the person is asked before a run
+/// starts. [canAsk] says whether there is anyone to ask about Ctrl-C.
+Future<({List<Finding> findings, Map<String, Object?> json})> macBuild(
+  BuildChecker checker, {
+  required bool dry,
+  required bool yes,
+  required bool canAsk,
+  required Duration timeout,
+  required Duration pollInterval,
+  required Future<void> Function(Duration) sleep,
+  required StringSink report,
+  required StringSink progress,
+  required Stream<ProcessSignal> Function() signals,
+  required Future<String?> Function() readAnswer,
+  int? collecting,
+}) async {
+  final config = checker.config;
+  final events = checker.events;
+  final List<Finding> findings;
+  final BuildPlan plan;
+  GithubClient? client;
+  int? workflowId;
+  var request = const <String>[];
+  if (dry) {
+    final result = checker.dryRun();
+    findings = result.report.findings;
+    plan = result.report.plan;
+    request = result.request;
+  } else {
+    final result = collecting == null
+        ? await checker.check()
+        : await checker.collect();
+    findings = result.findings;
+    plan = result.plan;
+    client = result.client;
+    workflowId = result.workflowId;
+  }
+  final failed = findings.any((f) => f.status == 'FAIL');
+  if (!failed) {
+    // The plan of a run that is collected is the run's own: it holds the little that its name says.
+    if (collecting == null) events?.emit('plan', plan.toEvent());
+    if (dry) {
+      findings.add(
+        const Finding.info(
+          'dry-run',
+          'dry run: nothing was sent, and nothing was started',
+        ),
+      );
+    }
+  }
+  writeFindings(findings, report);
+  final written = findings.length;
+  if (!failed && collecting == null) {
+    report
+      ..writeln()
+      ..writeAll(plan.lines(), '\n')
+      ..writeln();
+    request.forEach(report.writeln);
+  }
+  BuildRun? build;
+  if (!failed && !dry) {
+    build = BuildRun(
+      config: config,
+      plan: plan,
+      client: client!,
+      findings: findings,
+      redactor: checker.redactor,
+      clock: checker.clock,
+      sleep: sleep,
+      report: report,
+      progress: progress,
+      signals: signals(),
+      readAnswer: readAnswer,
+      canAsk: canAsk,
+      timeout: timeout,
+      pollInterval: pollInterval,
+      cleanup: plan.private == false && checker.options.allowPublic,
+      events: events,
+    );
+    if (collecting == null) {
+      await build.start(yes: yes);
+    } else {
+      await build.collect(collecting, workflowId: workflowId!);
+    }
+    writeFindings(findings.sublist(written), report);
+  }
+  writeSummary(findings, report, command: 'build');
+  return (
+    findings: findings,
+    json: {
+      ...jsonOf(findings, command: 'build', app: config.name),
+      'repository': plan.repository,
+      'workflow': plan.workflow,
+      'ref': plan.ref,
+      'commit': plan.commit,
+      'requestId': plan.requestId,
+      'runId': build?.runId,
+      'runUrl': build?.runUrl,
+      'conclusion': build?.conclusion,
+      'buildName': plan.buildName,
+      'buildNumber': plan.buildNumber,
+      'ipa': build?.ipa,
+      'minutes': build?.minutes,
+      'plan': plan.toJson(),
+      if (dry) ...{'dryRun': true, 'request': request},
+    },
+  );
+}
 
 /// Reads the lines of standard input as they come, for a question that a signal can also answer. The blocking
 /// `readLineSync` cannot be raced against a second Ctrl-C. A standard input that cannot be read throws an

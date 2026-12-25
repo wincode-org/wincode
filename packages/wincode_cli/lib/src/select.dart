@@ -34,6 +34,7 @@ const writesOf = {
   'sign': 'writes a signed IPA',
   'upload':
       'uploads to Apple, and an upload that was sent cannot be taken back',
+  'ship': 'builds, signs and uploads to Apple, and an upload that was sent cannot be taken back',
   'build': 'starts a run on a paid macOS runner',
   'init': 'writes the settings of the apps',
 };

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,7 +9,6 @@ import 'config.dart';
 import 'credentials.dart';
 import 'events.dart';
 import 'failure.dart';
-import 'init.dart' show ReadLine;
 import 'preflight.dart';
 import 'redact.dart';
 import 'sign.dart';
@@ -82,8 +82,9 @@ class Uploader {
   /// Where the checks, the plan and each step are written.
   final StringSink report;
 
-  /// Reads the answer to the confirmation. Needed unless the run has `--yes`.
-  final ReadLine? readLine;
+  /// Reads the answer to the confirmation. Needed unless the run has `--yes`. `wincode ship` gives the reader that its
+  /// build asks with, which does not block: standard input cannot be read in both ways.
+  final FutureOr<String?> Function()? readLine;
 
   /// How long to wait for Apple's processing result after the commit, and how often to ask.
   final Duration timeout;
@@ -280,7 +281,7 @@ class Uploader {
       );
       final String? answer;
       try {
-        answer = readLine?.call()?.trim();
+        answer = (await readLine?.call())?.trim();
       } on IOException {
         // A terminal that cannot be read is no terminal.
         report.writeln();

@@ -128,8 +128,25 @@ class Preflight {
   /// Runs every check, and returns what each found, in the order of the report.
   Future<List<Finding>> check() async {
     _registerIds();
+    final (build, ipaFindings) = _checkIpa(clock().toUtc());
+    return [...await _withoutIpa(build), ...ipaFindings, ..._profileLink()];
+  }
+
+  /// The checks of [check] that need no IPA, for `wincode ship` before it builds one. [build] is the number that the
+  /// build will have; null when the build itself finds it and compares it, as the cloud Mac lane does.
+  Future<List<Finding>> checkBeforeBuild(String? build) async {
+    _registerIds();
+    return [
+      for (final f in await _withoutIpa(build))
+        if (build != null || f.check != 'build-number' || f.status != 'INFO') f,
+      ..._profileLink(),
+    ];
+  }
+
+  /// Where the keys and the profile lie, App Store Connect, and the profile: everything but the IPA, whose build number
+  /// is [build].
+  Future<List<Finding>> _withoutIpa(String? build) async {
     final now = clock().toUtc();
-    final (build, ipaFindings) = _checkIpa(now);
     final (location, key, profileRefused) = await _locate(dryRun: false);
     const notChecked = Finding.info(
       'app-store-connect',
@@ -153,8 +170,7 @@ class Preflight {
           ..add(notChecked);
       }
     }
-    final local = _localProfile(now, refused: profileRefused);
-    return [...location, ...asc, local, ...ipaFindings, ..._profileLink()];
+    return [...location, ...asc, _localProfile(now, refused: profileRefused)];
   }
 
   /// What `--dry-run` prints: the GET requests that [check] sends, in the order and form of `asc_preflight.py

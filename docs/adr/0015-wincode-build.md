@@ -72,7 +72,7 @@ It also takes the global options of ADR-0013: `--config`, `--json`, `--redact`, 
 | B. `wincode ship` now | It is ADR-0008's name for the lane | The same problems, plus a design of its own: a plan of the three steps before anything starts, one confirmation up front, a record so that a second run resumes after the failed step instead of building again, events across the steps, and a mapping of exit codes. ADR-0013 (section 9) waits until each step works, and `build` does not exist yet |
 | **C. Neither: the caller chains the steps** (chosen) | Each step keeps its exit code, its object and its confirmation. A calling tool already runs one step at a time (ADR-0014, section 7) | Three commands to type, or one shell line |
 
-**C is chosen,** and there is no `ship` for now (section 14). The steps hand over through the app's output folder: `build` writes `unsigned.ipa`, which `sign` reads by default, and `sign` writes `signed.ipa`, which `upload` reads.
+**C is chosen,** and there is no `ship` for now (section 14). (Amended by ADR-0019, 2026-12-25: `wincode ship` exists, with the confirmation just before the upload and no record to resume from.) The steps hand over through the app's output folder: `build` writes `unsigned.ipa`, which `sign` reads by default, and `sign` writes `signed.ipa`, which `upload` reads.
 
 ```sh
 wincode build --app alpha --yes && wincode sign --app alpha && wincode upload --app alpha
@@ -843,7 +843,7 @@ The results:
 ### 14. Out of scope, and the review's decisions
 
 Out of scope:
-- `ship` and `--then`, for now (section 1);
+- `ship` (ADR-0019 since) and `--then`, for now (section 1);
 - `--all` for `build`;
 - GitHub Enterprise Server (section 5);
 - a Flutter project that is not at the repository's root.
@@ -858,7 +858,7 @@ The first draft asked the maintainer eleven questions. The answers are decisions
 7. **Updating the workflow:** `init --workflow`, only when the user runs it, shows the diff and writes with a `.bak` (section 8).
 8. **The wait:** 60 minutes by default for `--timeout`, and winCode never cancels a run on its own (section 4).
 9. **Cost:** in minutes only (section 7).
-10. **`ship`:** not for now (section 1).
+10. **`ship`:** not for now (section 1). Decided since in ADR-0019.
 11. **The question before a build:** y/N; `upload` keeps the typed app name (section 7).
 
 The review also added the Flutter and Xcode versions from the project (section 2) and the `auto` default (section 3). No question is left open.

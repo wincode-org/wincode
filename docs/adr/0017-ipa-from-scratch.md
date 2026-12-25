@@ -363,7 +363,7 @@ Not added: Dart defines. Neither proof app needs them. An app that does is not c
 
 `lane` in `wincode.yaml` is `mac` or `pc`, per app, and `mac` when absent. `--lane` on the command line wins. `build --lane pc` states the licence risk of the plan ("Licence and account risk") each time it runs.
 
-There is still no `ship` command, for the reasons of ADR-0015 (section 1): a chain needs its own plan, one confirmation, a record to resume from, and one mapping of exit codes. When it is designed, `ship` is these three steps, and its `--lane` is `build`'s.
+There is still no `ship` command, for the reasons of ADR-0015 (section 1): a chain needs its own plan, one confirmation, a record to resume from, and one mapping of exit codes. When it is designed, `ship` is these three steps, and its `--lane` is `build`'s. (Designed since: ADR-0019.)
 
 ## 4. The neutral build folder, and the path-leak check
 
@@ -670,7 +670,7 @@ The commands that plan, start and fetch the asset job (left open by ADR-0016) ar
 
 Made on 2026-12-13, on the first draft of this record, each as recommended in it or with the change named.
 
-1. **The lane's name:** `--lane pc` and `lane: pc`, with `mac` the default. The plan writes the pure lane as `wincode ship` with no option; `ship` stays undesigned (section 3).
+1. **The lane's name:** `--lane pc` and `lane: pc`, with `mac` the default. The plan writes the pure lane as `wincode ship` with no option; `ship` stays undesigned (section 3; ADR-0019 since).
 2. **The sample's plugins,** as section 5 proposes: its sources are public, and its runs are in the private test repository.
 3. **Stop S2:** Xcode's build of the sample, once, as the standing reference.
 4. **The folder names:** `C:\build` and `/var/tmp/build` for the proof, because the byte comparison with build 17 needs them. After step 2 they move to a name that winCode owns, in a pull request of its own (section 4).
@@ -715,4 +715,4 @@ Still open, and each one blocks `pc` as a default lane (section 6):
 - **Downloading the engine from the storage URL ourselves.** A downloader and a source for the expected hash, where the app's Flutter SDK already fetches it and names the engine.
 - **Turning the private scripts into options of themselves.** They are shell and Python around one app; a user's PC has neither (ADR-0013).
 - **The template app's Xcode build as a stand-in reference for every app.** Another plugin set gives differences that mean nothing.
-- **`ship` now.** ADR-0015's reasons still hold.
+- **`ship` now.** ADR-0015's reasons still hold. (ADR-0019 decided it later.)

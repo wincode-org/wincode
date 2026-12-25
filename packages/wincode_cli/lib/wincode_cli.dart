@@ -20,6 +20,7 @@ import 'src/init.dart';
 import 'src/preflight.dart';
 import 'src/redact.dart';
 import 'src/select.dart';
+import 'src/ship.dart';
 import 'src/sign.dart';
 import 'src/store.dart';
 import 'src/upload.dart';
@@ -112,7 +113,8 @@ const _planned = [
 /// [platform] (default: `Platform.operatingSystem`), [pollInterval] (default: 30 s, how often `upload` asks Apple for
 /// the state of the processing and `build` asks GitHub for the state of the run), [sleep] (default: waits), [interrupts]
 /// (default: Ctrl-C, and SIGTERM where there is one) and [answer] (default: the next line of standard input, which a
-/// signal can also answer; the question of `build`) are there for tests.
+/// signal can also answer; the questions of `build` and `ship`) and [pcBuild] (default: the build of the pc lane) are
+/// there for tests.
 Future<int> runWincode(
   List<String> args,
   StringSink out,
@@ -131,13 +133,11 @@ Future<int> runWincode(
   Future<void> Function(Duration)? sleep,
   Stream<ProcessSignal> Function()? interrupts,
   Future<String?> Function()? answer,
+  PcBuild pcBuild = pcBuildFindings,
 }) async {
   environment ??= Platform.environment;
-  zsign ??= zsignRunnerFor(
-    platform ?? Platform.operatingSystem,
-    environment: environment,
-    runTool: run,
-  );
+  platform ??= Platform.operatingSystem;
+  zsign ??= zsignRunnerFor(platform, environment: environment, runTool: run);
   // A terminal whose line mode cannot be read is no terminal: asking there would end in "The handle is invalid".
   final atTerminal = terminal ?? stdinIsTerminal();
   // A usage error comes before the arguments are parsed, so the flags can only be looked up in the list itself.
@@ -178,6 +178,7 @@ Future<int> runWincode(
       pollInterval,
       sleep ?? Future<void>.delayed,
       interrupts ?? systemInterrupts,
+      pcBuild,
     ),
     _Preflight(
       out,
@@ -219,6 +220,24 @@ Future<int> runWincode(
       readLine ?? stdin.readLineSync,
       atTerminal,
       pollInterval,
+    ),
+    _Ship(
+      out,
+      err,
+      environment,
+      redactor,
+      clock ?? DateTime.now,
+      connect,
+      connectGithub,
+      run,
+      zsign,
+      answer,
+      atTerminal,
+      pollInterval,
+      sleep ?? Future<void>.delayed,
+      interrupts ?? systemInterrupts,
+      pcBuild,
+      platform == 'windows',
     ),
   );
   var command = '';
@@ -297,6 +316,7 @@ class _Wincode extends CommandRunner<int> {
     _Init init,
     _Sign sign,
     _Upload upload,
+    _Ship ship,
   ) : super(
         'wincode',
         'Build, sign and upload Flutter iOS apps from Windows.',
@@ -351,6 +371,7 @@ class _Wincode extends CommandRunner<int> {
     addCommand(init);
     addCommand(sign);
     addCommand(upload);
+    addCommand(ship);
   }
 
   final StringSink out;
@@ -363,10 +384,10 @@ Exit codes:
   0   done
   1   failed: a check found a problem, an input is wrong, or Apple or GitHub refused the work
   64  usage error, or not implemented yet
-  65  upload: Apple took the IPA and then failed its processing
+  65  upload or ship: Apple took the IPA and then failed its processing
   69  a tool, the SDK or the network is missing
   70  a bug in winCode
-  75  upload or build: Apple had not finished processing, or the run was still going, when winCode stopped waiting (--timeout)
+  75  upload, build or ship: Apple had not finished processing, or the run was still going, when winCode stopped waiting (--timeout)
   77  Apple or GitHub refused the credentials
   78  wincode.yaml or an environment variable is wrong''';
 
@@ -392,6 +413,96 @@ abstract class _Command extends Command<int> {
         'object that --json prints, with "event": "result". The messages for people go to stderr.'
         '${asks ? ' The question needs --yes, as with --json.' : ''} Cannot be combined with --json.',
   );
+
+  /// Adds the options that say what to build, and where: those of `build` that `ship` takes too.
+  void addBuildOptions() => argParser
+    ..addOption(
+      'ref',
+      valueHelp: 'branch or tag',
+      help:
+          'Build this branch or tag instead of the @<ref> of workflow: in wincode.yaml. A commit SHA is refused: GitHub '
+          'starts a workflow on a branch or a tag.',
+    )
+    ..addOption(
+      'build-name',
+      valueHelp: 'x.y.z',
+      help:
+          'The version (CFBundleShortVersionString), for this build only. Without it: build_name in wincode.yaml, '
+          "else pubspec.yaml's version at the ref.",
+    )
+    ..addOption(
+      'build-number',
+      valueHelp: 'n|auto',
+      help:
+          'The build number, or auto: one above the highest that App Store Connect and the last day\'s runs of the app '
+          "know. Without it: auto for a file of apps, and pubspec.yaml's number at the ref for a flat file.",
+    )
+    ..addFlag(
+      'allow-public',
+      negatable: false,
+      help:
+          'Build in a public repository, whose artifacts anyone with a GitHub account can download until they expire. '
+          'winCode deletes the artifact as soon as it has downloaded and checked it.',
+    )
+    ..addOption(
+      'lane',
+      allowed: ['mac', 'pc'],
+      valueHelp: 'mac|pc',
+      help:
+          'Who makes the IPA: mac, a GitHub macOS runner with Xcode, or pc, this PC with no Mac (ADR-0017). Without it: '
+          'lane: in wincode.yaml, else mac.',
+    );
+
+  /// What [addBuildOptions] gave, checked.
+  BuildOptions buildOptions() {
+    final ref = argResults!.option('ref');
+    if (ref != null) {
+      if (RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(ref)) {
+        throw const WincodeException(
+          ExitCode.usage,
+          'ref-is-commit',
+          '--ref names a commit, and GitHub starts a workflow on a branch or a tag',
+          why: 'a dispatch takes a ref, which is a branch or a tag, and runs the workflow file as it is at the tip of it.',
+          next:
+              'give the branch or tag that points to the commit, or push one.',
+        );
+      }
+      if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._/+-]{0,254}$').hasMatch(ref)) {
+        usageException(
+          '--ref is a branch or tag name: letters, digits, ., _, -, + and /, starting with a letter or digit.',
+        );
+      }
+    }
+    final version = argResults!.option('build-name');
+    if (version != null && !isDottedNumber(version)) {
+      usageException(
+        '--build-name is one to three whole numbers joined by dots, such as 2.4.0.',
+      );
+    }
+    final number = argResults!.option('build-number');
+    if (number != null && number != 'auto' && !isDottedNumber(number)) {
+      usageException(
+        '--build-number is a number such as 58 (or 1.2.3), or auto.',
+      );
+    }
+    return BuildOptions(
+      ref: ref,
+      buildName: version,
+      buildNumber: number,
+      allowPublic: argResults!.flag('allow-public'),
+    );
+  }
+
+  /// Refuses the options in [names] in the pc lane, which has no use for them.
+  void refuseMacOptions(List<String> names) {
+    for (final option in names) {
+      if (argResults!.wasParsed(option)) {
+        usageException(
+          '--$option is for the cloud Mac lane: --lane pc builds the checked-out commit on this PC.',
+        );
+      }
+    }
+  }
 
   /// Whether `--events` was given. Only a command that called [addEventsFlag] may ask.
   bool get eventsOutput => argResults!.flag('events');
@@ -1220,8 +1331,7 @@ class _Upload extends _Command {
 
   @override
   final description =
-      'Upload the signed IPA to App Store Connect and wait for its processing (ADR-0013, phase 4). The only command that '
-      'writes to Apple.\n\n'
+      'Upload the signed IPA to App Store Connect and wait for its processing (ADR-0013, phase 4). Only this command, and ship through it, writes to Apple.\n\n'
       'Every check runs first, and one that fails stops the command before a single upload request: the IPA (signed.ipa '
       'in the output folder by default) must be signed, its signatures must verify against the profile in wincode.yaml '
       'and a distribution certificate that App Store Connect lists, and its build number must be above every build the '
@@ -1322,37 +1432,11 @@ class _Build extends _Command {
     this.pollInterval,
     this.sleep,
     this.interrupts,
+    this.pcBuild,
   ) {
     addEventsFlag();
+    addBuildOptions();
     argParser
-      ..addOption(
-        'ref',
-        valueHelp: 'branch or tag',
-        help:
-            'Build this branch or tag instead of the @<ref> of workflow: in wincode.yaml. A commit SHA is refused: GitHub '
-            'starts a workflow on a branch or a tag.',
-      )
-      ..addOption(
-        'build-name',
-        valueHelp: 'x.y.z',
-        help:
-            'The version (CFBundleShortVersionString), for this build only. Without it: build_name in wincode.yaml, '
-            "else pubspec.yaml's version at the ref.",
-      )
-      ..addOption(
-        'build-number',
-        valueHelp: 'n|auto',
-        help:
-            'The build number, or auto: one above the highest that App Store Connect and the last day\'s runs of the app '
-            "know. Without it: auto for a file of apps, and pubspec.yaml's number at the ref for a flat file.",
-      )
-      ..addFlag(
-        'allow-public',
-        negatable: false,
-        help:
-            'Build in a public repository, whose artifacts anyone with a GitHub account can download until they expire. '
-            'winCode deletes the artifact as soon as it has downloaded and checked it.',
-      )
       ..addOption(
         'timeout',
         valueHelp: 'minutes',
@@ -1366,14 +1450,6 @@ class _Build extends _Command {
         abbr: 'y',
         negatable: false,
         help: 'Start the run without asking. Needed in CI, with --json or --events, and without a terminal.',
-      )
-      ..addOption(
-        'lane',
-        allowed: ['mac', 'pc'],
-        valueHelp: 'mac|pc',
-        help:
-            'Who makes the IPA: mac, a GitHub macOS runner with Xcode, or pc, this PC with no Mac (ADR-0017). Without it: '
-            'lane: in wincode.yaml, else mac.',
       )
       ..addOption(
         'run',
@@ -1394,13 +1470,7 @@ class _Build extends _Command {
 
   /// `--lane pc`: the IPA made on this PC (ADR-0017). Nothing is started elsewhere, so nothing is asked.
   Future<int> _runPc(WincodeConfig app) async {
-    for (final option in ['ref', 'run', 'allow-public']) {
-      if (argResults!.wasParsed(option)) {
-        usageException(
-          '--$option is for the cloud Mac lane: --lane pc builds the checked-out commit on this PC.',
-        );
-      }
-    }
+    refuseMacOptions(['ref', 'run', 'allow-public']);
     if (globalResults!.flag('dry-run')) {
       usageException(
         '--dry-run is for the cloud Mac lane: --lane pc starts nothing that costs, and has no plan to print.',
@@ -1411,7 +1481,7 @@ class _Build extends _Command {
         '--events is not written by --lane pc yet: use --json, or no option.',
       );
     }
-    final findings = await pcBuildFindings(
+    final findings = await pcBuild(
       app,
       buildName: argResults!.option('build-name'),
       buildNumber: argResults!.option('build-number'),
@@ -1438,6 +1508,7 @@ class _Build extends _Command {
   final Duration pollInterval;
   final Future<void> Function(Duration) sleep;
   final Stream<ProcessSignal> Function() interrupts;
+  final PcBuild pcBuild;
 
   @override
   final name = 'build';
@@ -1482,7 +1553,7 @@ class _Build extends _Command {
       refuseAll(name, writesOf[name]!);
     }
     checkEventsOption();
-    final options = _options();
+    final options = buildOptions();
     final collecting = _runId();
     final dry = globalResults!.flag('dry-run');
     if (collecting != null) {
@@ -1534,92 +1605,20 @@ class _Build extends _Command {
       log: globalResults!.flag('verbose') ? err.writeln : null,
       events: events,
     );
-    final List<Finding> findings;
-    final BuildPlan plan;
-    GithubClient? client;
-    int? workflowId;
-    var request = const <String>[];
-    if (dry) {
-      final result = checker.dryRun();
-      findings = result.report.findings;
-      plan = result.report.plan;
-      request = result.request;
-    } else {
-      final result = collecting == null
-          ? await checker.check()
-          : await checker.collect();
-      findings = result.findings;
-      plan = result.plan;
-      client = result.client;
-      workflowId = result.workflowId;
-    }
-    final failed = findings.any((f) => f.status == 'FAIL');
-    if (!failed) {
-      // The plan of a run that is collected is the run's own: it holds the little that its name says.
-      if (collecting == null) events?.emit('plan', plan.toEvent());
-      if (dry) {
-        findings.add(
-          const Finding.info(
-            'dry-run',
-            'dry run: nothing was sent, and nothing was started',
-          ),
-        );
-      }
-    }
-    writeFindings(findings, report);
-    final written = findings.length;
-    if (!failed && collecting == null) {
-      report
-        ..writeln()
-        ..writeAll(plan.lines(), '\n')
-        ..writeln();
-      request.forEach(report.writeln);
-    }
-    BuildRun? build;
-    if (!failed && !dry) {
-      build = BuildRun(
-        config: app,
-        plan: plan,
-        client: client!,
-        findings: findings,
-        redactor: redactor,
-        clock: clock,
-        sleep: sleep,
-        report: report,
-        progress: err,
-        signals: interrupts(),
-        readAnswer: answer ?? stdinLines(),
-        canAsk: canAsk,
-        timeout: timeout,
-        pollInterval: pollInterval,
-        cleanup: plan.private == false && options.allowPublic,
-        events: events,
-      );
-      if (collecting == null) {
-        await build.start(yes: yes);
-      } else {
-        await build.collect(collecting, workflowId: workflowId!);
-      }
-      writeFindings(findings.sublist(written), report);
-    }
-    writeSummary(findings, report, command: name);
-    final result = {
-      ...jsonOf(findings, command: name, app: app.name),
-      'repository': plan.repository,
-      'workflow': plan.workflow,
-      'ref': plan.ref,
-      'commit': plan.commit,
-      'requestId': plan.requestId,
-      'runId': build?.runId,
-      'runUrl': build?.runUrl,
-      'conclusion': build?.conclusion,
-      'buildName': plan.buildName,
-      'buildNumber': plan.buildNumber,
-      'ipa': build?.ipa,
-      'minutes': build?.minutes,
-      'plan': plan.toJson(),
-      if (dry) ...{'dryRun': true, 'request': request},
-    };
+    final (:findings, json: result) = await macBuild(
+      checker,
+      dry: dry,
+      yes: yes,
+      canAsk: canAsk,
+      collecting: collecting,
+      timeout: timeout,
+      pollInterval: pollInterval,
+      sleep: sleep,
+      report: report,
+      progress: err,
+      signals: interrupts,
+      readAnswer: answer ?? stdinLines(),
+    );
     if (jsonOutput) {
       out.writeln(jsonEncode(result));
     }
@@ -1639,45 +1638,181 @@ class _Build extends _Command {
     }
     return id;
   }
+}
 
-  /// The options of the command line, checked.
-  BuildOptions _options() {
-    final ref = argResults!.option('ref');
-    if (ref != null) {
-      if (RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(ref)) {
-        throw const WincodeException(
-          ExitCode.usage,
-          'ref-is-commit',
-          '--ref names a commit, and GitHub starts a workflow on a branch or a tag',
-          why: 'a dispatch takes a ref, which is a branch or a tag, and runs the workflow file as it is at the tip of it.',
-          next:
-              'give the branch or tag that points to the commit, or push one.',
-        );
-      }
-      if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._/+-]{0,254}$').hasMatch(ref)) {
-        usageException(
-          '--ref is a branch or tag name: letters, digits, ., _, -, + and /, starting with a letter or digit.',
-        );
-      }
-    }
-    final name = argResults!.option('build-name');
-    if (name != null && !isDottedNumber(name)) {
-      usageException(
-        '--build-name is one to three whole numbers joined by dots, such as 2.4.0.',
-      );
-    }
-    final number = argResults!.option('build-number');
-    if (number != null && number != 'auto' && !isDottedNumber(number)) {
-      usageException(
-        '--build-number is a number such as 58 (or 1.2.3), or auto.',
-      );
-    }
-    return BuildOptions(
-      ref: ref,
-      buildName: name,
-      buildNumber: number,
-      allowPublic: argResults!.flag('allow-public'),
+class _Ship extends _Command {
+  _Ship(
+    super.out,
+    this.err,
+    this.environment,
+    this.redactor,
+    this.clock,
+    this.connect,
+    this.connectGithub,
+    this.runProcess,
+    this.zsign,
+    this.answer,
+    this.terminal,
+    this.pollInterval,
+    this.sleep,
+    this.interrupts,
+    this.pcBuild,
+    this.isWindows,
+  ) {
+    addEventsFlag(asks: true);
+    addBuildOptions();
+    argParser.addFlag(
+      'yes',
+      abbr: 'y',
+      negatable: false,
+      help:
+          'Ask nothing: neither whether to start a run on GitHub, nor for the name of the app before the upload. '
+          'Needed in CI, with --json or --events, and without a terminal.',
     );
+  }
+
+  final StringSink err;
+  final Map<String, String> environment;
+  final Redactor redactor;
+  final DateTime Function() clock;
+  final AscConnect connect;
+  final GithubConnect connectGithub;
+  final RunProcess runProcess;
+  final ZsignRunner zsign;
+  final Future<String?> Function()? answer;
+  final bool terminal;
+  final Duration pollInterval;
+  final Future<void> Function(Duration) sleep;
+  final Stream<ProcessSignal> Function() interrupts;
+  final PcBuild pcBuild;
+  final bool isWindows;
+
+  @override
+  final name = 'ship';
+
+  @override
+  final description =
+      'Build, sign, check and upload one app, in one command (ADR-0019).\n\n'
+      'ship runs these steps, each as its own command does it, and stops at the first that fails:\n'
+      '  1. checks: the settings, the keys, the profile, the certificate, App Store Connect with the build number, and '
+      'zsign, so that none of them fails after a long build;\n'
+      '  2. build: wincode build, on GitHub (--lane mac, which checks the build number itself) or on this PC (--lane '
+      'pc);\n'
+      '  3. sign: wincode sign, which verifies every signature;\n'
+      '  4. store: wincode doctor --store on the signed IPA, in the pc lane;\n'
+      '  5. upload: wincode upload, which runs preflight and the signature checks again, shows what it will send, and '
+      'asks you to type the name of the app.\n\n'
+      'Only the IPA of this run is uploaded, never an older signed.ipa. After a failure, ship says which step failed '
+      'and which command to run next: a build that was made is kept, and does not have to be made again.\n\n'
+      'In the cloud Mac lane, ship also asks before it starts a run, as build does. --yes answers both questions, and '
+      'without a terminal, in CI or with --json or --events, --yes is required.\n\n'
+      '--dry-run sends nothing and starts nothing, so it builds and signs nothing: it checks what this PC can check, '
+      'and says what each step would do.\n\n'
+      'The exit code is that of the step that failed.';
+
+  @override
+  String get invocation => 'wincode ship [--app <name>]';
+
+  @override
+  bool get takesArguments => false;
+
+  /// Those of the options in [names] that were given, as they are typed in a command.
+  String _given(List<String> names) => [
+    for (final name in names)
+      for (final results in [globalResults!, argResults!])
+        if (results.options.contains(name) && results.wasParsed(name))
+          switch (results[name]) {
+            final String value =>
+              ' --$name ${value.contains(' ') ? '"$value"' : value}',
+            _ => ' --$name',
+          },
+  ].join();
+
+  @override
+  Future<int> run() async {
+    if (globalResults!.flag('all')) {
+      refuseAll(name, writesOf[name]!);
+    }
+    checkEventsOption();
+    final options = buildOptions();
+    final path = globalResults!.option('config')!;
+    redactor.hide(path, '<wincode.yaml>');
+    final settings = loadSettings(path, redactor: redactor);
+    final app = selectApps(
+      settings,
+      path: path,
+      app: globalResults!.option('app'),
+      all: false,
+      readOnly: false,
+      redactor: redactor,
+    ).single;
+    final lane = argResults!.option('lane') ?? app.lane;
+    if (lane == 'pc') refuseMacOptions(['ref', 'allow-public']);
+    final dryRun = globalResults!.flag('dry-run');
+    final yes = argResults!.flag('yes');
+    final canAsk =
+        !jsonOutput && !eventsOutput && !runsInCi(environment) && terminal;
+    if (!dryRun && !yes && !canAsk) {
+      throw shipConfirmationRequired;
+    }
+    final events = eventsOutput ? EventWriter(out, clock, app: app.name) : null;
+    // With --json or --events, stdout carries the JSON only.
+    final report = jsonOutput || eventsOutput ? err : out;
+    final log = globalResults!.flag('verbose') ? err.writeln : null;
+    // One reader for the question of the build and for that of the upload.
+    final readAnswer = answer ?? stdinLines();
+    final result = await Shipper(
+      config: app,
+      lane: lane,
+      buildName: options.buildName,
+      buildNumber: options.buildNumber,
+      pcBuild: pcBuild,
+      macBuild: ({required dry}) => macBuild(
+        BuildChecker(
+          config: app,
+          options: options,
+          environment: environment,
+          redactor: redactor,
+          clock: clock,
+          github: connectGithub,
+          connect: connect,
+          run: runProcess,
+          log: log,
+          events: events,
+        ),
+        dry: dry,
+        yes: yes,
+        canAsk: canAsk,
+        timeout: defaultBuildTimeout,
+        pollInterval: pollInterval,
+        sleep: sleep,
+        report: report,
+        progress: err,
+        signals: interrupts,
+        readAnswer: readAnswer,
+      ),
+      isWindows: isWindows,
+      environment: environment,
+      redactor: redactor,
+      clock: clock,
+      connect: connect,
+      run: runProcess,
+      zsign: zsign,
+      report: report,
+      progress: err,
+      readLine: readAnswer,
+      pollInterval: pollInterval,
+      selection: _given(['config', 'app']),
+      command:
+          'wincode ship${_given(['config', 'app', 'lane', 'ref', 'build-name', 'build-number', 'allow-public', 'dry-run'])}',
+      log: log,
+      events: events,
+    ).ship(dryRun: dryRun, yes: yes);
+    if (jsonOutput) {
+      out.writeln(jsonEncode(result.json));
+    }
+    events?.result(result.json);
+    return result.code.code;
   }
 }
 

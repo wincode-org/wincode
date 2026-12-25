@@ -333,7 +333,7 @@ The ten most likely failures, with `<…>` filled in at run time:
 - Building the Darwin SDK, or a store build on Windows. `wincode build` builds in the cloud Mac lane; a pure-Windows build is later another lane of the same command (ADR-0008), not part of these phases.
 - App Review and TestFlight automation: submitting for review, metadata, screenshots, testers and groups, releasing.
 - Making certificates, profiles, App IDs or app records, which ADR-0009 leaves to the user for now; Transporter.
-- `wincode ship` (ADR-0008), a command that chains `build`, `sign` and `upload` once each of them works.
+- `wincode ship` (ADR-0008), a command that chains `build`, `sign` and `upload` once each of them works. (Built since: ADR-0019.)
 
 ### 10. Phases
 
@@ -536,7 +536,7 @@ The ten most likely failures, with `<…>` filled in at run time:
   - its other errors use the three-line form on stderr, and with `--json` stdout carries one object.
 
   The checks and the exit codes 0 (pass) and 1 (a check failed, or a file cannot be read) are as before.
-- **ADR-0008's `wincode ship --lane mac`** becomes `build`, `sign` and `upload`; a `ship` that chains them is still possible later.
+- **ADR-0008's `wincode ship --lane mac`** becomes `build`, `sign` and `upload`; a `ship` that chains them is still possible later. (Built since: ADR-0019.)
 - **ADR-0009's Windows Credential Manager waits:** the variables of section 2 hold until a decision moves the keys.
 - **Where zsign runs is interim.** WSL2 holds until follow-up F1; until then a hybrid-lane user needs WSL2 to sign, and `wincode doctor` says what is missing.
 - **IDs are visible by default, hidden in CI.** A person who runs `wincode` sees the bundle ID and team ID; a CI log does not, and nobody pastes them into an issue by accident (section 7).

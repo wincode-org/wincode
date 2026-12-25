@@ -184,6 +184,24 @@ class Signer {
     return findings;
   }
 
+  /// The checks of [sign] that need no IPA, for `wincode ship` before it builds one: the distribution key, its
+  /// certificate here and in App Store Connect, the entitlements, and the pinned zsign. The profile's own line is
+  /// preflight's. With [dryRun], App Store Connect and zsign are left alone.
+  Future<List<Finding>> checkBeforeBuild({required bool dryRun}) async {
+    final findings = _findings();
+    final now = clock().toUtc();
+    final inputs = await _identity(findings, now, profileLine: false);
+    if (inputs == null) return findings;
+    await _askAsc(findings, inputs.certificate, now, false, dryRun);
+    if (!dryRun && !findings.any((f) => f.status == 'FAIL')) {
+      await _pinnedZsign(findings);
+    }
+    return findings;
+  }
+
+  /// What `wincode ship --dry-run` prints in place of signing the IPA that it would have built.
+  Finding wouldSign() => _wouldRun(defaultInput);
+
   /// What `--dry-run` prints in place of running zsign: the command line as the runner builds it, with placeholders.
   Finding _wouldRun(File input) {
     try {
@@ -892,24 +910,30 @@ class Signer {
 
   // Signing.
 
+  /// The pinned zsign that [runner] starts, or null when its check failed. Either way it adds a finding.
+  Future<String?> _pinnedZsign(List<Finding> findings) async {
+    try {
+      final zsign = await runner.requirePinned(log: log);
+      findings.add(
+        Finding.pass(
+          'zsign',
+          'zsign $zsignVersion (${zsignCommit.substring(0, 8)}) ${runner.where}, with the SHA-256 that doctor recorded',
+        ),
+      );
+      return zsign;
+    } on WincodeException catch (e) {
+      findings.add(Finding.fail('zsign', e));
+      return null;
+    }
+  }
+
   Future<void> _signAndCheck(
     List<Finding> findings,
     File input,
     _Identity inputs,
   ) async {
-    final String zsign;
-    try {
-      zsign = await runner.requirePinned(log: log);
-    } on WincodeException catch (e) {
-      findings.add(Finding.fail('zsign', e));
-      return;
-    }
-    findings.add(
-      Finding.pass(
-        'zsign',
-        'zsign $zsignVersion (${zsignCommit.substring(0, 8)}) ${runner.where}, with the SHA-256 that doctor recorded',
-      ),
-    );
+    final zsign = await _pinnedZsign(findings);
+    if (zsign == null) return;
     // A new folder, made private below. It is in the output folder, so that the signed IPA moves out of it by a rename.
     // Its path is absolute: zsign works in it, so a path relative to where wincode runs would mean another place there.
     final temp = (config.output.absolute..createSync(recursive: true))

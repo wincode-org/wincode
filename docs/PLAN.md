@@ -136,7 +136,7 @@ Decision record: ADR-0008.
 
 | | Pure Windows | Cloud Mac |
 | --- | --- | --- |
-| Command | `wincode ship` | `wincode ship --lane mac` |
+| Command | `wincode ship --lane pc` | `wincode ship` (`--lane mac`, the default; ADR-0019) |
 | iOS SDK runs on | WSL2 on the user's PC | hosted macOS runner in the user's GitHub repo |
 | Builder | winCode toolchain | Xcode via `flutter build ipa` |
 | Upload | Transporter for Windows / Build Uploads API | same, from the runner |
@@ -384,7 +384,7 @@ New, in order (the maintainer decides what moves):
 1. **Now, in pull requests:** the two compiler options (cross-import overlays, no `SwiftUICore` autolink), the README status, ADR-0012, this plan, the CI scan for names, paths and key shapes, the release-please start at 0.1.0, and the macOS-jobs guard.
 2. **Done, checked on 2026-11-08:** the repository is public, private vulnerability reporting is on, and the ruleset `main protection` is active. Its history was imported from an earlier private repository (README).
 3. **Dev:** a post-link check that no library or binding in the runner is newer than the app's minimum OS, beyond the `SwiftUICore` case.
-4. **Dev:** the `wincode_cli` package: `doctor`, `preflight` and `init` are done, and `sign` with an unencrypted key (ADR-0013 phase 3a; encrypted keys are phase 3b). `upload` and `build` (ADR-0015) are done too, and the chain build, sign, upload was exercised end to end on a real macOS runner (test app, build 16). `status` is designed in ADR-0013 (Proposed) and comes next, then a pure-Windows build as a thin slice for simple apps. `wincode_asc` for the App Store Connect calls.
+4. **Dev:** the `wincode_cli` package: `doctor`, `preflight` and `init` are done, and `sign` with an unencrypted key (ADR-0013 phase 3a; encrypted keys are phase 3b). `upload` and `build` (ADR-0015) are done too, and the chain build, sign, upload was exercised end to end on a real macOS runner (test app, build 16). `ship` chains them in one command (ADR-0019), tested with fakes so far. `status` is designed in ADR-0013 (Proposed) and comes next, then a pure-Windows build as a thin slice for simple apps. `wincode_asc` for the App Store Connect calls.
 5. **CI and Dev:** the `Assets.car` compiler, clean-room: the A side observes and writes the spec, the B side builds from the spec alone. **Done** (2026-12-25, ADR-0018): proven by builds 21 to 23, and on by default. For the 25 icons of flutter_launcher_icons that is the maintainer's decision: they have passed compare mode, and no uploaded build has carried them.
 6. **Maintainer:** one pure-Windows build through Beta App Review or App Review, and the legal review. Only then is the pure lane a candidate for the default.
 7. **Dev, with the maintainer's OK to change the SDK setup:** test a newer OpenAppleMacros for the missing `#Preview` macro.

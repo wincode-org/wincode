@@ -25,6 +25,7 @@ void main() {
         'doctor',
         'init',
         'preflight',
+        'ship',
         'sign',
         'upload',
       ]..sort())

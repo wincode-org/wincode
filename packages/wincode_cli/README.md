@@ -16,6 +16,7 @@ dart run wincode_cli:wincode <command> [arguments]
 | `upload [<signed .ipa>]` | Upload the signed IPA to App Store Connect and wait for its processing | built (4), exercised against App Store Connect (builds 15 and 16 of a test app, VALID) |
 | `status` | Show the state of the app's latest uploads in App Store Connect. Read-only | 4 |
 | `build` | Build the unsigned IPA on the app's macOS runner (GitHub Actions) and download it | built (5), exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16) |
+| `ship` | Build, sign, check and upload one app, in one command | built (ADR-0019), tested with fakes; no real build has gone through it yet |
 | `doctor` | Check the setup (with `--sign`, what `sign` needs; with `--build`, what `build` checks; with `--store`, the IPA in the output folder against the store rules, ADR-0017), or a Mach-O binary against the SDK or a reference build | works |
 
 ## Global options
@@ -29,7 +30,7 @@ They go before or after the command.
 - `--verbose`: also print each step, external command and HTTP request, with secrets redacted.
 - `--dry-run`: send, write and run nothing, and print what would be done.
 
-`--events` is an option of `build`, `sign` and `upload` (ADR-0015, section 9): it writes one JSON object per line on stdout as the command goes, and ends with the object that `--json` prints plus `"event": "result"`. The messages for people go to stderr, and it cannot be combined with `--json` (64). The events and their fields are `eventFields` in `lib/src/events.dart`.
+`--events` is an option of `build`, `sign`, `upload` and `ship` (ADR-0015, section 9): it writes one JSON object per line on stdout as the command goes, and ends with the object that `--json` prints plus `"event": "result"`. The messages for people go to stderr, and it cannot be combined with `--json` (64). The events and their fields are `eventFields` in `lib/src/events.dart`.
 
 `doctor`, `preflight`, `init` and the error output use `--json`. `--config` and `--dry-run` are used by `preflight` and `init`, and the HTTP lines of `--verbose` by `preflight`; otherwise `--verbose` adds only the stack trace of an internal error.
 
@@ -47,7 +48,7 @@ They go before or after the command.
   ```
 
   The exit code is that of the first failing app in file order, else 0. With `--json` it is one document: `command`, `all`, `ok`, `exitCode`, `apps` (each app's object as the command alone prints it, without `command`) and `error` (the first failing app's, with `app`).
-- **`--all` is refused** by `sign`, `upload`, `build` and `init` (`all-not-allowed`, 64): each writes, and a loop over apps would leave some done and some not, with nothing that records which. Run them once per app with `--app`. `--app` and `--all` together are a usage error, and the Mach-O checks of `doctor` (`--binary`) read no settings, so they refuse both.
+- **`--all` is refused** by `sign`, `upload`, `build`, `ship` and `init` (`all-not-allowed`, 64): each writes, and a loop over apps would leave some done and some not, with nothing that records which. Run them once per app with `--app`. `--app` and `--all` together are a usage error, and the Mach-O checks of `doctor` (`--binary`) read no settings, so they refuse both.
 - **Names are hidden** by `--redact` and in CI: `app-1`, `app-2` in file order, `credentials-1`, and so on, in the report, the table, the error messages and `--json`.
 
 ## Exit codes
@@ -56,11 +57,11 @@ They go before or after the command.
 | --- | --- |
 | 0 | Done |
 | 1 | Failed: a check found a problem, an input is wrong, or Apple or GitHub refused the work |
-| 64 | Usage error (`--events` with `--json`, a commit as `--ref`), `build` without `--yes` where it cannot ask, a public repository without `--allow-public`, or not implemented yet |
-| 65 | `upload`: Apple took the IPA and then failed its processing |
+| 64 | Usage error (`--events` with `--json`, a commit as `--ref`), `build` or `ship` without `--yes` where it cannot ask, a public repository without `--allow-public`, or not implemented yet |
+| 65 | `upload` or `ship`: Apple took the IPA and then failed its processing |
 | 69 | A tool, the SDK or the network is missing; GitHub is down, or limits the token for longer than `build` waits |
 | 70 | A bug in winCode |
-| 75 | `upload`: Apple had not finished its processing within `--timeout`. `build`: the run was still going when winCode stopped waiting, at `--timeout` or after Ctrl-C |
+| 75 | `upload`: Apple had not finished its processing within `--timeout`. `build`: the run was still going when winCode stopped waiting, at `--timeout` or after Ctrl-C. `ship`: either of them |
 | 77 | Apple or GitHub refused the credentials |
 | 78 | `wincode.yaml` or an environment variable is wrong |
 
@@ -313,7 +314,7 @@ dart run wincode_cli:wincode upload [--app <name>] [--ipa <file>] [--timeout <mi
 
 Built, tested against a fake App Store Connect, and exercised against App Store Connect from `wincode` (build 15, VALID): the maintainer ran it on a throwaway test app ([ADR-0013, phase 4 as built](../../docs/adr/0013-wincode-cli-build-sign-upload.md)). `wincode status` is not built yet.
 
-Uploads the signed IPA (`signed.ipa` in the app's `output` folder, or `--ipa <file>`) through the Build Uploads API and waits for Apple's processing result. It is the only command that writes to Apple.
+Uploads the signed IPA (`signed.ipa` in the app's `output` folder, or `--ipa <file>`) through the Build Uploads API and waits for Apple's processing result. Only `upload`, and `ship` through it, writes to Apple.
 
 Before the first write, every check runs, and one that fails stops the command with nothing uploaded:
 
@@ -417,6 +418,31 @@ The build number is `--build-number <n>`, or `auto`, or by default `auto` in a f
 
 - **`doctor --build` cannot catch the third.** It passes with a token that lacks Actions write: every request that needs that permission changes something, so it is not tested ahead, and an INFO line (`actions-write`) says so. Only the dispatch finds out, before any run starts.
 - **With `--redact` (and in CI),** a message that names the app's variable shows the app's placeholder in it, for example `WINCODE_GH_TOKEN_APP_1` for the first app of the file. Set the variable under the app's real name: `WINCODE_GH_TOKEN_<APP>`, the name in capitals with `-` written as `_`.
+
+## ship
+
+```
+dart run wincode_cli:wincode ship [--app <name>] [--lane mac|pc] [--build-name <x.y.z>] [--build-number <n>|auto]
+                                  [--ref <branch or tag>] [--allow-public] [--yes] [--events]
+```
+
+Builds, signs, checks and uploads one app ([ADR-0019](../../docs/adr/0019-wincode-ship.md)). Each step is the code of its own command, and the first that fails ends the run:
+
+| Step | What runs |
+| --- | --- |
+| 1. checks | All that can fail without an IPA, so that it does not fail after a long build: the settings, the keys, the profile, the certificate, App Store Connect with the build number, and zsign. In the `mac` lane, `build` compares the build number itself, before it starts the run |
+| 2. build | `build`, in the lane of `--lane`, then `lane:` in `wincode.yaml`, then `mac` |
+| 3. sign | `sign`, which verifies every signature |
+| 4. store | `doctor --store` on the signed IPA, in the `pc` lane only: its rules describe what that lane builds, and refuse the launch storyboard of an ordinary Xcode build |
+| 5. upload | `upload`: its checks again, the plan, the question, the upload, and Apple's processing |
+
+Only the IPA of this run is uploaded, never an older `signed.ipa`. Before the upload you type the name of the app, as for `upload`, and in the `mac` lane you are also asked before the run starts, as for `build`. `--yes` answers both. Without a terminal, in CI, or with `--json` or `--events`, `ship` without `--yes` stops with exit 64 before it does anything.
+
+When a step fails, the last lines name it and the command to run next. What was built is kept: after a failed signing that is `sign` and then `upload`, and after a wait for GitHub that ended, `build --run <id>`. The exit code is that of the step.
+
+`--dry-run` sends, builds, signs and writes nothing. It checks what this PC can check, prints the requests of the first step, and says what the other steps would do. It cannot tell whether the build number is free. `--json` prints one object with the object of each step in `steps`, and on a failure `stoppedAt`, `next` and `error`.
+
+`--all`, `--ipa`, `--run` and `--timeout` are not offered: `build` waits up to 60 minutes and `upload` up to 20.
 
 ## doctor
 

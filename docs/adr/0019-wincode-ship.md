@@ -1,0 +1,45 @@
+# 0019. wincode ship: build, sign, check and upload one app in one command
+
+- Status: Proposed
+- Date: 2026-12-25
+- Amends: ADR-0013 (sections 9 and "Consequences"), ADR-0015 (sections 1 and 14) and ADR-0017 (section 3), which said that there is no `ship` for now
+
+## Context
+
+A build reaches App Store Connect through `wincode build`, `wincode sign` and `wincode upload`, and each works: the chain gave builds that Apple processed as valid, in both lanes. ADR-0013 waited for that before a `ship`. Typed by hand, the chain has two faults. A build number that is already used, or a certificate that Apple no longer lists, is found only after a build that takes many minutes, or paid macOS minutes. And `upload` takes the `signed.ipa` that is in the output folder, which is an older one when a step before it failed and its exit code was missed.
+
+ADR-0015 (section 1) named what a `ship` would need: a plan before anything starts, one confirmation up front, a record so that a second run resumes after the failed step, events across the steps, and one mapping of exit codes.
+
+## Decision
+
+`wincode ship [--app <name>] [--lane mac|pc]` runs five steps and stops at the first that fails. Each step is the code of its own command; `ship` has no check of its own.
+
+| Step | What runs |
+| --- | --- |
+| 1. checks | Everything that can fail without an IPA: the settings, the pc lane's Flutter SDK, version and build number, `preflight`'s key, app record, build number and profile checks, `sign`'s distribution key, certificate (App Store Connect lists it) and entitlements, and the pinned zsign |
+| 2. build | `wincode build` in the lane that `--lane`, then `lane:` in `wincode.yaml`, then `mac` names |
+| 3. sign | `wincode sign`, which verifies every signature |
+| 4. store | `wincode doctor --store` on the signed IPA, in the pc lane only |
+| 5. upload | `wincode upload`: `preflight` again, strict, the signature checks, the plan, the confirmation, the upload and Apple's processing |
+
+1. **Only the IPA of this run is uploaded.** `sign` reads what `build` just wrote and `upload` what `sign` just wrote, and no step runs after a failure. There is no `--ipa` and no `--run`.
+2. **The confirmation stays where it is in `upload`:** after its plan, just before the first write, by typing the name of the app. The size and the hashes that it shows exist only then. In the `mac` lane `build` also keeps its own question before it starts a paid run. `--yes` answers both. Where `ship` cannot ask (no terminal, CI, `--json`, `--events`) and `--yes` was not given, it refuses with exit 64 (`confirmation-required`) before any request or build, not after one.
+3. **No record to resume from.** A failure says which step failed and which command to run next, with the options that were given. The output folder already holds what a later step needs: after a failed signing that is `sign` and then `upload`; after a wait that ended, `build --run <id>`. A build is not made, or paid for, twice. `ship` never suggests uploading again when Apple may already have the file.
+4. **The exit code is that of the step that failed,** with the meanings of ADR-0013. `--json` prints one object: `steps` holds the object of each step as its own command prints it, and a failure adds `stoppedAt`, `next` and `error`. With `--events`, each step's events come as they happen, and `ship` writes the one `result` line.
+5. **`--dry-run` follows ADR-0013:** no request, no file, no zsign run, no build. It checks what this PC can check, prints the requests of the first checks, and says what every other step would do. It cannot say that the build number is free, or that the build works.
+6. **The store rules run in the pc lane only.** They describe the bundle that winCode assembles (ADR-0011 rule 3, ADR-0017 section 4). An app that Xcode built is laid out differently, and Apple takes it: `doctor --store` fails build 16 of the test app, which came from the `mac` lane and which App Store Connect processed as valid, for its launch storyboard, its rpaths and the paths in its binaries. Run there, the rules would stop every such app. `build` has already checked the IPA of that lane when it downloaded it, and `upload` checks it again. PLAN's zero-rejection gate names `doctor --store` for every upload, so until the rules know Xcode's layout, the gate is not complete in the `mac` lane.
+7. **`--all` is refused,** as by every command that writes. `--timeout` is not offered: the defaults of `build` (60 minutes) and `upload` (20 minutes) apply.
+
+## Consequences
+
+- One command takes an app from its sources to App Store Connect, and what can be known early fails early.
+- `checks` and `upload` ask App Store Connect some of the same questions twice. A build number can be taken while a build runs, so the second look is needed.
+- `build`, `sign` and `upload` stay as they are, and are what `ship` sends people to after a failure.
+- Tested with fakes. For real, only `ship --lane pc --dry-run` has run (2026-12-25, the public sample with a test app record: exit 0, nothing sent or written). No real build, signing or upload has gone through `ship`, in either lane.
+
+## Alternatives considered
+
+- **One confirmation up front (ADR-0015).** It would be given before the version, the size and the hashes are known, for the one step that cannot be taken back.
+- **A record to resume from (ADR-0015).** The files in the output folder and the next command do the same with nothing to keep in step.
+- **The store rules in both lanes.** See point 6.
+- **`--dry-run` that builds and signs, and only leaves out the upload.** It would find more, but `--dry-run` starts nothing in every other command. `build`, `sign` and `upload --dry-run` do that today.
