@@ -107,7 +107,8 @@ void main() {
       );
     });
 
-    // The build stops at the version of the SDK, and names the SDK that it looked at.
+    // The build stops at the version of the SDK, and names the SDK that it looked at. Only the end of its path is
+    // compared: where.exe writes a short name such as RUNNER~1 out in full.
     for (final (where, folder) in [
       ('from the project', () => project),
       ('from another folder', () => made),
@@ -144,13 +145,10 @@ void main() {
 
         expect(
           await build({'FLUTTER_ROOT': mine.path}),
-          contains('the Flutter SDK at ${mine.path} is 9.9.1'),
+          contains(r'\mine is 9.9.1,'),
         );
         // Without it, the Flutter on PATH is used: so the one above came from the variable.
-        expect(
-          await build({}),
-          contains('the Flutter SDK at ${onPath.path} is 9.9.2'),
-        );
+        expect(await build({}), contains(r'\on-path is 9.9.2,'));
       });
     }
   });
