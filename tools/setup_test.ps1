@@ -1,5 +1,5 @@
-# Tests tools/setup.ps1 without WSL2, a download or an Xcode.xip: wsl, git and the question are functions here, which
-# PowerShell finds before the programs. Run it with Windows PowerShell, which is what the README starts:
+# Tests tools/setup.ps1 without WSL2, a download or an Xcode.xip: wsl, git, the question and the free disk space are
+# functions here, which PowerShell finds before the real ones. Run it with Windows PowerShell, which is what the README starts:
 #   powershell -ExecutionPolicy Bypass -File tools\setup_test.ps1
 #requires -PSEdition Desktop
 $ErrorActionPreference = 'Stop'
@@ -11,7 +11,7 @@ $failed = 0
 # What the fakes know: the distributions, the files in the distribution, and what they were asked to do.
 $fake = @{}
 function Reset-Fakes {
-    foreach ($pair in @{ Wsl = $true; Distros = @(); Linux = @{}; Calls = @(); Answer = 'y'; Asked = 0; Fail = ''; Changed = '' }.GetEnumerator()) {
+    foreach ($pair in @{ Wsl = $true; Distros = @(); Linux = @{}; Calls = @(); Answer = 'y'; Asked = 0; Fail = ''; Changed = ''; FreeGB = 100 }.GetEnumerator()) {
         $fake[$pair.Key] = $pair.Value
     }
     if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
@@ -23,6 +23,7 @@ function Reset-Fakes {
 $builtExe = "$temp.exe"
 Add-Type -OutputAssembly $builtExe -OutputType ConsoleApplication -TypeDefinition "class P { static void Main() { System.Console.WriteLine(`"wincode 0.0.0 (commit $commit)`"); } }"
 function Read-Host { $fake.Asked++; $fake.Answer }
+function Get-PSDrive { @{ Free = $fake.FreeGB * 1GB } }
 function git {
     $global:LASTEXITCODE = 0
     if ($args -contains 'rev-parse') { return $commit }
@@ -90,6 +91,13 @@ Test-That 'a checkout with changes stops before anything starts, not at the last
     $r = Invoke-Setup -Xip "$temp\Xcode.xip"
     Assert ($r.Code -eq 1 -and $fake.Asked -eq 0 -and $fake.Calls.Count -eq 0) "exit $($r.Code), $($fake.Calls)"
     Assert-Has $r 'git status'
+}
+
+Test-That 'too little disk space stops it after the plan, before the question' {
+    $fake.FreeGB = 24
+    $r = Invoke-Setup -Xip "$temp\Xcode.xip"
+    Assert ($r.Code -eq 1 -and $fake.Asked -eq 0 -and $fake.Calls.Count -eq 0) "exit $($r.Code), $($fake.Calls)"
+    Assert-Has $r 'has 24 GB free', 'too little', '-Root'
 }
 
 Test-That 'the plan comes first, and any answer but yes changes nothing' {

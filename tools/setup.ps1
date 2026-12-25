@@ -178,7 +178,7 @@ if ($todo -contains $steps[5] -and (git -C $repo status --porcelain --untracked-
 if ($todo) {
     $gb = ($todo | ForEach-Object { $_.GB } | Measure-Object -Sum).Sum
     $minutes = ($todo | ForEach-Object { $_.Minutes } | Measure-Object -Sum).Sum
-    $free = [math]::Floor((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Root))).AvailableFreeSpace / 1GB)
+    $free = [math]::Floor((Get-PSDrive $Root.Substring(0, 1)).Free / 1GB)
     Write-Host "winCode setup for the PC lane`n"
     foreach ($step in $steps) {
         $cost = if ($todo -contains $step) { '{0,5} GB {1,4} min' -f $step.GB, $step.Minutes } else { 'done' }
