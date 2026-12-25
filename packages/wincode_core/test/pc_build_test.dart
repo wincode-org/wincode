@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
 
+import 'icon_sets.dart';
 import 'png_builder.dart';
 
 Directory _temp(String name) {
@@ -117,9 +118,11 @@ Future<Directory> _project({
   catalog.forEach(
     (path, content) => File('${ios.path}/Runner/Assets.xcassets/$path')
       ..createSync(recursive: true)
-      ..writeAsBytesSync(
-        content is String ? utf8.encode(content) : content as List<int>,
-      ),
+      ..writeAsBytesSync(switch (content) {
+        List<int>() => content,
+        String() => utf8.encode(content),
+        _ => utf8.encode(jsonEncode(content)),
+      }),
   );
   File('${dir.path}/pubspec.yaml')
       .writeAsStringSync('name: demo\nversion: 1.0.0+1\n');
@@ -215,7 +218,7 @@ PcBuildRequest _request(
   Directory? store,
   Directory? flutter,
   void Function(String line)? log,
-  bool catalogCompiler = false,
+  bool? catalogCompiler = false,
   void Function(String line)? warn,
   String? recipe,
 }) {
@@ -266,7 +269,7 @@ final _inScope = {
 /// The word that a stop asks the maintainer for. Whole, since a temporary folder may be under `RUNNER~1`.
 final _run = matches(RegExp(r'\bRUN\b'));
 
-/// What a build with the catalog compiler on said, up to where it stopped.
+/// What a build said, up to where it stopped.
 class _Stop {
   _Stop(this.error, this.warnings, this.log);
 
@@ -344,11 +347,13 @@ Future<Directory> _storeWithResult(Directory project, String recipe) async {
   return store;
 }
 
-/// Runs a build with the catalog compiler on. It always stops, at the latest after the catalogs.
+/// Runs a build with the catalog compiler on, or with what [key] says: null is a `wincode.yaml` without the key. It always
+/// stops, at the latest after the catalogs.
 Future<_Stop> _compilerOn(
   Directory project, {
   Directory? store,
   String? recipe,
+  bool? key = true,
 }) async {
   final warnings = <String>[];
   final log = StringBuffer();
@@ -359,7 +364,7 @@ Future<_Stop> _compilerOn(
         _Wsl(),
         store: store,
         recipe: recipe,
-        catalogCompiler: true,
+        catalogCompiler: key,
         warn: warnings.add,
         log: log.writeln,
       ),
@@ -490,7 +495,8 @@ void main() {
   });
 
   group('with the catalog compiler off, buildPcLane says word for word', () {
-    // Written down before the compiler had a key, and never to change with it (ADR-0018, section 3).
+    // Written down before the compiler had a key, and never to change with it (ADR-0018, section 3). It is off only with
+    // catalog_compiler: false.
     test('that the app has no wincode-assets.json', () async {
       await expectLater(
         buildPcLane(_request(await _project(inputsFile: false), _Wsl())),
@@ -543,6 +549,186 @@ void main() {
           'hashing the inputs of the catalogs',
         ],
       );
+    });
+  });
+
+  group('with no word about the catalog compiler, buildPcLane', () {
+    test('makes the app\'s catalog itself when it is in scope, with no wincode-assets.json', () async {
+      final stop = await _compilerOn(
+        await _project(
+          inputsFile: false,
+          catalog: _inScope,
+          settings: _templateSettings,
+        ),
+        key: null,
+      );
+      expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+      expect(stop.log, contains("the catalog compiler made the app's catalog"));
+      expect(stop.warnings, isEmpty);
+    });
+
+    // No uploaded build has proven one yet (ADR-0018, section 3).
+    for (final (list, icons) in [
+      ('Flutter\'s template', flutterIcons),
+      ('flutter_launcher_icons', launcherIcons),
+    ]) {
+      group('leaves an app icon with an image for each size, as $list has it,', () {
+        for (final (what, inputsFile, kinds, why) in [
+          (
+            'no wincode-assets.json',
+            false,
+            <String>[],
+            'has no wincode-assets.json',
+          ),
+          (
+            'only packages in it',
+            true,
+            ['bundle'],
+            'wincode-assets.json lists no catalog of kind "app"',
+          ),
+        ]) {
+          test(
+            'and says how to turn the compiler on when the app has $what',
+            () async {
+              final stop = await _compilerOn(
+                await _project(
+                  inputsFile: inputsFile,
+                  kinds: kinds,
+                  catalog: perSizeSet('AppIcon', null, icons),
+                  settings: _templateSettings,
+                ),
+                key: null,
+              );
+              expect(
+                stop.message,
+                stringContainsInOrder([
+                  'an image for each size',
+                  'catalog_compiler: true',
+                  'no asset job',
+                  why,
+                ]),
+              );
+              // It is in scope, and what to change is the key, not the catalog.
+              expect(stop.message, isNot(contains('out of scope')));
+              expect(
+                stop.next,
+                stringContainsInOrder([
+                  'write catalog_compiler: true in wincode.yaml',
+                  'or add the catalog to wincode-assets.json',
+                  'RUN',
+                ]),
+              );
+            },
+          );
+        }
+
+        test('to the asset job, when the store has its result', () async {
+          final recipe = 'b' * 64;
+          final project = await _project(
+            catalog: perSizeSet('AppIcon', null, icons),
+            settings: _templateSettings,
+          );
+          final stop = await _compilerOn(
+            project,
+            store: await _storeWithResult(project, recipe),
+            recipe: recipe,
+            key: null,
+          );
+          expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+          expect(
+            stop.log,
+            allOf(
+              contains("the asset job makes the app's catalog"),
+              contains('catalog_compiler: true'),
+              isNot(contains('the catalog compiler made')),
+            ),
+          );
+        });
+
+        for (final (what, kinds, next) in [
+          (
+            'the key first, which needs no run',
+            ['app'],
+            stringContainsInOrder([
+              'write catalog_compiler: true in wincode.yaml',
+              'or run the asset job for this commit',
+            ]),
+          ),
+          (
+            'the run, which a package catalog needs anyway',
+            ['app', 'bundle'],
+            startsWith('run the asset job for this commit'),
+          ),
+        ]) {
+          test('and suggests $what, when the store has no result', () async {
+            final store = _temp('pc_store_');
+            final project = await _project(
+              kinds: kinds,
+              catalog: perSizeSet('AppIcon', null, icons),
+              settings: _templateSettings,
+            );
+            final hash = await _inputsHash(project, 'r' * 64);
+            final stop = await _compilerOn(project, store: store, key: null);
+            expect(
+              stop.message,
+              stringContainsInOrder([
+                'an image for each size',
+                'catalog_compiler: true',
+                'the store has no result of the asset job',
+                hash,
+              ]),
+            );
+            expect(stop.next, allOf(next, _run));
+          });
+        }
+
+        test('unless the key is true', () async {
+          final stop = await _compilerOn(
+            await _project(
+              inputsFile: false,
+              catalog: perSizeSet('AppIcon', null, icons),
+              settings: _templateSettings,
+            ),
+          );
+          expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+          expect(
+            stop.log,
+            contains("the catalog compiler made the app's catalog"),
+          );
+        });
+      });
+    }
+
+    test(
+      'makes a catalog whose icon for each size is not the one asked for',
+      () async {
+        final stop = await _compilerOn(
+          await _project(
+            inputsFile: false,
+            catalog: {..._inScope, ...perSizeSet('BrandIcon')},
+            settings: _templateSettings,
+          ),
+          key: null,
+        );
+        expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
+        expect(stop.log, contains('"BrandIcon.appiconset" is left out'));
+      },
+    );
+
+    test('still needs the asset job for a package catalog', () async {
+      final store = _temp('pc_store_');
+      final stop = await _compilerOn(
+        await _project(
+          kinds: ['app', 'bundle'],
+          catalog: _inScope,
+          settings: _templateSettings,
+        ),
+        store: store,
+        key: null,
+      );
+      expect(stop.log, contains("the catalog compiler made the app's catalog"));
+      expect(stop.message, contains('no result of the asset job'));
+      expect(stop.next, _run);
     });
   });
 

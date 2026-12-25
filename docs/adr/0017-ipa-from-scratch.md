@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 
-**Amended on 2026-12-23** by ADR-0018, section 3: for an app that opts in with `catalog_compiler: true`, winCode's catalog compiler makes the app's own catalog (rows 8 and 9) when it is in scope. The places that change say so below. Without the key nothing changes.
+**Amended on 2026-12-23** by ADR-0018, section 3: winCode's catalog compiler makes the app's own catalog (rows 8 and 9) when it is in scope. The places that change say so below. That was an opt-in until 2026-12-25. Since then the compiler is on, `catalog_compiler: false` turns it off, and only an app icon set with an image for each size still needs `catalog_compiler: true`.
 
 Written as a design. Section 5 records the runs of the proof since then. The measurements in section 1 were read, without changing anything, from Xcode-built copies and logs that earlier runs left on the maintainer's PC. Every macOS run of this design needs the maintainer's word `RUN`, and every upload the word `UPLOAD` (section 5).
 
@@ -48,7 +48,7 @@ The rows are those of the producer matrix. "Exists" means the function is in `pa
 | 4 | `Flutter.framework` | A new step: the engine slice | Google's `ios-release` artifact (below) | New |
 | 5 | Native-asset frameworks | The hook run and `buildNativeAssetFramework` | The build hooks of the app's packages (ADR-0010) | The function exists; the hook run is spike E's scripts. The drivers of build 17 did not run it: the framework came with the base IPA |
 | 6 | Resource bundles | `swift build`, `normalizeResourceBundle` | The packages' resources | Exists |
-| 7 to 9 | Catalogs, loose icon PNGs | `assembleAssetResources` | The output of the cloud job, checked against its manifest (ADR-0016). Rows 8 and 9 also from the catalog compiler, for an app that opted in (ADR-0018) | Exists |
+| 7 to 9 | Catalogs, loose icon PNGs | `assembleAssetResources` | The output of the cloud job, checked against its manifest (ADR-0016). Rows 8 and 9 from the catalog compiler, when the app's catalog is in scope (ADR-0018) | Exists |
 | 10 | Storyboard | Nobody | ADR-0011 rule 3; the storyboard check | `buildInfoPlist` drops the keys. The check of the storyboard files is designed, not built |
 | 11 | `Info.plist` | `buildInfoPlist` | The app's plist, the build settings, the SDK's files (ADR-0011 rule 2) | Exists |
 | 12 | `PkgInfo`, `AppFrameworkInfo.plist`, the app's privacy manifest | A new step: the Resources phase (below) | The app's project | New |
@@ -683,7 +683,7 @@ Made on 2026-12-13, on the first draft of this record, each as recommended in it
 
 ## Consequences
 
-- A new app can be built without a Mac build of it ever existing. The Mac compiles its catalogs, for about a minute, when they change. Since ADR-0018, an app catalog that is in scope needs no Mac either, for an app that opts in.
+- A new app can be built without a Mac build of it ever existing. The Mac compiles its catalogs, for about a minute, when they change. Since ADR-0018, an app catalog that is in scope needs no Mac either.
 - The reference stops being an input. It stays as a cross-check where one exists, and winCode's sample becomes the one place where Xcode's output is compared on every change.
 - The plan's `wincode doctor --store` gets a definition, and the zero-rejection gate no longer needs a copy of the app.
 - More to keep: the readers of Flutter's project layout per release, the two lists from Apple's documentation, the rules for each kind of resource, a second file contract (the build manifest).

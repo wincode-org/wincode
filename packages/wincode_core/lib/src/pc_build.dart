@@ -52,7 +52,7 @@ class PcBuildRequest {
     this.dartPackage,
     this.leakWords = const [],
     this.info = const {},
-    this.catalogCompiler = false,
+    this.catalogCompiler,
     this.publicRepositoryName = false,
     required this.run,
     this.host = runProcess,
@@ -101,9 +101,10 @@ class PcBuildRequest {
   /// More lines for the build manifest, such as winCode's version.
   final Map<String, String> info;
 
-  /// Whether the catalog compiler makes the app's own catalog when that is in scope (ADR-0018, section 3). Without it, the
-  /// cloud job makes every catalog.
-  final bool catalogCompiler;
+  /// Whether the catalog compiler makes the app's own catalog when that is in scope (ADR-0018, section 3). Null when the
+  /// user has not said: then it does, but not one with an app icon with an image for each size, which no uploaded build has
+  /// proven yet. With false, the cloud job makes every catalog.
+  final bool? catalogCompiler;
 
   /// Whether the user says that the repository's name is public, for the path-leak check ([checkPartLeaks]).
   final bool publicRepositoryName;
@@ -209,6 +210,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       next: 'build this app with the cloud Mac lane (--lane mac).',
     );
   }
+  final compilerOn = r.catalogCompiler ?? true;
   final deploymentTarget =
       settings['IPHONEOS_DEPLOYMENT_TARGET'] ??
       (throw const PcBuildException(
@@ -224,9 +226,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       if (e.kind == ResourceKind.catalog) e.path,
   ];
   final inputsFile = File('${r.project.path}/wincode-assets.json');
-  if (appCatalogs.isNotEmpty &&
-      !inputsFile.existsSync() &&
-      !r.catalogCompiler) {
+  if (appCatalogs.isNotEmpty && !inputsFile.existsSync() && !compilerOn) {
     throw const PcBuildException(
       'the Resources phase lists an asset catalog, and the app has no wincode-assets.json',
       next: 'write wincode-assets.json (ADR-0016) and run the asset job for it; winCode compiles no catalog on the PC.',
@@ -283,14 +283,31 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     AssetManifest? jobManifest;
     PlistMap? partial;
     String? inputsSha256;
-    String? outOfScope;
+    // Why the compiler does not make the app's catalog, when the asset job has to.
+    String? leftToJob;
+    // What to do in place of the job's run, when that is enough.
+    String? withoutRun;
     AssetInputs? inputs;
     final compiledFiles = Directory('${f.out.path}/catalog');
-    if (r.catalogCompiler && appCatalogs.isNotEmpty) {
+    if (compilerOn && appCatalogs.isNotEmpty) {
       if (inputsFile.existsSync()) {
         inputs = AssetInputs.parse(inputsFile.readAsStringSync());
       }
-      final listed = inputs?.catalogs ?? const <AssetCatalog>[];
+      void leaveToJob(String why, {required String instead}) {
+        if (!(inputs?.catalogs.any((c) => c.kind == 'app') ?? false)) {
+          throw PcBuildException(
+            '$why. There is no asset job for it: ${inputs != null ? 'wincode-assets.json lists no '
+                      'catalog of kind "app"' : 'the app has no wincode-assets.json'}',
+            next:
+                '$instead, or add the catalog to wincode-assets.json with the kind "app" and run the asset job for it '
+                "(ADR-0016; a macOS run, which needs the maintainer's word RUN).",
+          );
+        }
+        leftToJob = why;
+        notes.add("the asset job makes the app's catalog. $why");
+        step(notes.last);
+      }
+
       final CatalogResult result;
       try {
         result = compileAppCatalog(
@@ -311,6 +328,19 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
         r.warn?.call("the app's asset catalog: $warning");
       }
       switch (result) {
+        // In scope, but no uploaded build has proven such an icon yet, so the user has to ask for it (ADR-0018, section 3).
+        case CompiledCatalog(hasIconForEachSize: true)
+            when r.catalogCompiler == null:
+          const turnOn =
+              'write catalog_compiler: true in wincode.yaml, and winCode makes the catalog itself';
+          leaveToJob(
+            "the app's asset catalog has an app icon with an image for each size, which the catalog compiler makes only "
+            'with catalog_compiler: true in wincode.yaml: no uploaded build has proven one yet',
+            instead: turnOn,
+          );
+          if (inputs!.catalogs.every((c) => c.kind == 'app')) {
+            withoutRun = turnOn;
+          }
         case CompiledCatalog():
           for (final note in result.notes) {
             step("the app's asset catalog: $note");
@@ -332,20 +362,10 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
               "probably a mistake in the app's asset catalog: $mistake",
             );
           }
-          outOfScope =
-              "the app's asset catalog is out of scope for the catalog compiler: $reason";
-          if (!listed.any((c) => c.kind == 'app')) {
-            throw PcBuildException(
-              '$outOfScope. There is no asset job for it: ${inputsFile.existsSync() ? 'wincode-assets.json lists no '
-                        'catalog of kind "app"' : 'the app has no wincode-assets.json'}',
-              next:
-                  'change what the reason names, so that the catalog is in scope (docs/formats/assets-car.md, section 1), '
-                  'or add the catalog to wincode-assets.json with the kind "app" and run the asset job for it (ADR-0016; '
-                  "a macOS run, which needs the maintainer's word RUN).",
-            );
-          }
-          notes.add("the asset job makes the app's catalog. $outOfScope");
-          step(notes.last);
+          leaveToJob(
+            "the app's asset catalog is out of scope for the catalog compiler: $reason",
+            instead: 'change what the reason names, so that the catalog is in scope (docs/formats/assets-car.md, section 1)',
+          );
       }
     }
     // With the app's catalog made, only the packages' catalogs are left for the job.
@@ -369,10 +389,11 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       final stored = Directory('${r.assetStore.path}/$inputsSha256');
       if (!File('${stored.path}/manifest.json').existsSync()) {
         throw PcBuildException(
-          '${outOfScope == null ? '' : '$outOfScope. The asset job makes it, and '}'
+          '${leftToJob == null ? '' : '$leftToJob. The asset job makes it, and '}'
           'the store has no result of the asset job for these catalogs: inputs_sha256 $inputsSha256 is not in '
           '${r.assetStore.path}',
           next:
+              '${withoutRun == null ? '' : '$withoutRun, or '}'
               'run the asset job for this commit (ADR-0016; a macOS run, which needs the maintainer\'s word RUN), and '
               'put its checked result at ${stored.path}.'
               "${appNames.isEmpty ? '' : " The catalog compiler makes the app's own catalog: take its \"app\" entry out "
@@ -602,7 +623,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       asked,
       jobManifest,
       appCatalog: appCatalogs.isNotEmpty && compiled == null,
-      catalogCompiler: r.catalogCompiler,
+      catalogCompiler: compilerOn,
     );
 
     // 8. The resource bundles, with their Info.plist from the packages.
