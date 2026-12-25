@@ -67,8 +67,7 @@ function Stop-Setup([string]$What, [string]$Next) {
     exit 1
 }
 
-# Disk and time are those of one run on a 12-core PC (docs/SETUP.md). Step 3 has some more of both, for unpacking
-# Xcode.xip, which that run did not measure.
+# Disk and time are those measured on a 12-core PC (docs/SETUP.md).
 $steps = @(
     @{
         Name = "Flutter $flutterVersion with LF line ends"; GB = 1; Minutes = 6
@@ -88,7 +87,7 @@ $steps = @(
         Next = 'run wsl --update. If WSL2 says that virtualization is off, turn it on in the BIOS of the PC.'
     }
     @{
-        Name = 'Swift, xtool and the iOS SDK from your Xcode.xip'; GB = 20; Minutes = 20
+        Name = 'Swift, xtool and the iOS SDK from your Xcode.xip'; GB = 16; Minutes = 23
         # The mark is made last, so a toolchain whose smoke test failed does not count.
         Done = { Test-Linux 'test -e ~/.wincode/toolchain-checked && test -d ~/.swiftpm/swift-sdks/darwin.artifactbundle' }
         Run  = {

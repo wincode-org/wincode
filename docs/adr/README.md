@@ -25,3 +25,4 @@ Architecture Decision Records. Copy `0000-template.md` for each new decision.
 | [0019](0019-wincode-ship.md) | wincode ship: build, sign, check and upload one app in one command, with the confirmation just before the upload (tested with fakes, and run once for real in the pc lane: build 24, valid, device test open) | Proposed |
 | [0020](0020-source-available-licence.md) | winCode is source available, under its own licence; outside pull requests are not accepted | Accepted |
 | [0021](0021-one-setup-script.md) | One script, `tools/setup.ps1`, sets up the PC lane in folders and a WSL2 distribution of its own | Proposed |
+| [0022](0022-launch-screen-of-the-template.md) | The pc lane makes the launch screen of Flutter's template as `UILaunchScreen`, in the IPA only, and stops on any other storyboard (not tested on a device) | Proposed |

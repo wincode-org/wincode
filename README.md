@@ -24,14 +24,11 @@ winCode is a command-line tool, `wincode`, that takes a Flutter project on Windo
 This is for the PC lane, on Windows 11. You need first:
 
 - **A paid Apple Developer Program membership,** with a test app in App Store Connect.
-- **35 GB of free disk space** on the drive of your user folder, and about 45 minutes.
+- **35 GB of free disk space** on the drive of your user folder, with room for `Xcode.xip`, and about 45 minutes.
 - **`Xcode.xip`,** Xcode 26.6, which you download from [Apple](https://developer.apple.com/download/all/) yourself.
 - **[Git for Windows](https://git-scm.com/downloads/win).** WSL2 too, but if it is missing, setup tells you how to add it.
 - **Three keys and a profile** from your Apple account: [how to get them](docs/SETUP.md#keys).
-- **Your app** in a git repository, with everything committed, made with Flutter 3.47.5.
-
-> [!IMPORTANT]
-> A new `flutter create` app cannot be built in the PC lane yet. Its launch screen is a storyboard: the dry run passes, but the build stops at the store rules. See [what stops a new app](docs/SETUP.md#what-stops-a-new-flutter-app).
+- **Your app** in a git repository, with everything committed, made with Flutter 3.47.5. [A new app](docs/SETUP.md#a-new-flutter-app) from `flutter create` works too.
 
 The blocks are for PowerShell. Replace everything in `< >`, the signs included.
 
@@ -51,7 +48,6 @@ $env:WINCODE_WSL_DISTRO = "wincode"
 $env:Path = "$env:USERPROFILE\.wincode\bin;$env:Path"
 cd "<C:\path\to\your_app>"
 wincode init --yes --credentials "<my-team>" --profile-dir "$env:USERPROFILE\.wincode\profiles"
-Add-Content wincode.yaml "flutter_version: 3.47.5"
 wincode doctor --sign
 ```
 

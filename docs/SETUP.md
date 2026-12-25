@@ -1,6 +1,6 @@
 # Set up the PC lane
 
-The README has the three blocks to copy ([Set up](../README.md#set-up)). This page has the details: what setup does, how to get the keys from Apple, and what stops a new Flutter app. The decisions behind it are in [ADR-0021](adr/0021-one-setup-script.md).
+The README has the three blocks to copy ([Set up](../README.md#set-up)). This page has the details: what setup does, how to get the keys from Apple, and what a new Flutter app needs. The decisions behind it are in [ADR-0021](adr/0021-one-setup-script.md).
 
 Do this only with a test app until the legal review is done: [Legal](../README.md#legal).
 
@@ -12,7 +12,7 @@ Do this only with a test app until the legal review is done: [Legal](../README.m
 | `Xcode.xip`, Xcode 26.6 | [developer.apple.com/download/all](https://developer.apple.com/download/all/), in your browser, with your own Apple account. winCode never downloads it and never asks for your account. 26.6 is the version winCode is tested with |
 | Git for Windows | [git-scm.com](https://git-scm.com/downloads/win) |
 | WSL2 | If it is missing, setup prints the one command that adds it, for a PowerShell started as an administrator, and stops |
-| Free disk space | 35 GB on the drive of your user folder, `Xcode.xip` not counted. Setup looks before it starts |
+| Free disk space | 31 GB on the drive of your user folder, 5 GB of it to spare, and 3 GB for `Xcode.xip`. Setup looks before it starts |
 
 It is tested on Windows 11 only, on an x64 PC.
 
@@ -24,13 +24,13 @@ It is tested on Windows 11 only, on an x64 PC.
 | --- | --- | --- | --- |
 | 1. Flutter 3.47.5 with LF line ends | `git clone` of Flutter's release, and its first start | 1 GB | 6 min |
 | 2. A WSL2 distribution with Ubuntu 24.04 | `wsl --install` | 1.4 GB | 1 min |
-| 3. Swift 6.4, xtool and the iOS SDK | [`tools/setup-wsl-toolchain.sh`](../tools/setup-wsl-toolchain.sh), which ends with a test build of a small iOS app | 12.4 GB | 12 min, and the unpacking of `Xcode.xip` |
+| 3. Swift 6.4, xtool and the iOS SDK | [`tools/setup-wsl-toolchain.sh`](../tools/setup-wsl-toolchain.sh), which ends with a test build of a small iOS app | 16 GB | 23 min |
 | 4. `gen_snapshot`, which turns Dart code into iOS machine code | [`engine/sync.sh` and `engine/build.sh`](../engine/README.md) | 7 GB | 10 min |
 | 5. The pinned zsign | [`build-zsign.sh`](../spikes/c-store-acceptance/build-zsign.sh), which builds it where `wincode doctor --sign` looks | 0.1 GB | 4 min |
 | 6. `wincode.exe` | `packages/wincode_cli/tool/build_exe.dart` | 0.01 GB | 2 min |
-| All | | 22 GB | 35 min, and the unpacking |
+| All | | 26 GB | 46 min |
 
-Measured on 2026-12-25 on a 12-core PC with 16 GB of memory. Swift is a download of 1 GB, which took most of step 3. **The unpacking of `Xcode.xip` is not measured yet:** that run took the finished iOS SDK from an earlier setup. Setup's plan counts more disk and time for it.
+Measured on 2026-12-25 on a 12-core PC with 16 GB of memory. Step 3 was measured in two parts. Swift, a download of 1 GB, and the test build took 12 minutes. Unpacking `Xcode.xip` 26.6 (3 GB) into the iOS SDK took 11 minutes and 11.5 GB, of which the SDK keeps 8 GB. The rest is free again inside the distribution, but its disk file does not shrink.
 
 - **Everything goes into `%USERPROFILE%\.wincode`,** the disk of the WSL2 distribution too. `-Root <folder>` names another folder, and then the first and the third line of the block "Connect your app" change with it. Setup prints them as you need them.
 - **The WSL2 distribution is winCode's own** and is called `wincode`. Your other distributions, and which one is the default, stay as they are. `-Distro <name>` gives it another name. Don't name one that you use: setup writes its `/etc/wsl.conf`.
@@ -67,21 +67,18 @@ Then upload `dist.csr` under [Certificates](https://developer.apple.com/account/
 
 - **Your app must be in a git repository, with every change committed.** The PC lane builds a commit, not the folder.
 - **`wincode init --yes`** writes `wincode.yaml` from the Xcode project and the profile. Without `--yes` it asks about each value.
-- **`flutter_version`** is the Flutter release your app is made with. `init` does not write it. Setup prepares 3.47.5 only; for another release, see [engine](../engine/README.md).
+- **`flutter_version`** is the Flutter release your app is made with. `init` takes it from the Flutter SDK that it finds. Setup prepares 3.47.5 only; for another release, see [engine](../engine/README.md).
 - **`wincode doctor --sign`** checks the keys and zsign, and records zsign's checksum. `wincode ship` signs only after that.
 
 [packages/wincode_cli](../packages/wincode_cli/README.md) describes every command and setting.
 
-## What stops a new Flutter app
+## A new Flutter app
 
-Tried on 2026-12-25 with an app straight from `flutter create` with Flutter 3.47.5, the blocks of the README, throwaway keys, and `--dry-run` only. In the order in which they stop it:
+An app straight from `flutter create` builds in the PC lane. It needs two things first:
 
-| What stops it | Where | What it needs |
-| --- | --- | --- |
-| It is not a git repository: `flutter create` makes none | Dry run, step 1 | `git init`, and a commit |
-| `wincode.yaml` has no `flutter_version`, which `init` does not write | Dry run, step 1 | The line that the block adds |
-| **Its launch screen is a storyboard.** The PC lane ships no storyboard, and its store rules then find no `UILaunchScreen` in `Info.plist` | **After the build,** in the store rules. The dry run passes and says nothing about it | A launch screen in `Info.plist` instead, as the [sample app](../samples/plugins_demo) has |
-| Its bundle ID is `com.example.…`, which no one can register with Apple | The profile cannot be made | Your own bundle ID in the Xcode project |
+- **Your own bundle ID.** No one can register the template's `com.example.…` with Apple, so no profile can be made for it.
+- **A git repository with a commit.** `flutter create` makes none. The dry run says so, with the commands to run.
 
-The third was checked by giving `wincode doctor --store` the `Info.plist` that winCode makes for the app. The app itself was not built, so a full build may find more. The template's icon and images are no obstacle: winCode's catalog compiler makes them on the PC.
+**The launch screen** of Flutter's template is a storyboard, which the PC lane cannot ship. It makes an equal white one, in the IPA only, and your files stay as they are. If you change the storyboard or its pictures, the dry run stops and shows the lines to add to `ios/Runner/Info.plist` ([Launch screen](../packages/wincode_cli/README.md#build)).
 
+Tried on 2026-12-25 with Flutter 3.47.5: the unsigned build and `wincode doctor --store` pass. Such an app was not signed or uploaded, and nobody has looked at its launch screen on a device yet.
