@@ -1,6 +1,6 @@
 # 0018. A clean-room catalog compiler makes the app catalog on the PC
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 
 Written as a design. Steps 2 to 11 of section 8 are done: the compiler is built, compare mode has run in full (section 3), and builds 21 and 22 carried its files to App Store Connect and onto an iPhone (2026-12-24 and 2026-12-25; section 4). **The compiler is Proven, within what those two builds cover** (section 4, "The gate is passed"). The per-size icon set is not Proven: no uploaded build has carried one. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
@@ -490,6 +490,19 @@ Checked on 2026-12-20. "Checked" means the licence or the quoted sentence was re
 - Each new Xcode build costs one format-watch run. A finding in it can turn the compiler off until the spec and the code catch up.
 - The everyday check proves agreement with the spec, not with Apple. Only compare mode and Proven builds do that, and they need `RUN` and `UPLOAD`.
 - ADR-0017 is amended in one place: the producer of a `.car` (section 3). ADR-0016 gains compare mode as an option of the job.
+
+## Acceptance
+
+Accepted on 2026-12-25 by the maintainer, on the result of the proof (section 4). Build 21, the public sample, and build 22, the measured app, each carried an app catalog that the compiler made on the PC. Both were uploaded to the test app record, processed as valid by App Store Connect with only warning 90725, and passed the maintainer's device test on an iPhone, from TestFlight.
+
+What acceptance covers is what those two builds cover, and nothing more: an app's own catalog with a single-size icon and a launch colour, and the two loose icon PNGs as plain PNG files, in the form that ships (step B, version 5). Section 4, "The gate is passed", lists what the builds do not show.
+
+Not covered:
+
+- **The per-size icon set.** It stays an opt-in with `catalog_compiler: true` until an uploaded build with one has passed (section 3).
+- **Image sets in the app catalog.** They are in scope, and on by default like the rest (section 3), but no uploaded build has carried one. Compare mode alone covers them.
+- **Milestone 2,** the dark appearances, which is not built (section 1). Such a catalog goes to the cloud job, and so does every package catalog.
+- **A new Xcode build.** The watcher and the format-watch run of section 5 are not built yet (section 8, step 12), so nothing reports one by itself.
 
 ## Alternatives considered
 
