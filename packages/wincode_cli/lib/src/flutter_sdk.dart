@@ -6,10 +6,11 @@ import 'dart:io';
 Directory? flutterSdk(Map<String, String> environment) {
   final root = environment['FLUTTER_ROOT']?.trim() ?? '';
   if (root.isNotEmpty) return Directory(root);
-  for (final folder in (environment['PATH'] ?? '').split(
-    Platform.isWindows ? ';' : ':',
-  )) {
-    if (folder.isNotEmpty && File('$folder/flutter').existsSync()) {
+  final (separator, command) = Platform.isWindows
+      ? (';', 'flutter.bat')
+      : (':', 'flutter');
+  for (final folder in (environment['PATH'] ?? '').split(separator)) {
+    if (folder.isNotEmpty && File('$folder/$command').existsSync()) {
       return Directory(folder).parent;
     }
   }
