@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-25
 - Amends: ADR-0013 (sections 9 and "Consequences"), ADR-0015 (sections 1 and 14) and ADR-0017 (section 3), which said that there is no `ship` for now
+- Amended: 2026-12-25, after the first real run, build 24 ("The first real run")
 
 ## Context
 
@@ -35,7 +36,28 @@ ADR-0015 (section 1) named what a `ship` would need: a plan before anything star
 - One command takes an app from its sources to App Store Connect, and what can be known early fails early.
 - `checks` and `upload` ask App Store Connect some of the same questions twice. A build number can be taken while a build runs, so the second look is needed.
 - `build`, `sign` and `upload` stay as they are, and are what `ship` sends people to after a failure.
-- Tested with fakes. For real, only `ship --lane pc --dry-run` has run (2026-12-25, the public sample with a test app record: exit 0, nothing sent or written). No real build, signing or upload has gone through `ship`, in either lane.
+- Tested with fakes, and run once for real, in the `pc` lane ("The first real run", below). No real build has gone through `ship` in the `mac` lane.
+
+## The first real run (build 24, 2026-12-25)
+
+`wincode ship --lane pc --build-number 24`, run by the maintainer on the public sample `samples/plugins_demo` at commit `632be87`, with the test app record's identity, which is set only in a configuration outside the repository. All five steps passed. The whole run took about 8 minutes. Before it, only `ship --lane pc --dry-run` had run (the same day: exit 0, nothing sent or written).
+
+| Step | Result |
+| --- | --- |
+| 1. checks | Passed. The highest build in App Store Connect was 23, so 24 was free |
+| 2. build | 52 files, each with its producer; the unsigned IPA has 6,645,753 bytes |
+| 3. sign | Every signature checked: 4 Mach-O files and 4 bundles |
+| 4. store | Passed |
+| 5. upload | The maintainer typed the name of the app. Sent: version 1.0.0 (24), 6,488,292 bytes, SHA-256 `4c39ac2261e69ec8f819ba0be8eedc2d130837efabc71d568cb1583bb72d4237` |
+| Apple's answer | Valid, with one warning, code 90725, the iOS 26.5 SDK notice of the builds since 17 |
+
+The app's own catalog and its two loose icon PNGs came from the catalog compiler, version 5 (ADR-0018). The catalog of the sample's local plugin came from the stored result of an earlier run of the cloud job (ADR-0016), so nothing ran on macOS for this build.
+
+**What it does not show:**
+- how the app runs: the device test of build 24 is still open;
+- the `mac` lane;
+- a failure in the middle of a real run, and the command that `ship` then names;
+- App Review.
 
 ## Alternatives considered
 
