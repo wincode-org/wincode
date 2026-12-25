@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary          = 'Records the lifecycle events Flutter forwards to a plugin.'
   s.description      = 'A generic sample plugin for winCode spike F.'
   s.homepage         = 'https://github.com/wincode-org/wincode'
-  s.license          = { :type => 'MIT' }
+  s.license          = { :type => 'Proprietary' }
   s.author           = { 'winCode' => 'noreply@example.com' }
   s.source           = { :path => '.' }
   s.source_files     = 'launch_events_recorder/Sources/launch_events_recorder/**/*.swift'

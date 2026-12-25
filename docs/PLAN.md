@@ -168,7 +168,7 @@ The legal line, unchanged from v1:
 - Formats and outputs only (compiled `Assets.car`, Xcode-written Info.plist keys, `.ipa` layout); never decompile Apple tools (`actool`, `ibtool`, CoreUI).
 - Clean room for `Assets.car`: A builds samples with real Xcode on Apple hardware (macOS CI) and writes a spec in `docs/formats/`; B implements from the spec only; PRs record provenance.
 - No Apple logos; no "Xcode for Windows" tagline.
-- Dependency licences: pymobiledevice3 is GPL-3.0 and xcross is AGPL-3.0, so each runs only as a separate process the user installs, never imported into MIT code. zsign and xtool are MIT, the Flutter engine BSD.
+- Dependency licences: pymobiledevice3 is GPL-3.0 and xcross is AGPL-3.0, so each runs only as a separate process the user installs, never imported into winCode's own code, which is proprietary (ADR-0020). zsign and xtool are MIT, the Flutter engine BSD.
 - Apple can terminate developer accounts; the README states the risk.
 - Not legal advice.
 
@@ -317,7 +317,7 @@ Debug builds skip step 4 (kernel blob + engine JIT snapshots) and run only with 
   4. Forward the Dart VM service port; `flutter attach --debug-url` from Windows → hot reload, DevTools.
 - Support floor v1: Flutter 3.38+, iOS 17.4+, USB first.
 
-## Open-source setup: repo, PRs, CI
+## Repository setup: layout, PRs, CI
 
 Monorepo:
 
@@ -334,10 +334,11 @@ wincode/
   .github/                  workflows, templates, CODEOWNERS
 ```
 
-- Root files: LICENSE (MIT), README (scope + licence notice), CONTRIBUTING, CODE_OF_CONDUCT (Contributor Covenant), SECURITY, GOVERNANCE, docs/adr/.
-- PR workflow: Conventional Commits (title check action), DCO sign-off, PR template (what/why, issue, test evidence, device + iOS version, Apple-format provenance box), protected main (1 review, green CI, linear history; branch protection needs GitHub Pro or a public repo, so until then main is protected by convention: PRs only), CODEOWNERS, labels `area/*`, `good first issue`, `needs-device-test`, release-please, signed Windows installer later winget.
+- winCode is source available, not open source (ADR-0020). Outside pull requests are not accepted; bug reports and ideas go to the issues.
+- Root files: LICENSE (the winCode License), THIRD_PARTY_NOTICES, README (scope + licence notice), CONTRIBUTING, CODE_OF_CONDUCT (Contributor Covenant), SECURITY, GOVERNANCE, docs/adr/.
+- PR workflow: Conventional Commits (title check action), DCO sign-off, PR template (what/why, issue, test evidence, device + iOS version, Apple-format provenance box), protected main (1 review, green CI, linear history; branch protection needs GitHub Pro or a public repo, so until then main is protected by convention: PRs only), CODEOWNERS, labels `area/*`, `needs-device-test`, release-please, signed Windows installer later winget.
 - CI (licence-clean): lint+unit on Ubuntu+Windows; end-to-end build and Xcode oracle diff on macOS runners; GUI/device bridge with mocks on Windows; nightly hardware-in-the-loop on self-hosted Windows PC + iPhone.
-- Community: Discussions, GitHub Projects roadmap, monthly release, `help wanted` for Assets.car and LLDB.
+- Community: issues, Discussions, GitHub Projects roadmap, monthly release.
 
 ## Risks and kill switches
 
@@ -359,7 +360,7 @@ The first kill switch (`gen_snapshot` on a non-Mac host) was retired on 2026-10-
 | The toolchain disk is lost (it happened on 2026-10-17) | One idempotent setup script; `wsl --export` snapshot | Rebuild from the script in about an hour |
 | Flutter iOS internals change each release | Support latest two stables; CI on stable + beta | — |
 | New iOS breaks device protocols | Lean on pymobiledevice3/xtool upstream | — |
-| Solo burnout | Narrow v1; two co-maintainers by v0.1; Sponsors | — |
+| Solo burnout | Narrow v1; co-maintainers by invitation; Sponsors | — |
 
 ## Next steps
 

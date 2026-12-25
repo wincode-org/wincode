@@ -465,6 +465,8 @@ Third-party CgBI readers and writers that do not say how their authors learned t
 
 **Code copied into winCode:** only Apple's lzfse (BSD-3-Clause, MIT-compatible), as a Dart port that keeps its notice. Nothing from any other project.
 
+**Note, 2026-12-25:** winCode is no longer MIT-licensed ([ADR-0020](0020-source-available-licence.md)). The ported files stay under BSD-3-Clause, which is compatible with winCode's new licence too, and keep their notice.
+
 **Never in the public repo:** `actool`'s output. The spec records observations as text, as the earlier notes do. The files stay in the private test repository and on the PC. The measured app's stored result (`39dd07e0…`) is not a source: its app catalog is the owner's art, and its package catalogs came from a run in the owner's repository.
 
 ## 7. Observe, then the spec, then code

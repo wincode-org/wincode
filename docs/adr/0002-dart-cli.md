@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-10-12
+- Note, 2026-12-25: winCode is no longer MIT-licensed, and outside pull requests are not accepted ([ADR-0020](0020-source-available-licence.md)). GPL tools still run only as separate processes. The plan's section "Open-source setup" is now "Repository setup".
 
 ## Context
 
