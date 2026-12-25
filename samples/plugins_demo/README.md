@@ -23,9 +23,11 @@ The three images are generated, with no art or text: `dart run tool/make_assets.
 ## Building it
 
 - **The pure lane:** `wincode build --lane pc` here (or `lane: pc`, as `wincode.yaml` says), with an LF checkout of
-  Flutter 3.47.5 in `FLUTTER_ROOT`. Its two catalogs are compiled by the asset job (ADR-0016) from `wincode-assets.json`;
-  until the job's result for their hash is in the PC's store, the build stops there and names the hash. Running the job is
-  a macOS run, which needs the maintainer's word `RUN` (stop S1).
+  Flutter 3.47.5 in `FLUTTER_ROOT`. winCode compiles the app's own catalog (ADR-0018). The plugin's catalog, which has a
+  dark variant, is compiled by the asset job (ADR-0016) from `wincode-assets.json`; until the job's result for its hash is
+  in the PC's store, the build stops there and names the hash. Running the job is a macOS run, which needs the
+  maintainer's word `RUN` (stop S1). `wincode-assets.json` lists the app's catalog too, as the job made both until
+  2026-12-25, so a change of the icon still changes the hash.
 - **Xcode's build,** the standing reference: the `plugins_demo` job of `.github/workflows/oracle-reference-builds.yml`, a
   macOS run with its own `RUN` (stop S2).
 

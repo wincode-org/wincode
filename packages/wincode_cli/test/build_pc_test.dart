@@ -53,8 +53,8 @@ void main() {
   });
 
   group('catalog_compiler in wincode.yaml', () {
-    test('is off when absent, and what is written otherwise', () {
-      expect(load(flat).apps.single.catalogCompiler, isFalse);
+    test('says nothing when absent, and what is written otherwise', () {
+      expect(load(flat).apps.single.catalogCompiler, isNull);
       expect(
         load('${flat}catalog_compiler: true\n').apps.single.catalogCompiler,
         isTrue,
@@ -97,7 +97,12 @@ void main() {
                     .having(
                       (e) => e.next,
                       'next',
-                      contains('write catalog_compiler: true'),
+                      stringContainsInOrder([
+                        'catalog_compiler: false',
+                        'turn it off',
+                        'catalog_compiler: true',
+                        'an image for each size',
+                      ]),
                     ),
               ),
               reason: yaml,
@@ -382,18 +387,32 @@ void main() {
       },
     );
 
-    test('is off without a key: the catalog is not read', () async {
-      final (found, progress) = await build('');
-      expect([for (final f in found) f.status], ['INFO', 'FAIL']);
+    test('reads the catalog without a key too', () async {
+      final (found, _) = await build('');
+      expect([for (final f in found) f.status], ['INFO', 'WARN', 'FAIL']);
       expect(
         found.last.what,
-        startsWith('the store has no result of the asset job'),
+        contains('out of scope for the catalog compiler'),
       );
-      expect('$progress${found.last.what}', isNot(contains('compiler')));
     });
 
+    test(
+      'is off with catalog_compiler: false: the catalog is not read',
+      () async {
+        final (found, progress) = await build('catalog_compiler: false\n');
+        expect([for (final f in found) f.status], ['INFO', 'FAIL']);
+        expect(
+          found.last.what,
+          startsWith('the store has no result of the asset job'),
+        );
+        expect('$progress${found.last.what}', isNot(contains('compiler')));
+      },
+    );
+
     test('says that public_repository_name is on', () async {
-      final (found, _) = await build('public_repository_name: true\n');
+      final (found, _) = await build(
+        'catalog_compiler: false\npublic_repository_name: true\n',
+      );
       expect([for (final f in found) f.status], ['INFO', 'INFO', 'FAIL']);
       expect(found[1].what, contains('public_repository_name is on'));
     });
