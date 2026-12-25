@@ -70,26 +70,7 @@ Future<BuildRoot> prepareBuildRoot(
 }) async {
   final root = BuildRoot.acquire(folders.windows.path);
   try {
-    final result = await run('sh', [
-      '-c',
-      _linuxRootScript,
-      'sh',
-      folders.linux,
-    ]);
-    if (result.exitCode == 3) {
-      throw BuildRootException(
-        BuildRootProblem.notOwned,
-        '${folders.linux} in WSL2 exists and winCode did not make it (it has no $buildRootMarker), or it is not a '
-        'folder. It is left as it is. Move it away, or create $buildRootMarker in it to hand it to winCode, which then '
-        'empties it before every build',
-      );
-    }
-    if (result.exitCode != 0) {
-      throw PcBuildException(
-        'the build folder ${folders.linux} in WSL2 could not be prepared: ${result.stderr}'
-            .trim(),
-      );
-    }
+    await _linuxRoot(folders, _linuxOwnedScript + _linuxEmptyScript, run);
   } catch (_) {
     root.release();
     rethrow;
@@ -97,21 +78,71 @@ Future<BuildRoot> prepareBuildRoot(
   return root;
 }
 
-const _linuxRootScript =
+/// Stops when one of the build folders exists and winCode did not make it, as [prepareBuildRoot] does, and only looks:
+/// nothing is made, locked or emptied. Whether another build holds them is known only when a build takes them.
+Future<void> requireBuildRootsOwned(
+  PcBuildFolders folders, {
+  required RunProcess run,
+}) async {
+  BuildRoot.requireOwned(folders.windows.path);
+  await _linuxRoot(folders, _linuxOwnedScript, run);
+}
+
+Future<void> _linuxRoot(
+  PcBuildFolders folders,
+  String script,
+  RunProcess run,
+) async {
+  final result = await run('sh', ['-c', script, 'sh', folders.linux]);
+  if (result.exitCode == 3) {
+    throw BuildRootException(
+      BuildRootProblem.notOwned,
+      '${folders.linux} in WSL2 exists and winCode did not make it (it has no $buildRootMarker), or it is not a '
+      'folder. It is left as it is. Move it away, or create $buildRootMarker in it to hand it to winCode, which then '
+      'empties it before every build',
+    );
+  }
+  if (result.exitCode != 0) {
+    throw PcBuildException(
+      'the build folder ${folders.linux} in WSL2 could not be prepared: ${result.stderr}'
+          .trim(),
+    );
+  }
+}
+
+const _linuxOwnedScript =
     r'd=$1; m="$d/.wincode-build-root"; '
     r'if [ -L "$d" ] || { [ -e "$d" ] && [ ! -d "$d" ]; }; then exit 3; fi; '
-    r'if [ -d "$d" ]; then [ -f "$m" ] || exit 3; '
+    r'if [ -d "$d" ] && [ ! -f "$m" ]; then exit 3; fi; ';
+
+const _linuxEmptyScript =
+    r'if [ -d "$d" ]; then '
     r'find "$d" -mindepth 1 -maxdepth 1 ! -name .wincode-build-root -exec rm -rf {} + || exit 4; '
     r'else mkdir -p "$d" && printf "%s\n" "winCode made this folder (ADR-0017). It is emptied before every build." > "$m" || exit 4; fi';
 
-/// Copies the tracked files of the commit checked out in [project] into [into], and returns the commit. [project] may be a
-/// folder of a larger repository: only its own files are copied and checked. A tracked file of it
-/// that differs from the commit stops the build: what is built is a commit (ADR-0017, section 4). [git] runs `git` on
-/// this machine. Files are copied as the working tree has them, which is what the commit gives with the repository's own
-/// line-end settings.
+/// Copies the tracked files of the commit checked out in [project] into [into], and returns the commit, as [readCommit]
+/// reads and checks it. Files are copied as the working tree has them, which is what the commit gives with the
+/// repository's own line-end settings.
 Future<String> copyCommit({
   required Directory project,
   required Directory into,
+  RunProcess git = runProcess,
+}) async {
+  final (:commit, :files) = await readCommit(project: project, git: git);
+  into.createSync(recursive: true);
+  for (final path in files) {
+    final to = File('${into.path}/$path')..parent.createSync(recursive: true);
+    File('${project.path}/$path').copySync(to.path);
+  }
+  return commit;
+}
+
+/// The commit checked out in [project] and its tracked files, by their path in [project], which may be a folder of a
+/// larger repository: only its own files are listed and checked. A tracked file of it that differs from the commit stops
+/// the build: what is built is a commit (ADR-0017, section 4). So does one that is a link or a submodule. [git] runs
+/// `git` on this machine.
+Future<({String commit, List<String> files})> readCommit({
+  required Directory project,
   RunProcess git = runProcess,
 }) async {
   Future<String> output(List<String> arguments) async {
@@ -142,22 +173,22 @@ Future<String> copyCommit({
     );
   }
   final commit = (await output(['rev-parse', 'HEAD'])).trim();
-  final files = (await output(['ls-files', '-z']))
-      .split('\x00')
-      .where((f) => f.isNotEmpty);
-  into.createSync(recursive: true);
+  final files = [
+    for (final f in (await output(['ls-files', '-z'])).split('\x00'))
+      if (f.isNotEmpty) f,
+  ];
   for (final path in files) {
-    final from = File('${project.path}/$path');
-    if (FileSystemEntity.typeSync(from.path, followLinks: false) !=
+    if (FileSystemEntity.typeSync(
+          '${project.path}/$path',
+          followLinks: false,
+        ) !=
         FileSystemEntityType.file) {
       throw PcBuildException(
         '$path is tracked and is not a regular file (a link or a submodule), which the pure lane does not copy yet',
       );
     }
-    final to = File('${into.path}/$path')..parent.createSync(recursive: true);
-    from.copySync(to.path);
   }
-  return commit;
+  return (commit: commit, files: files);
 }
 
 /// Where Flutter publishes the artifacts of an engine (`flutter_infra_release`), by engine commit.

@@ -39,9 +39,55 @@ typedef PcBuild = Future<List<Finding>> Function(
 /// What the pure lane builds with, known before it touches WSL2: the app's Flutter SDK, the version and the build number.
 typedef PcBuildPlan = ({Directory flutterRoot, String name, String number});
 
-/// The checks of [pcBuildFindings] that take no time: this is Windows, the Flutter SDK is `flutter_version`, and the
-/// build has a version and a build number. Gives the plan, or the problem that stops the build.
-Future<({PcBuildPlan? plan, Finding? problem})> pcBuildPlan(
+/// Everything of `build --lane pc` that is quick and only reads, for the first step of `ship`: [_pcBuildPlan], WSL2, and
+/// `checkPcBuild` of `wincode_core`, with which the build starts too. Gives the plan when nothing stops the build, else
+/// the problem.
+Future<({PcBuildPlan? plan, Finding finding})> pcBuildChecks(
+  WincodeConfig config, {
+  required String? buildName,
+  required String? buildNumber,
+  required Map<String, String> environment,
+  RunProcess host = runProcess,
+  RunProcess? wsl,
+  bool? isWindows,
+  PcBuildFolders? folders,
+}) async {
+  final (:plan, :problem) = await _pcBuildPlan(
+    config,
+    buildName: buildName,
+    buildNumber: buildNumber,
+    environment: environment,
+    host: host,
+    isWindows: isWindows,
+  );
+  if (plan == null) return (plan: null, finding: problem!);
+  final stop = await _stopOf(() async {
+    final (:request, distribution: _) = await _pcRequest(
+      config,
+      plan,
+      environment: environment,
+      host: host,
+      wsl: wsl,
+      folders: folders,
+    );
+    await checkPcBuild(request);
+  });
+  return stop != null
+      ? (plan: null, finding: stop)
+      : (
+          plan: plan,
+          finding: Finding.pass(
+            'pc-build',
+            'this PC can start the build: Flutter ${config.flutterVersion} with LF line ends, a project that the pc lane '
+                'builds with no change since its commit, and gen_snapshot and the iOS SDK in WSL2',
+          ),
+        );
+}
+
+/// The checks that read no more than the settings and the Flutter SDK's version: this is Windows, the Flutter SDK is
+/// `flutter_version`, and the build has a version and a build number. Gives the plan, or the problem that stops the
+/// build.
+Future<({PcBuildPlan? plan, Finding? problem})> _pcBuildPlan(
   WincodeConfig config, {
   required String? buildName,
   required String? buildNumber,
@@ -158,7 +204,7 @@ Future<List<Finding>> pcBuildFindings(
             'app. Its address and any path that holds it still stop the build',
       ),
   ];
-  final (:plan, :problem) = await pcBuildPlan(
+  final (:plan, :problem) = await _pcBuildPlan(
     config,
     buildName: buildName,
     buildNumber: buildNumber,
@@ -167,7 +213,62 @@ Future<List<Finding>> pcBuildFindings(
     isWindows: isWindows,
   );
   if (plan == null) return [...findings, problem!];
-  final (:flutterRoot, :name, :number) = plan;
+  late final PcBuildResult result;
+  late final String distribution;
+  final stop = await _stopOf(() async {
+    final made = await _pcRequest(
+      config,
+      plan,
+      environment: environment,
+      host: host,
+      wsl: wsl,
+      folders: folders,
+      log: progress.writeln,
+      // Said at once, and listed before whatever the build ends with.
+      warn: (line) {
+        progress.writeln(line);
+        findings.add(
+          Finding.warn(
+            'pc-build-catalog',
+            WincodeException(ExitCode.failed, 'pc-build-catalog', line),
+          ),
+        );
+      },
+    );
+    distribution = made.distribution;
+    result = await buildPcLane(made.request);
+  });
+  if (stop != null) return [...findings, stop];
+  return [
+    ...findings,
+    Finding.pass(
+      'pc-build',
+      'unsigned.ipa made on this PC from commit ${result.commit.substring(0, 12)}: ${result.manifest.files.length} files, '
+          '${result.ipa.lengthSync()} bytes, each with its producer in build-manifest.json',
+    ),
+    for (final note in result.notes) Finding.info('pc-build-note', note),
+    if (recordWslDistributionOnce(environment, distribution))
+      Finding.info(
+        'wsl-recorded',
+        '$distribution is now recorded as this PC\'s WSL2 distribution in ${machineFile(environment).path}; '
+            '$distroVariable overrides it',
+      ),
+    ...storeFindings(config, environment: environment, ipa: result.ipa),
+  ];
+}
+
+/// What `buildPcLane` is asked for, and the WSL2 distribution that it runs in. Throws a [WincodeException] when WSL2 does
+/// not answer.
+Future<({PcBuildRequest request, String distribution})> _pcRequest(
+  WincodeConfig config,
+  PcBuildPlan plan, {
+  required Map<String, String> environment,
+  required RunProcess host,
+  RunProcess? wsl,
+  PcBuildFolders? folders,
+  void Function(String line)? log,
+  void Function(String line)? warn,
+}) async {
   final project = config.file.parent;
   final pubspec = File('${project.path}/pubspec.yaml');
 
@@ -180,16 +281,14 @@ Future<List<Finding>> pcBuildFindings(
   if (about.exitCode != 0 ||
       lines.length < 3 ||
       lines.any((l) => l.trim().isEmpty)) {
-    return [
-      ...findings,
-      _pcFailure(
-        'WSL2 cannot be reached, or it does not say its home folder and distribution',
-        code: ExitCode.unavailable,
-        why: 'the pure lane runs Swift, gen_snapshot and the build hooks inside WSL2 (ADR-0017).',
-        next:
-            'install the toolchain with tools/setup-wsl-toolchain.sh, or set $distroVariable to the distribution that has it.',
-      ),
-    ];
+    throw const WincodeException(
+      ExitCode.unavailable,
+      'pc-build',
+      'WSL2 cannot be reached, or it does not say its home folder and distribution',
+      why: 'the pure lane runs Swift, gen_snapshot and the build hooks inside WSL2 (ADR-0017).',
+      next:
+          'install the toolchain with tools/setup-wsl-toolchain.sh, or set $distroVariable to the distribution that has it.',
+    );
   }
   final [wslHome, distribution, wslUser, ...] = lines;
 
@@ -218,7 +317,7 @@ Future<List<Finding>> pcBuildFindings(
   final request = PcBuildRequest(
     project: project,
     dartPackage: dartPackage,
-    flutterRoot: flutterRoot,
+    flutterRoot: plan.flutterRoot,
     folders:
         folders ??
         PcBuildFolders(
@@ -229,8 +328,8 @@ Future<List<Finding>> pcBuildFindings(
     configuration: config.configuration,
     flavor: config.flavor,
     target: config.target ?? 'lib/main.dart',
-    buildName: name,
-    buildNumber: number,
+    buildName: plan.name,
+    buildNumber: plan.number,
     bundleId: config.bundleId,
     teamId: config.teamId,
     displayName: config.displayName,
@@ -252,79 +351,52 @@ Future<List<Finding>> pcBuildFindings(
     ],
     run: run,
     host: host,
-    log: progress.writeln,
+    log: log,
+    warn: warn,
     catalogCompiler: config.catalogCompiler,
     publicRepositoryName: config.publicRepositoryName,
-    // Said at once, and listed before whatever the build ends with.
-    warn: (line) {
-      progress.writeln(line);
-      findings.add(
-        Finding.warn(
-          'pc-build-catalog',
-          WincodeException(ExitCode.failed, 'pc-build-catalog', line),
-        ),
-      );
-    },
   );
+  return (request: request, distribution: distribution);
+}
 
-  final PcBuildResult result;
+/// Runs [work] of the pure lane, and gives the finding of what stopped it, or null when nothing did.
+Future<Finding?> _stopOf(Future<void> Function() work) async {
   try {
-    result = await buildPcLane(request);
+    await work();
+    return null;
+  } on WincodeException catch (e) {
+    return Finding.fail('pc-build', e);
   } on PcBuildException catch (e) {
-    return [...findings, _pcFailure(e.message, next: e.next)];
+    return _pcFailure(e.message, next: e.next);
   } on BuildRootException catch (e) {
-    return [
-      ...findings,
-      _pcFailure(
-        e.message,
-        why: 'the build folder is winCode\'s own (ADR-0017, section 4).',
-      ),
-    ];
+    return _pcFailure(
+      e.message,
+      why: 'the build folder is winCode\'s own (ADR-0017, section 4).',
+    );
   } on BuildHookException catch (e) {
-    return [
-      ...findings,
-      _pcFailure(
-        e.message,
-        why: 'winCode runs the build hooks itself (ADR-0010).',
-      ),
-    ];
+    return _pcFailure(
+      e.message,
+      why: 'winCode runs the build hooks itself (ADR-0010).',
+    );
   } on PathLeakException catch (e) {
-    return [
-      ...findings,
-      _pcFailure(
-        e.message,
-        why: 'nothing that names a person, a home folder or the project may go to Apple (ADR-0017, section 4).',
-        next: e.next,
-      ),
-    ];
+    return _pcFailure(
+      e.message,
+      why: 'nothing that names a person, a home folder or the project may go to Apple (ADR-0017, section 4).',
+      next: e.next,
+    );
   } on AssetInputsException catch (e) {
-    return [...findings, _pcFailure('the catalogs: ${e.message}')];
+    return _pcFailure('the catalogs: ${e.message}');
   } on FormatException catch (e) {
-    return [...findings, _pcFailure(e.message)];
+    return _pcFailure(e.message);
   } on ProcessException catch (e) {
-    return [
-      ...findings,
-      _pcFailure(
-        '${e.executable} failed (exit code ${e.errorCode}): ${e.message}',
-      ),
-    ];
+    return _pcFailure(
+      '${e.executable} failed (exit code ${e.errorCode}): ${e.message}',
+    );
+  } on FileSystemException catch (e) {
+    return _pcFailure(
+      '${e.path} cannot be read or written: ${e.osError?.message ?? e.message}',
+    );
   }
-  return [
-    ...findings,
-    Finding.pass(
-      'pc-build',
-      'unsigned.ipa made on this PC from commit ${result.commit.substring(0, 12)}: ${result.manifest.files.length} files, '
-          '${result.ipa.lengthSync()} bytes, each with its producer in build-manifest.json',
-    ),
-    for (final note in result.notes) Finding.info('pc-build-note', note),
-    if (recordWslDistributionOnce(environment, distribution))
-      Finding.info(
-        'wsl-recorded',
-        '$distribution is now recorded as this PC\'s WSL2 distribution in ${machineFile(environment).path}; '
-            '$distroVariable overrides it',
-      ),
-    ...storeFindings(config, environment: environment, ipa: result.ipa),
-  ];
 }
 
 Future<Directory?> _flutterRoot(

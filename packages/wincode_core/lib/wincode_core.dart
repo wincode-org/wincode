@@ -175,7 +175,13 @@ export 'src/process.dart' show RunProcess, runProcess;
 export 'src/provisioning_profile.dart'
     show ProvisioningProfile, readProvisioningProfile;
 export 'src/pc_build.dart'
-    show PcBuildRequest, PcBuildResult, buildPcLane, pcSwiftVersion;
+    show
+        PcBuildInputs,
+        PcBuildRequest,
+        PcBuildResult,
+        buildPcLane,
+        checkPcBuild,
+        pcSwiftVersion;
 export 'src/pc_build_steps.dart'
     show
         ArtifactHashes,

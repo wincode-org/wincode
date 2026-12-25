@@ -8,6 +8,8 @@ import 'package:wincode_cli/wincode_cli.dart';
 import 'package:wincode_core/wincode_core.dart'
     show PcBuildFolders, assetRecipeSha256;
 
+import '../../wincode_core/test/fake_sdk.dart' show writeWslSdk;
+
 /// The word that a stop asks the maintainer for. Whole, since a temporary folder may be under `RUNNER~1`.
 final _run = matches(RegExp(r'\bRUN\b'));
 
@@ -339,6 +341,7 @@ void main() {
           ..createSync(recursive: true)
           ..writeAsStringSync(text);
       }
+      writeWslSdk('${dir.path}/wsl');
       final config = File('${project.path}${sep}wincode.yaml')
         ..writeAsStringSync('${flat}flutter_version: 3.47.5\n$key');
       final progress = StringBuffer();
@@ -358,7 +361,7 @@ void main() {
           distribution: '',
         ),
         wsl: (e, a, {workingDirectory}) async =>
-            ProcessResult(0, 0, '/srv/u\nUbuntu-test\nu\n', ''),
+            ProcessResult(0, 0, '${dir.path}/wsl\nUbuntu-test\nu\n', ''),
       );
       return (findings, '$progress');
     }

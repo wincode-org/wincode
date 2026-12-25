@@ -113,7 +113,8 @@ const _planned = [
 /// [platform] (default: `Platform.operatingSystem`), [pollInterval] (default: 30 s, how often `upload` asks Apple for
 /// the state of the processing and `build` asks GitHub for the state of the run), [sleep] (default: waits), [interrupts]
 /// (default: Ctrl-C, and SIGTERM where there is one) and [answer] (default: the next line of standard input, which a
-/// signal can also answer; the questions of `build` and `ship`) and [pcBuild] (default: the build of the pc lane) are
+/// signal can also answer; the questions of `build` and `ship`), [pcBuild] (default: the build of the pc lane), [wsl]
+/// (default: `wsl.exe`) and [pcFolders] (default: the build folders of this PC), both for the first step of `ship`, are
 /// there for tests.
 Future<int> runWincode(
   List<String> args,
@@ -134,6 +135,8 @@ Future<int> runWincode(
   Stream<ProcessSignal> Function()? interrupts,
   Future<String?> Function()? answer,
   PcBuild pcBuild = pcBuildFindings,
+  RunProcess? wsl,
+  PcBuildFolders? pcFolders,
 }) async {
   environment ??= Platform.environment;
   platform ??= Platform.operatingSystem;
@@ -238,6 +241,8 @@ Future<int> runWincode(
       interrupts ?? systemInterrupts,
       pcBuild,
       platform == 'windows',
+      wsl,
+      pcFolders,
     ),
   );
   var command = '';
@@ -1658,6 +1663,8 @@ class _Ship extends _Command {
     this.interrupts,
     this.pcBuild,
     this.isWindows,
+    this.wsl,
+    this.pcFolders,
   ) {
     addEventsFlag(asks: true);
     addBuildOptions();
@@ -1686,6 +1693,8 @@ class _Ship extends _Command {
   final Stream<ProcessSignal> Function() interrupts;
   final PcBuild pcBuild;
   final bool isWindows;
+  final RunProcess? wsl;
+  final PcBuildFolders? pcFolders;
 
   @override
   final name = 'ship';
@@ -1767,6 +1776,16 @@ class _Ship extends _Command {
       buildName: options.buildName,
       buildNumber: options.buildNumber,
       pcBuild: pcBuild,
+      pcChecks: () => pcBuildChecks(
+        app,
+        buildName: options.buildName,
+        buildNumber: options.buildNumber,
+        environment: environment,
+        host: runProcess,
+        wsl: wsl,
+        isWindows: isWindows,
+        folders: pcFolders,
+      ),
       macBuild: ({required dry}) => macBuild(
         BuildChecker(
           config: app,
@@ -1791,7 +1810,6 @@ class _Ship extends _Command {
         signals: interrupts,
         readAnswer: readAnswer,
       ),
-      isWindows: isWindows,
       environment: environment,
       redactor: redactor,
       clock: clock,
