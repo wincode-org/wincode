@@ -88,7 +88,7 @@ The quotes from both Apple pages were checked again on 2026-10-24.
     - C1's launch storyboard names `LaunchImage`, which the icon sample's `Assets.car` doesn't have (spike C).
     - Xcode's `Assets.car` for the counter app does contain the name `LaunchImage`, Flutter's template image set (oracle run).
 
-**The storyboard check** runs when the builder reads the project, before anything compiles.
+**The storyboard check** runs when the builder reads the project, before anything compiles. (Built so far, and narrower: the pc lane makes the launch screen of Flutter's untouched template and stops on any other, [ADR-0022](0022-launch-screen-of-the-template.md). `Main.storyboard` is not checked.)
 
 - **Inputs:** it parses, as XML, every storyboard that the app's Info.plist names (`UIMainStoryboardFile`, each scene's `UISceneStoryboardFile`, `UILaunchStoryboardName`), from `ios/Runner/`.
 - **A main storyboard passes** when:

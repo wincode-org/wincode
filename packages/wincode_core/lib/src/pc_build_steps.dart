@@ -169,7 +169,7 @@ Future<({String commit, List<String> files})> readCommit({
   final inRepository = _inRepository(project);
   if (head.exitCode == 1 || head.exitCode != 0 && !inRepository) {
     throw PcBuildException(
-      '${project.path} ${inRepository ? 'has no commit yet' : 'is not in a git repository'}, and the pure lane builds a '
+      'the app ${inRepository ? 'has no commit yet' : 'is not in a git repository'}, and the pure lane builds a '
       'commit (ADR-0017, section 4)',
       next: [
         "run these commands in the app's folder, then run wincode again:\n",
