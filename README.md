@@ -19,6 +19,46 @@ winCode is a command-line tool, `wincode`, that takes a Flutter project on Windo
 - **The Mac lane, the default:** a macOS runner in your own GitHub repository builds the app with Xcode, and winCode signs and uploads it from Windows.
 - **The PC lane, `--lane pc`:** winCode builds the app on your PC, in WSL2. You have to ask for it.
 
+## Set up
+
+This is for the PC lane, on Windows 11. You need first:
+
+- **A paid Apple Developer Program membership,** with a test app in App Store Connect.
+- **35 GB of free disk space** on the drive of your user folder, with room for `Xcode.xip`, and about 45 minutes.
+- **`Xcode.xip`,** Xcode 26.6, which you download from [Apple](https://developer.apple.com/download/all/) yourself.
+- **[Git for Windows](https://git-scm.com/downloads/win).** WSL2 too, but if it is missing, setup tells you how to add it.
+- **Three keys and a profile** from your Apple account: [how to get them](docs/SETUP.md#keys).
+- **Your app** in a git repository, with everything committed, made with Flutter 3.47.5. [A new app](docs/SETUP.md#a-new-flutter-app) from `flutter create` works too.
+
+The blocks are for PowerShell. Replace everything in `< >`, the signs included.
+
+**1. Install.** Setup shows its plan and asks once before it starts.
+
+```powershell
+git clone https://github.com/wincode-org/wincode.git
+cd wincode
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1 -Xip "<C:\path\to\Xcode.xip>"
+```
+
+**2. Connect your app.** First put `AuthKey_<KEY ID>.p8`, `issuer-id` and `dist.key` into `%USERPROFILE%\.wincode\keys\<my-team>`, and the profile into `%USERPROFILE%\.wincode\profiles`.
+
+```powershell
+$env:FLUTTER_ROOT = "$env:USERPROFILE\.wincode\flutter\3.47.5"
+$env:WINCODE_WSL_DISTRO = "wincode"
+$env:Path = "$env:USERPROFILE\.wincode\bin;$env:Path"
+cd "<C:\path\to\your_app>"
+wincode init --yes --credentials "<my-team>" --profile-dir "$env:USERPROFILE\.wincode\profiles"
+wincode doctor --sign
+```
+
+**3. Ship.** This checks everything it can and sends nothing. When it passes, run it again without `--dry-run`: that builds, signs, asks for the name of the app, and uploads.
+
+```powershell
+wincode ship --lane pc --dry-run
+```
+
+A new PowerShell window needs the three `$env:` lines again. [docs/SETUP.md](docs/SETUP.md) has the details.
+
 ## What works today
 
 | What | Where it stands |
@@ -45,27 +85,11 @@ winCode will not ship an iOS Simulator. A preview in iOS style on Windows is pla
 
 ## What you need
 
-There is no installer, so you build `wincode.exe` from this repository and set up the tools yourself:
+**For the PC lane,** see [Set up](#set-up).
 
-```
-cd packages\wincode_cli
-dart tool\build_exe.dart
-```
+**For the Mac lane,** you need the same Apple account, keys and profile, and WSL2 with the signing tool, but no `Xcode.xip`. Your app is in a GitHub repository, with the workflow that `wincode init --workflow` writes and an access token. GitHub charges macOS minutes for private repositories.
 
-That makes `build\wincode\wincode.exe`. Start winCode with it and not with `dart run`: Flutter's `dart` replaces the `FLUTTER_ROOT` that you set. [packages/wincode_cli](packages/wincode_cli/README.md) documents every command and setting.
-
-**For both lanes:**
-
-- Windows with WSL2, where the signing tool runs.
-- Flutter, with Dart 3.13 or later.
-- An Apple Developer Program membership, with an App Store Connect API key, an Apple Distribution certificate and its private key, and an App Store profile.
-
-**For the Mac lane:** your app in a GitHub repository, with the workflow that `wincode init --workflow` writes and an access token. GitHub charges macOS minutes for private repositories.
-
-**For the PC lane:**
-
-- `Xcode.xip`, which you download from Apple yourself. [tools/setup-wsl-toolchain.sh](tools/setup-wsl-toolchain.sh) sets up the toolchain in WSL2 and builds the iOS SDK there from that file.
-- A `gen_snapshot` for your Flutter release, built with the scripts in [engine](engine/README.md). It is the tool that turns Dart code into iOS machine code.
+[packages/wincode_cli](packages/wincode_cli/README.md) says how to build `wincode.exe` alone, and documents every command and setting.
 
 ## How it works
 
