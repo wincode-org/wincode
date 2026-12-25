@@ -772,6 +772,130 @@ Next:
     });
   });
 
+  group('flutter_version', () {
+    const settings = ['--team-id', _team];
+
+    /// A Flutter SDK of release [version], as one that ran once leaves it.
+    Directory sdk(String version) {
+      final sdk = Directory('${temp.path}/flutter $version');
+      for (final (path, text) in [
+        ('flutter', ''),
+        ('flutter.bat', ''),
+        ('cache/flutter.version.json', '{"frameworkVersion": "$version"}'),
+      ]) {
+        File('${sdk.path}/bin/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(text);
+      }
+      return sdk;
+    }
+
+    test('--yes writes the release of the Flutter SDK, of FLUTTER_ROOT before the one on PATH', () async {
+      flutterProject(_same());
+      final onPath = {
+        'PATH': [
+          temp.path,
+          '${sdk('3.47.5').path}/bin',
+          '${sdk('3.40.0').path}/bin',
+        ].join(Platform.isWindows ? ';' : ':'),
+      };
+      final fromPath = await init(['--yes', ...settings], env: onPath);
+      expect(fromPath.code, 0, reason: fromPath.err);
+      expect(
+        config().readAsStringSync(),
+        contains('\nflutter_version: 3.47.5\n'),
+      );
+
+      final fromRoot = await init(
+        ['--yes', '--force', '--json', ...settings],
+        env: {...onPath, 'FLUTTER_ROOT': sdk('3.47.7').path},
+      );
+      expect(
+        config().readAsStringSync(),
+        contains('\nflutter_version: 3.47.7\n'),
+      );
+      expect(
+        (jsonDecode(fromRoot.out) as Map<String, Object?>)['config'],
+        containsPair('flutter_version', '3.47.7'),
+      );
+    });
+
+    test(
+      'at a terminal it is suggested: Enter takes it, - leaves it out',
+      () async {
+        for (final (answer, line) in [
+          ('', contains('\nflutter_version: 3.47.5\n')),
+          ('-', isNot(contains('flutter_version'))),
+        ]) {
+          flutterProject(_same(), entitlementFiles: []);
+          final run = await init(
+            ['--force', ...settings],
+            // The bundle ID, the profile folder, the entitlements file, the release, and the yes to write.
+            input: ['', '', '', answer, ''],
+            env: {'FLUTTER_ROOT': sdk('3.47.5').path},
+          );
+          expect(run.code, 0, reason: run.err);
+          expect(
+            run.out,
+            contains(
+              'Flutter version [3.47.5 (the Flutter SDK)] (- for none): ',
+            ),
+          );
+          expect(config().readAsStringSync(), line);
+        }
+      },
+    );
+
+    test('is left out without a Flutter SDK of a release, and a run that gives every option does not fail for it', () async {
+      flutterProject(_same(), entitlementFiles: []);
+      final options = ['--bundle-id', _bundleId, ...settings, '--force'];
+      for (final (env, note) in [
+        (<String, String>{}, isNot(contains('flutter_version'))),
+        ({'FLUTTER_ROOT': temp.path}, isNot(contains('flutter_version'))),
+        (
+          {'FLUTTER_ROOT': sdk('0.0.0-unknown').path},
+          isNot(contains('flutter_version')),
+        ),
+        (
+          {'FLUTTER_ROOT': sdk('3.47.5').path},
+          contains('add flutter_version: 3.47.5'),
+        ),
+      ]) {
+        final run = await init(options, env: env);
+        expect(run.code, 0, reason: run.err);
+        expect(run.out, note);
+        expect(config().readAsStringSync(), isNot(contains('flutter_version')));
+      }
+    });
+
+    test('--app writes it for the app, unless the app or defaults has one', () async {
+      flutterProject(_same(), entitlementFiles: []);
+      final options = [
+        '--yes',
+        '--app',
+        'alpha',
+        '--bundle-id',
+        _bundleId,
+        '--credentials',
+        'team-one',
+        ...settings,
+      ];
+      final env = {'FLUTTER_ROOT': sdk('3.47.5').path};
+      expect((await init(options, env: env)).code, 0);
+      expect(config().readAsStringSync(), contains('flutter_version: 3.47.5'));
+
+      for (final file in [
+        'defaults:\n  flutter_version: 3.40.0\n  credentials: team-one\napps:\n  other:\n    bundle_id: com.example.other\n    team_id: $_team\n',
+        'apps:\n  alpha:\n    bundle_id: $_bundleId\n    team_id: $_team\n    credentials: team-one\n    flutter_version: 3.40.0\n',
+      ]) {
+        config().writeAsStringSync(file);
+        final run = await init(options, env: env);
+        expect(run.code, 0, reason: run.err);
+        expect(config().readAsStringSync(), isNot(contains('3.47.5')));
+      }
+    });
+  });
+
   group('safety', () {
     test(
       'an existing wincode.yaml is not replaced, and the changes are shown',

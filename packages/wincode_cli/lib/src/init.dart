@@ -8,6 +8,7 @@ import 'package:yaml_edit/yaml_edit.dart';
 import 'build_project.dart' show readWorkflow, workflowContract;
 import 'config.dart';
 import 'failure.dart';
+import 'flutter_sdk.dart';
 import 'init_detect.dart';
 import 'init_workflow.dart';
 import 'key_location.dart';
@@ -108,6 +109,7 @@ class Initializer {
     required this.readLine,
     required this.interactive,
     required this.clock,
+    this.environment = const {},
     this.run = runProcess,
     this.writeFile = _writeText,
   });
@@ -121,6 +123,9 @@ class Initializer {
   final ReadLine readLine;
   final bool interactive;
   final DateTime Function() clock;
+
+  /// Where the Flutter SDK is looked for ([flutterSdk]).
+  final Map<String, String> environment;
   final RunProcess run;
 
   /// Writes the text of `wincode.yaml`. Tests replace it to see that a file that does not load is rolled back.
@@ -469,6 +474,17 @@ class Initializer {
       }
     }
 
+    // A release that the app has, or that all apps share, is not suggested again.
+    final hasFlutterVersion =
+        app != null &&
+        existingText != null &&
+        (entry?.flutterVersion ??
+                _rawApps(existingText).defaults['flutter_version']) !=
+            null;
+    final flutterVersion = hasFlutterVersion
+        ? null
+        : await _flutterVersion(preview: preview);
+
     _failIfMissing();
 
     final yamlFolder = target.parent.path;
@@ -493,6 +509,7 @@ class Initializer {
           'bundle_id': ?bundleId,
           'flavor': ?flavor,
           'configuration': ?recordConfiguration,
+          'flutter_version': ?flutterVersion,
           'team_id': ?teamId,
           'credentials': ?credentials,
           'profile': ?inYaml(profile?.file.path),
@@ -512,6 +529,7 @@ class Initializer {
       flavor: flavor,
       configuration: recordConfiguration,
       credentials: credentials,
+      flutterVersion: flutterVersion,
     );
 
     if (target.existsSync() && !options.force) {
@@ -547,7 +565,13 @@ class Initializer {
         return _json(
           written: false,
           workflow: null,
-          values: _values(bundleId, teamId, profile, entitlementsChosen),
+          values: _values(
+            bundleId,
+            teamId,
+            profile,
+            entitlementsChosen,
+            flutterVersion,
+          ),
         );
       }
     }
@@ -592,7 +616,13 @@ class Initializer {
       workflow: !options.copyWorkflow
           ? null
           : (options.dryRun ? 'would-copy' : 'copied'),
-      values: _values(bundleId, teamId, profile, entitlementsChosen),
+      values: _values(
+        bundleId,
+        teamId,
+        profile,
+        entitlementsChosen,
+        flutterVersion,
+      ),
     );
   }
 
@@ -601,9 +631,11 @@ class Initializer {
     String? teamId,
     ({File file, ProvisioningProfile profile})? profile,
     String? entitlements,
+    String? flutterVersion,
   ) => {
     'bundle_id': ?bundleId,
     'team_id': ?teamId,
+    'flutter_version': ?flutterVersion,
     if (profile != null) 'profile': profile.file.uri.pathSegments.last,
     if (entitlements != null)
       'entitlements': entitlements.split(RegExp(r'[\\/]')).last,
@@ -1448,6 +1480,44 @@ class Initializer {
     return (file: file, profile: profile);
   }
 
+  /// The release for `flutter_version`: that of the Flutter SDK on this PC, taken with `--yes` and suggested at a
+  /// terminal. No command but `build` needs it, so a run that can do neither only says what to add. An SDK that is not
+  /// at a release (`0.0.0-unknown`, for one without tags) gives nothing.
+  Future<String?> _flutterVersion({required bool preview}) async {
+    final sdk = flutterSdk(environment);
+    final version = sdk == null ? null : flutterSdkVersion(sdk);
+    if (version == null ||
+        !isFlutterVersion(version) ||
+        version.startsWith('0.0.0')) {
+      return null;
+    }
+    if (!interactive && !options.yes && !preview) {
+      report.writeln(
+        'note: wincode build needs the Flutter release, and the SDK on this PC is $version: add flutter_version: '
+        '$version, or run init with --yes.',
+      );
+      return null;
+    }
+    return _choose(
+      label: 'Flutter version',
+      key: 'flutter_version',
+      flagName: 'yes',
+      required: false,
+      candidates: [
+        (
+          value: version,
+          display: '$version (the Flutter SDK)',
+          name: version,
+          source: 'the Flutter SDK',
+        ),
+      ],
+      preview: preview,
+      validate: (v) => isFlutterVersion(v)
+          ? null
+          : 'it is not a Flutter release, such as 3.47.5',
+    );
+  }
+
   String? _profileFileProblem(String path) {
     final file = File(_absolute(path));
     if (!path.toLowerCase().endsWith('.mobileprovision')) {
@@ -1599,6 +1669,7 @@ String renderConfig({
   String? flavor,
   String? configuration,
   String? credentials,
+  String? flutterVersion,
 }) {
   String line(String key, String? value, String example) =>
       value == null ? '# $key: $example' : '$key: ${_scalar(value)}';
@@ -1616,6 +1687,11 @@ String renderConfig({
       'flavor: ${_scalar(flavor)}',
     ],
     if (configuration != null) 'configuration: ${_scalar(configuration)}',
+    if (flutterVersion != null) ...[
+      '',
+      '# The Flutter release that the app is made with. wincode build uses this one and no other.',
+      'flutter_version: ${_scalar(flutterVersion)}',
+    ],
     if (credentials != null) ...[
       '',
       '# The credentials reference: its keys are in the folder of that name of your keys folder (ADR-0014).',
@@ -1641,11 +1717,12 @@ String renderConfig({
   ].join('\n');
 }
 
-/// [v] as YAML text: plain when YAML reads it as the text it is, else in single quotes (a team ID of digits only would
-/// become a number).
+/// [v] as YAML text: plain when YAML reads it as the text it is, as it does a release such as 3.47.5, else in single
+/// quotes (a team ID of digits only would become a number).
 String _scalar(String v) =>
-    RegExp(r'^(\.\.?/)*[A-Za-z][A-Za-z0-9._/@-]*$').hasMatch(v) &&
-        !const {'true', 'false', 'null'}.contains(v)
+    isFlutterVersion(v) ||
+        RegExp(r'^(\.\.?/)*[A-Za-z][A-Za-z0-9._/@-]*$').hasMatch(v) &&
+            !const {'true', 'false', 'null'}.contains(v)
     ? v
     : "'${v.replaceAll("'", "''")}'";
 
