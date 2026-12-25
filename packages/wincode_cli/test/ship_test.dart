@@ -15,9 +15,11 @@ import 'package:wincode_core/wincode_core.dart'
         ZipArchive,
         parsePlist,
         readCertificate,
+        PcBuildFolders,
         runProcess,
         writePlistBinary;
 
+import '../../wincode_core/test/fake_sdk.dart' show writeWslSdk;
 import '../../wincode_core/test/macho_builder.dart';
 import 'fake_actions.dart';
 import 'fake_github.dart';
@@ -45,7 +47,10 @@ Uint8List _executable({String? installName}) => withLibraries(
   rpaths: ['/usr/lib/swift', '@executable_path/Frameworks'],
 );
 
-/// The app that a build makes: one that the store rules accept, version 2.3.0.
+/// The Xcode project of the public sample, which the app has.
+const _sampleIos = '../../samples/plugins_demo/ios';
+
+/// The app that a build makes of it: one that the store rules accept, version 2.3.0.
 Uint8List _unsigned({String build = '57', bool launchScreen = true}) => zipOf({
   'Payload/Runner.app/Info.plist': writePlistBinary({
     'CFBundleExecutable': 'Runner',
@@ -67,7 +72,13 @@ Uint8List _unsigned({String build = '57', bool launchScreen = true}) => zipOf({
     },
     if (launchScreen) 'UILaunchScreen': {'UIColorName': 'Launch'},
     'ITSAppUsesNonExemptEncryption': false,
+    'CFBundleURLTypes':
+        (parsePlist(File('$_sampleIos/Runner/Info.plist').readAsStringSync())!
+            as PlistMap)['CFBundleURLTypes'],
   }),
+  'Payload/Runner.app/PrivacyInfo.xcprivacy': File(
+    '$_sampleIos/Runner/PrivacyInfo.xcprivacy',
+  ).readAsBytesSync(),
   'Payload/Runner.app/Runner': _executable(),
   'Payload/Runner.app/Frameworks/Flutter.framework/Info.plist':
       writePlistBinary({
@@ -174,6 +185,10 @@ void main() {
   late _FakeZsign zsign;
   late DateTime now;
   late Map<String, String> environment;
+
+  /// What `git status` says of the project, and whether WSL2 has a gen_snapshot for the engine of the app's Flutter.
+  late String gitStatus;
+  late bool genSnapshot;
 
   /// What happened, in order: each request to App Store Connect (`GET /v1/apps`), each part sent to the upload store
   /// (`part`), `build` for a build on the PC, `dispatch` for one on GitHub, and `zsign`.
@@ -286,6 +301,8 @@ void main() {
     pcFindings = () => [const Finding.pass('pc-build', 'unsigned.ipa made')];
     sent.clear();
     numbers.clear();
+    gitStatus = '';
+    genSnapshot = true;
 
     ascKey = ThrowawayKey();
     final keys = private(Directory(inside(temp, 'keys'))..createSync());
@@ -324,9 +341,25 @@ void main() {
         ].join('\n'),
       );
     final flutter = Directory(inside(temp, 'flutter'));
-    File('${flutter.path}/bin/cache/flutter.version.json')
+    void write(String path, String text) => File(path)
       ..parent.createSync(recursive: true)
-      ..writeAsStringSync('{"frameworkVersion": "3.47.7"}');
+      ..writeAsStringSync(text);
+    write(
+      '${flutter.path}/bin/cache/flutter.version.json',
+      '{"frameworkVersion": "3.47.7"}',
+    );
+    write('${flutter.path}/bin/internal/engine.version', 'e' * 40);
+    write('${flutter.path}/bin/cache/dart-sdk/version', '3.13.4');
+    write('${flutter.path}/LICENSE', 'Copyright\nAll rights reserved.\n');
+    for (final f in Directory(_sampleIos).listSync(recursive: true)) {
+      if (f is File) {
+        final to = File(
+          '${temp.path}/ios${f.path.substring(_sampleIos.length)}',
+        )..parent.createSync(recursive: true);
+        f.copySync(to.path);
+      }
+    }
+    writeWslSdk('${temp.path}/wsl');
     environment = {
       'WINCODE_ASC_KEY_DIR': keys.path,
       'WINCODE_DIST_KEY': distKey.path,
@@ -402,6 +435,24 @@ void main() {
       interrupts: () => const Stream.empty(),
       pollInterval: pollInterval,
       zsign: zsign,
+      run: (e, a, {workingDirectory}) async => e != 'git'
+          ? await runProcess(e, a, workingDirectory: workingDirectory)
+          : a.contains('status')
+          ? ProcessResult(0, 0, gitStatus, '')
+          : a.contains('rev-parse')
+          ? ProcessResult(0, 0, 'c' * 40, '')
+          : ProcessResult(0, a.contains('ls-files') ? 0 : 1, '', ''),
+      wsl: (e, a, {workingDirectory}) async => ProcessResult(
+        0,
+        e == 'test' && !genSnapshot ? 1 : 0,
+        '${temp.path}/wsl\nUbuntu-test\nu\n',
+        '',
+      ),
+      pcFolders: PcBuildFolders(
+        windows: Directory(inside(temp, 'win')),
+        linux: '${temp.path}/linux',
+        distribution: '',
+      ),
       pcBuild:
           (
             app, {
@@ -515,6 +566,44 @@ void main() {
           expect(uploads(), isEmpty);
         },
       );
+    }
+
+    // What the pc lane refuses, and can know without building anything: --dry-run must say it too.
+    for (final (what, breaks, says) in <(String, void Function(), String)>[
+      (
+        'a Flutter SDK with Windows line ends',
+        () =>
+            File('${environment['FLUTTER_ROOT']}/LICENSE')
+                .writeAsStringSync('Copyright\r\nAll rights reserved.\r\n'),
+        'has Windows line endings (CRLF)',
+      ),
+      (
+        'a change that is not committed',
+        () => gitStatus = ' M lib/main.dart\n',
+        '1 tracked file(s) of the app differ from the commit',
+      ),
+      (
+        'no gen_snapshot for the Flutter release',
+        () => genSnapshot = false,
+        'winCode has no gen_snapshot for engine eeeeeeeeee',
+      ),
+      (
+        'no Xcode project',
+        () => Directory('${temp.path}/ios').deleteSync(recursive: true),
+        'project.pbxproj cannot be read or written',
+      ),
+    ]) {
+      for (final option in ['--yes', '--dry-run']) {
+        test('$what is found by the checks with $option', () async {
+          breaks();
+          final (code, out, _) = await wincode(['--lane', 'pc', option]);
+          expect(code, isNot(0));
+          expect(out, contains(says));
+          expect(out, contains('wincode ship: stopped at step 1 of 5, checks'));
+          expect(happened, isNot(contains('build')));
+          expect(uploads(), isEmpty);
+        });
+      }
     }
 
     test('the cloud Mac lane is the default, as for build: the run is dispatched after the checks, and its IPA is uploaded', () async {

@@ -147,26 +147,34 @@ class PcBuildResult {
   final List<String> notes;
 }
 
-/// Builds the app's unsigned IPA on the PC, from its commit, with no file of an Xcode-built IPA (ADR-0017): the
-/// pure lane. Every file comes from a named producer, recorded in `build-manifest.json` beside `unsigned.ipa`.
-///
-/// It stops, before anything long runs where it can, on what the design refuses: a Flutter SDK checked out with CRLF
-/// line ends (its licence list and the app's snapshot would differ from Flutter's own build), a Resources entry or a source that
-/// has no rule, no `gen_snapshot` for the app's engine, catalogs whose asset job has no result in the store, a tracked
-/// file that differs from the commit, a build folder winCode does not own, a published artifact whose hash changed, a
-/// recorded patch whose diff differs, a catalog that `swift build` asked for and the job does not deliver, and private
-/// text in a file of the app. The exceptions are [PcBuildException], [BuildRootException], [BuildHookException],
-/// [PathLeakException], [AssetInputsException], [FormatException] and [ProcessException].
-Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
-  final watch = Stopwatch()..start();
-  void step(String what) => r.log?.call(
-    '[${(watch.elapsedMilliseconds / 1000).toStringAsFixed(0).padLeft(4)}s] $what',
-  );
-  final f = r.folders;
-  final run = r.run;
-  final notes = <String>[];
+/// What [checkPcBuild] read, which the build goes on with.
+typedef PcBuildInputs = ({
+  BuildSettings settings,
+  List<ResourceEntry> resources,
+  List<String> sources,
+  String deploymentTarget,
+  List<int> deviceFamily,
 
-  // 1. What the design refuses, read from the project before anything is emptied or built.
+  /// The app's own catalogs, by their path from `ios`.
+  List<String> appCatalogs,
+
+  /// `wincode-assets.json`, when the app has one.
+  AssetInputs? assetInputs,
+  String engine,
+  String dartVersion,
+  SdkKeys sdk,
+});
+
+/// Every refusal of the pure lane that is quick and only reads: `ship` makes these checks in its first step, and
+/// [buildPcLane] starts with them. Nothing is made, emptied, fetched or built.
+///
+/// It stops on a Flutter SDK checked out with CRLF line ends (its licence list and the app's snapshot would differ from
+/// Flutter's own build), a Resources entry or a source that has no rule, a `wincode-assets.json` that cannot be read, a
+/// tracked file that differs from the commit, a build folder winCode does not own, no `gen_snapshot` for the app's
+/// engine, no iOS SDK in WSL2, and an `Info.plist` or a file at the app's root that cannot be made. The exceptions are
+/// [PcBuildException], [BuildRootException], [AssetInputsException], [FormatException] and [FileSystemException].
+Future<PcBuildInputs> checkPcBuild(PcBuildRequest r) async {
+  final run = r.run;
   // A CRLF checkout of Flutter changes the licence list and the app's snapshot: not the app that Flutter builds.
   if (checkFlutterSdkLineEndings(r.flutterRoot) case final lineEnds?) {
     final version = _flutterVersion(r.flutterRoot);
@@ -175,11 +183,10 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       next:
           'check out Flutter $version for winCode with LF line ends, apart from the checkout other builds use '
           '(git -c core.autocrlf=false clone --branch $version https://github.com/flutter/flutter.git <folder>), and '
-          'set FLUTTER_ROOT to it. Start wincode as a compiled program or with dart.exe: Flutter\'s dart.bat sets '
-          'FLUTTER_ROOT to its own SDK.',
+          'set FLUTTER_ROOT to it. Start wincode.exe, not dart run: Flutter\'s dart.bat sets FLUTTER_ROOT to its own '
+          'SDK.',
     );
   }
-  step('reading the project');
   final ios = Directory('${r.project.path}/ios');
   final projectText = File('${ios.path}/Runner.xcodeproj/project.pbxproj')
       .readAsStringSync();
@@ -224,9 +231,10 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       if (e.kind == ResourceKind.catalog) e.path,
   ];
   final inputsFile = File('${r.project.path}/wincode-assets.json');
-  if (appCatalogs.isNotEmpty &&
-      !inputsFile.existsSync() &&
-      !r.catalogCompiler) {
+  final assetInputs = inputsFile.existsSync()
+      ? AssetInputs.parse(inputsFile.readAsStringSync())
+      : null;
+  if (appCatalogs.isNotEmpty && assetInputs == null && !r.catalogCompiler) {
     throw const PcBuildException(
       'the Resources phase lists an asset catalog, and the app has no wincode-assets.json',
       next: 'write wincode-assets.json (ADR-0016) and run the asset job for it; winCode compiles no catalog on the PC.',
@@ -239,8 +247,8 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
   final dartVersion = File('${r.flutterRoot.path}/bin/cache/dart-sdk/version')
       .readAsStringSync()
       .trim();
-  final engines = r.engineFolder(engine);
-  final genSnapshot = '$engines/gen_snapshot';
+  await readCommit(project: r.project, git: r.host);
+  final genSnapshot = '${r.engineFolder(engine)}/gen_snapshot';
   final hasGenSnapshot = await run('test', ['-x', genSnapshot]);
   if (hasGenSnapshot.exitCode != 0) {
     throw PcBuildException(
@@ -251,6 +259,105 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
           'lane (--lane mac).',
     );
   }
+  await requireBuildRootsOwned(r.folders, run: run);
+  final SdkKeys sdk;
+  try {
+    sdk = SdkKeys.read(r.folders.onHost(r.iPhoneOsSdk));
+  } on FileSystemException {
+    throw PcBuildException(
+      'the iOS SDK is not in WSL2: ${r.iPhoneOsSdk} cannot be read',
+      next: 'install the toolchain with tools/setup-wsl-toolchain.sh.',
+    );
+  }
+  final inputs = (
+    settings: settings,
+    resources: resources,
+    sources: sources,
+    deploymentTarget: deploymentTarget,
+    deviceFamily: deviceFamily,
+    appCatalogs: appCatalogs,
+    assetInputs: assetInputs,
+    engine: engine,
+    dartVersion: dartVersion,
+    sdk: sdk,
+  );
+  // Made here only to see that they can be: the build makes them again from its copy of the commit, minutes from now.
+  _plists(r, inputs, ios: ios);
+  return inputs;
+}
+
+/// The app's `Info.plist`, the files at its root and the `Info.plist` of `App.framework`, from the project in [ios] and
+/// [partial], what the app's catalog adds.
+({PlistMap info, Map<String, Uint8List> rootFiles, String appFramework})
+_plists(
+  PcBuildRequest r,
+  PcBuildInputs inputs, {
+  required Directory ios,
+  PlistMap? partial,
+}) {
+  var info = readIosFlavor(
+    iosDir: ios,
+    sdk: inputs.sdk,
+    teamId: r.teamId,
+    buildName: r.buildName,
+    buildNumber: r.buildNumber,
+    flavor: r.flavor,
+    dartTarget: r.target,
+  ).infoPlist;
+  if (partial != null) info = mergeAssetPartialPlist(info, partial);
+  info = applyIdentity(info, bundleId: r.bundleId, displayName: r.displayName);
+  return (
+    info: info,
+    rootFiles: rootResourceFiles(
+      resources: inputs.resources,
+      infoPlist: info,
+      read: (path) {
+        final file = File('${ios.path}/$path');
+        return file.existsSync() ? file.readAsBytesSync() : null;
+      },
+    ),
+    appFramework: appFrameworkInfoPlist(
+      File('${ios.path}/Flutter/AppFrameworkInfo.plist').readAsStringSync(),
+      minimumOsVersion: inputs.deploymentTarget,
+    ),
+  );
+}
+
+/// Builds the app's unsigned IPA on the PC, from its commit, with no file of an Xcode-built IPA (ADR-0017): the
+/// pure lane. Every file comes from a named producer, recorded in `build-manifest.json` beside `unsigned.ipa`.
+///
+/// It starts with [checkPcBuild], and stops as soon as it can on what only the build can know: another build that holds
+/// the build folders, catalogs whose asset job has no result in the store, a published artifact whose hash changed, a
+/// recorded patch whose diff differs, a catalog that `swift build` asked for and the job does not deliver, and private
+/// text in a file of the app. The exceptions are those of [checkPcBuild], [BuildHookException], [PathLeakException] and
+/// [ProcessException].
+Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
+  final watch = Stopwatch()..start();
+  void step(String what) => r.log?.call(
+    '[${(watch.elapsedMilliseconds / 1000).toStringAsFixed(0).padLeft(4)}s] $what',
+  );
+  final f = r.folders;
+  final run = r.run;
+  final notes = <String>[];
+
+  // 1. What the design refuses, read before anything is emptied or built.
+  step('reading the project');
+  final checked = await checkPcBuild(r);
+  final (
+    :settings,
+    :resources,
+    :sources,
+    :deploymentTarget,
+    :deviceFamily,
+    :appCatalogs,
+    assetInputs: inputs,
+    :engine,
+    :dartVersion,
+    :sdk,
+  ) = checked;
+  final ios = Directory('${r.project.path}/ios');
+  final engines = r.engineFolder(engine);
+  final genSnapshot = '$engines/gen_snapshot';
 
   // 2. The build folders, and the commit.
   step('preparing the build folders ${f.windows.path} and ${f.linux}');
@@ -284,12 +391,8 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     PlistMap? partial;
     String? inputsSha256;
     String? outOfScope;
-    AssetInputs? inputs;
     final compiledFiles = Directory('${f.out.path}/catalog');
     if (r.catalogCompiler && appCatalogs.isNotEmpty) {
-      if (inputsFile.existsSync()) {
-        inputs = AssetInputs.parse(inputsFile.readAsStringSync());
-      }
       final CatalogResult result;
       try {
         result = compileAppCatalog(
@@ -348,10 +451,9 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       }
     }
     // With the app's catalog made, only the packages' catalogs are left for the job.
-    if (inputsFile.existsSync() &&
-        (compiled == null || inputs!.catalogs.any((c) => c.kind != 'app'))) {
+    if (inputs != null &&
+        (compiled == null || inputs.catalogs.any((c) => c.kind != 'app'))) {
       step('hashing the inputs of the catalogs');
-      inputs ??= AssetInputs.parse(inputsFile.readAsStringSync());
       inputsSha256 = await pcAssetInputsSha256(
         inputs: inputs,
         recipeSha256: r.recipeSha256,
@@ -606,7 +708,6 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
 
     // 8. The resource bundles, with their Info.plist from the packages.
     step('the resource bundles');
-    final sdk = SdkKeys.read(f.onHost(r.iPhoneOsSdk));
     final productsPath = built.build.library.substring(
       0,
       built.build.library.lastIndexOf('/'),
@@ -675,29 +776,11 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
 
     // 9. The app's Info.plist and the files at its root.
     step('Info.plist and the root files');
-    final flavorInputs = readIosFlavor(
-      iosDir: appIos,
-      sdk: sdk,
-      teamId: r.teamId,
-      buildName: r.buildName,
-      buildNumber: r.buildNumber,
-      flavor: r.flavor,
-      dartTarget: r.target,
-    );
-    var info = flavorInputs.infoPlist;
-    if (partial != null) info = mergeAssetPartialPlist(info, partial);
-    info = applyIdentity(
-      info,
-      bundleId: r.bundleId,
-      displayName: r.displayName,
-    );
-    final rootFiles = rootResourceFiles(
-      resources: resources,
-      infoPlist: info,
-      read: (path) {
-        final file = File('${appIos.path}/$path');
-        return file.existsSync() ? file.readAsBytesSync() : null;
-      },
+    final (:info, :rootFiles, :appFramework) = _plists(
+      r,
+      checked,
+      ios: appIos,
+      partial: partial,
     );
 
     // 10. The parts, the path-leak check, the IPA and its manifest.
@@ -731,15 +814,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       ..add(
         AppPart.bytes(
           'Frameworks/App.framework/Info.plist',
-          Uint8List.fromList(
-            utf8.encode(
-              appFrameworkInfoPlist(
-                File('${appIos.path}/Flutter/AppFrameworkInfo.plist')
-                    .readAsStringSync(),
-                minimumOsVersion: deploymentTarget,
-              ),
-            ),
-          ),
+          Uint8List.fromList(utf8.encode(appFramework)),
           producer: Producer.flutterAssets,
           from: 'ios/Flutter/AppFrameworkInfo.plist at commit $commit',
         ),

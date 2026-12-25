@@ -21,7 +21,7 @@ This is possible without asking anyone: every commit of winCode's own code is th
 - Versions published earlier under MIT stay available under MIT. The change applies from the commit that makes it.
 - Nothing in the repository conflicts with the new licence: the third-party code is under MIT, BSD-3-Clause and CC BY 4.0, which allow this and ask for their notices.
 - GPL and AGPL tools (pymobiledevice3, xcross) stay separate programs that the user installs, as before (ADR-0002). Importing one would now conflict with winCode's licence itself.
-- A binary release of winCode has to carry the notices of the third-party code in it: LZFSE's, and those of the Dart packages it is compiled with.
+- A binary release of winCode has to carry the notices of the third-party code in it: LZFSE's, and those of the Dart packages it is compiled with. `packages/wincode_cli/tool/build_exe.dart` writes them beside `wincode.exe`, from the list of files that the compiler read, with the licence of the Dart SDK. The SDK ships no notices for the libraries inside its own runtime, such as BoringSSL, so those are missing: to settle before the first binary release.
 - With one copyright holder, the licence can change again. Code from anyone else would need a written agreement first.
 - **Settled on 2026-12-25:** winCode writes files into the user's project, such as `wincode.yaml` and the workflow file, and the user sets values in them. The first text of the licence did not say that the user may edit them or keep them in a public repository. It now does: the user may edit them, and keep and publish them there.
 

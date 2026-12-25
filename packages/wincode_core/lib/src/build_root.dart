@@ -53,26 +53,11 @@ class BuildRoot {
     final key = Platform.isWindows ? folder.path.toLowerCase() : folder.path;
     if (_held.contains(key)) throw _busy(path);
 
-    switch (FileSystemEntity.typeSync(folder.path, followLinks: false)) {
-      case FileSystemEntityType.notFound:
-        folder.createSync(recursive: true);
-        File('${folder.path}/$buildRootMarker').writeAsStringSync(
-          'winCode made this folder (ADR-0017). It is emptied before every build.\n',
-        );
-      case FileSystemEntityType.directory:
-        if (!File('${folder.path}/$buildRootMarker').existsSync()) {
-          throw BuildRootException(
-            BuildRootProblem.notOwned,
-            '$path exists, and winCode did not make it (it has no $buildRootMarker file), so winCode will not empty it. '
-            'Move it away, or create an empty file named $buildRootMarker in it to hand it to winCode, which empties it '
-            'before every build',
-          );
-        }
-      default:
-        throw BuildRootException(
-          BuildRootProblem.notOwned,
-          '$path exists and is not a folder that winCode made (a file or a link): it is left alone',
-        );
+    if (!requireOwned(path)) {
+      folder.createSync(recursive: true);
+      File('${folder.path}/$buildRootMarker').writeAsStringSync(
+        'winCode made this folder (ADR-0017). It is emptied before every build.\n',
+      );
     }
 
     // Append, so that opening a file another build has locked changes nothing in it.
@@ -93,6 +78,29 @@ class BuildRoot {
       rethrow;
     }
     return root;
+  }
+
+  /// Whether [path] exists, as a folder that winCode may empty. Anything else that is there throws
+  /// [BuildRootProblem.notOwned]. It only looks: nothing is made, locked or emptied.
+  static bool requireOwned(String path) {
+    final folder = Directory(path).absolute;
+    switch (FileSystemEntity.typeSync(folder.path, followLinks: false)) {
+      case FileSystemEntityType.notFound:
+        return false;
+      case FileSystemEntityType.directory:
+        if (File('${folder.path}/$buildRootMarker').existsSync()) return true;
+        throw BuildRootException(
+          BuildRootProblem.notOwned,
+          '$path exists, and winCode did not make it (it has no $buildRootMarker file), so winCode will not empty it. '
+          'Move it away, or create an empty file named $buildRootMarker in it to hand it to winCode, which empties it '
+          'before every build',
+        );
+      default:
+        throw BuildRootException(
+          BuildRootProblem.notOwned,
+          '$path exists and is not a folder that winCode made (a file or a link): it is left alone',
+        );
+    }
   }
 
   /// Gives the folder up: the lock goes, and the contents stay for whoever reads the build's output.

@@ -44,6 +44,16 @@ void main() {
     expect('$help', golden.readAsStringSync().replaceAll('\r\n', '\n'));
   });
 
+  test('--version of a wincode that was not built says so', () async {
+    final (code, out, err) = await wincode(['--version']);
+    expect((code, err), (0, ''));
+    expect(out, contains('run from its source'));
+    expect(
+      (await wincode(['--version', '--json'])).$2,
+      '{"version":null,"commit":null}\n',
+    );
+  });
+
   test(
     'each planned command says it is not implemented yet and exits 64',
     () async {

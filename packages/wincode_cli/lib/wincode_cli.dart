@@ -99,6 +99,14 @@ const _planned = [
   ),
 ];
 
+/// What `tool/build_exe.dart` compiles into `wincode.exe`; null when wincode runs from its source.
+const _version = bool.hasEnvironment('WINCODE_VERSION')
+    ? String.fromEnvironment('WINCODE_VERSION')
+    : null;
+const _commit = bool.hasEnvironment('WINCODE_COMMIT')
+    ? String.fromEnvironment('WINCODE_COMMIT')
+    : null;
+
 /// Runs `wincode` with [args] and returns its exit code, one of [ExitCode].
 ///
 /// Reports and `--help` go to [out], errors to [err]. With `--json`, [out] gets one JSON object when the command ends
@@ -113,7 +121,8 @@ const _planned = [
 /// [platform] (default: `Platform.operatingSystem`), [pollInterval] (default: 30 s, how often `upload` asks Apple for
 /// the state of the processing and `build` asks GitHub for the state of the run), [sleep] (default: waits), [interrupts]
 /// (default: Ctrl-C, and SIGTERM where there is one) and [answer] (default: the next line of standard input, which a
-/// signal can also answer; the questions of `build` and `ship`) and [pcBuild] (default: the build of the pc lane) are
+/// signal can also answer; the questions of `build` and `ship`), [pcBuild] (default: the build of the pc lane), [wsl]
+/// (default: `wsl.exe`) and [pcFolders] (default: the build folders of this PC), both for the first step of `ship`, are
 /// there for tests.
 Future<int> runWincode(
   List<String> args,
@@ -134,6 +143,8 @@ Future<int> runWincode(
   Stream<ProcessSignal> Function()? interrupts,
   Future<String?> Function()? answer,
   PcBuild pcBuild = pcBuildFindings,
+  RunProcess? wsl,
+  PcBuildFolders? pcFolders,
 }) async {
   environment ??= Platform.environment;
   platform ??= Platform.operatingSystem;
@@ -238,6 +249,8 @@ Future<int> runWincode(
       interrupts ?? systemInterrupts,
       pcBuild,
       platform == 'windows',
+      wsl,
+      pcFolders,
     ),
   );
   var command = '';
@@ -269,6 +282,16 @@ Future<int> runWincode(
     events =
         results.command?.options.contains('events') == true &&
         results.command!.flag('events');
+    if (results.flag('version')) {
+      out.writeln(
+        json
+            ? jsonEncode({'version': _version, 'commit': _commit})
+            : _version == null
+            ? 'wincode, run from its source: it has a version once it is built (packages/wincode_cli/tool/build_exe.dart)'
+            : 'wincode $_version (commit $_commit)',
+      );
+      return ExitCode.ok.code;
+    }
     return await runner.runCommand(results) ?? ExitCode.ok.code;
   } on UsageException catch (e) {
     err
@@ -361,6 +384,11 @@ class _Wincode extends CommandRunner<int> {
         'dry-run',
         negatable: false,
         help: 'Send, write and run nothing, and print what would be done.',
+      )
+      ..addFlag(
+        'version',
+        negatable: false,
+        help: 'Print the version of this wincode and the commit that it was built from.',
       );
     for (final (name, summary, arguments, phase) in _planned) {
       addCommand(_NotImplemented(out, name, summary, arguments, phase));
@@ -1658,6 +1686,8 @@ class _Ship extends _Command {
     this.interrupts,
     this.pcBuild,
     this.isWindows,
+    this.wsl,
+    this.pcFolders,
   ) {
     addEventsFlag(asks: true);
     addBuildOptions();
@@ -1686,6 +1716,8 @@ class _Ship extends _Command {
   final Stream<ProcessSignal> Function() interrupts;
   final PcBuild pcBuild;
   final bool isWindows;
+  final RunProcess? wsl;
+  final PcBuildFolders? pcFolders;
 
   @override
   final name = 'ship';
@@ -1767,6 +1799,16 @@ class _Ship extends _Command {
       buildName: options.buildName,
       buildNumber: options.buildNumber,
       pcBuild: pcBuild,
+      pcChecks: () => pcBuildChecks(
+        app,
+        buildName: options.buildName,
+        buildNumber: options.buildNumber,
+        environment: environment,
+        host: runProcess,
+        wsl: wsl,
+        isWindows: isWindows,
+        folders: pcFolders,
+      ),
       macBuild: ({required dry}) => macBuild(
         BuildChecker(
           config: app,
@@ -1791,7 +1833,6 @@ class _Ship extends _Command {
         signals: interrupts,
         readAnswer: readAnswer,
       ),
-      isWindows: isWindows,
       environment: environment,
       redactor: redactor,
       clock: clock,

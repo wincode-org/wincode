@@ -40,8 +40,8 @@ class Shipper {
     required this.buildName,
     required this.buildNumber,
     required this.pcBuild,
+    required this.pcChecks,
     required this.macBuild,
-    required this.isWindows,
     required this.environment,
     required this.redactor,
     required this.clock,
@@ -68,7 +68,9 @@ class Shipper {
   /// The build of each lane. The Mac lane's makes its own checks, and asks before it starts a run.
   final PcBuild pcBuild;
   final Future<ShipStep> Function({required bool dry}) macBuild;
-  final bool isWindows;
+
+  /// [pcBuildChecks] for this app: what would stop the pc lane's build, found before it.
+  final Future<({PcBuildPlan? plan, Finding finding})> Function() pcChecks;
 
   final Map<String, String> environment;
   final Redactor redactor;
@@ -224,21 +226,14 @@ class Shipper {
     events: events,
   );
 
-  /// Everything that can fail without an IPA: the settings of the lane, the keys, the profile, the certificate, App
+  /// Everything that can fail without an IPA: what the lane builds with, the keys, the profile, the certificate, App
   /// Store Connect with the build number, and zsign.
   Future<ShipStep> _checks({required bool dryRun}) async {
     final findings = _findings();
     if (lane == 'pc') {
-      final (:plan, :problem) = await pcBuildPlan(
-        config,
-        buildName: buildName,
-        buildNumber: buildNumber,
-        environment: environment,
-        host: run,
-        isWindows: isWindows,
-      );
+      final (:plan, :finding) = await pcChecks();
       _pcPlan = plan;
-      if (problem != null) findings.add(problem);
+      findings.add(finding);
     }
     final preflight = _preflight();
     var requests = const <String>[];

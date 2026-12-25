@@ -14,6 +14,11 @@
 > [!WARNING]
 > The PC lane runs Apple's iOS SDK on Windows. Apple's agreement allows that SDK only on Apple computers, so your developer account may be at risk. Until the legal review is done, use the PC lane only with a test app. See [Legal](#legal).
 
+winCode is a command-line tool, `wincode`, that takes a Flutter project on Windows to a signed IPA and up to App Store Connect. It has two ways to build:
+
+- **The Mac lane, the default:** a macOS runner in your own GitHub repository builds the app with Xcode, and winCode signs and uploads it from Windows.
+- **The PC lane, `--lane pc`:** winCode builds the app on your PC, in WSL2. You have to ask for it.
+
 ## Set up
 
 This is for the PC lane, on Windows 11. You need first:
@@ -58,11 +63,6 @@ wincode ship --lane pc --dry-run
 
 A new PowerShell window needs the three `$env:` lines again. [docs/SETUP.md](docs/SETUP.md) has the details.
 
-winCode is a command-line tool, `wincode`, that takes a Flutter project on Windows to a signed IPA and up to App Store Connect. It has two ways to build:
-
-- **The Mac lane, the default:** a macOS runner in your own GitHub repository builds the app with Xcode, and winCode signs and uploads it from Windows.
-- **The PC lane, `--lane pc`:** winCode builds the app on your PC, in WSL2. You have to ask for it.
-
 ## What works today
 
 | What | Where it stands |
@@ -99,7 +99,7 @@ winCode will not ship an iOS Simulator. A preview in iOS style on Windows is pla
 
 `wincode ship` runs five steps and stops at the first one that fails ([ADR-0019](docs/adr/0019-wincode-ship.md)):
 
-1. **Checks:** everything that can fail without an IPA, such as the keys, the certificate, the profile and the build number.
+1. **Checks:** everything that can fail without an IPA, such as the keys, the certificate, the profile, the build number and, in the PC lane, the Flutter SDK and the project.
 2. **Build:** in the Mac lane, Xcode builds the app on the runner. In the PC lane, Flutter's own tools and winCode's `gen_snapshot` compile the Dart code, Swift compiles the app's runner and plugins in WSL2, and winCode puts the IPA together and records who made each file.
 3. **Sign:** [zsign](https://github.com/xtool-org/zsign) signs the IPA, and winCode checks every signature.
 4. **Store rules:** in the PC lane, winCode checks the signed IPA against its rules for a store build.

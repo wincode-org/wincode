@@ -4,7 +4,7 @@ As of 2026-12-25. winCode is pre-alpha: nothing is tagged or released, and there
 
 ## The commands
 
-All of them are in `packages/wincode_cli` ([its README](../packages/wincode_cli/README.md)).
+All of them are in `packages/wincode_cli` ([its README](../packages/wincode_cli/README.md)), and are started with `wincode.exe`, which `packages/wincode_cli/tool/build_exe.dart` builds on Windows.
 
 | Command | What it does | How far it is tested |
 | --- | --- | --- |
