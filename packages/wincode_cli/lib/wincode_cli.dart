@@ -99,6 +99,14 @@ const _planned = [
   ),
 ];
 
+/// What `tool/build_exe.dart` compiles into `wincode.exe`; null when wincode runs from its source.
+const _version = bool.hasEnvironment('WINCODE_VERSION')
+    ? String.fromEnvironment('WINCODE_VERSION')
+    : null;
+const _commit = bool.hasEnvironment('WINCODE_COMMIT')
+    ? String.fromEnvironment('WINCODE_COMMIT')
+    : null;
+
 /// Runs `wincode` with [args] and returns its exit code, one of [ExitCode].
 ///
 /// Reports and `--help` go to [out], errors to [err]. With `--json`, [out] gets one JSON object when the command ends
@@ -274,6 +282,16 @@ Future<int> runWincode(
     events =
         results.command?.options.contains('events') == true &&
         results.command!.flag('events');
+    if (results.flag('version')) {
+      out.writeln(
+        json
+            ? jsonEncode({'version': _version, 'commit': _commit})
+            : _version == null
+            ? 'wincode, run from its source: it has a version once it is built (packages/wincode_cli/tool/build_exe.dart)'
+            : 'wincode $_version (commit $_commit)',
+      );
+      return ExitCode.ok.code;
+    }
     return await runner.runCommand(results) ?? ExitCode.ok.code;
   } on UsageException catch (e) {
     err
@@ -366,6 +384,11 @@ class _Wincode extends CommandRunner<int> {
         'dry-run',
         negatable: false,
         help: 'Send, write and run nothing, and print what would be done.',
+      )
+      ..addFlag(
+        'version',
+        negatable: false,
+        help: 'Print the version of this wincode and the commit that it was built from.',
       );
     for (final (name, summary, arguments, phase) in _planned) {
       addCommand(_NotImplemented(out, name, summary, arguments, phase));

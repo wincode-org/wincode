@@ -13,6 +13,7 @@ Global options:
     --redact           Hide the bundle ID and team ID in everything printed. Always on when the CI variable is set.
     --verbose          Also print each step, external command and HTTP request, with secrets redacted.
     --dry-run          Send, write and run nothing, and print what would be done.
+    --version          Print the version of this wincode and the commit that it was built from.
 
 Available commands:
   build       Build the app's unsigned IPA on a GitHub macOS runner (ADR-0015).
