@@ -33,7 +33,6 @@ final class CompiledCatalog extends CatalogResult {
     required this.assetsCar,
     required this.iconPngs,
     required this.partialInfoPlist,
-    required this.hasIconForEachSize,
     required List<String> warnings,
     required List<String> notes,
   }) : super(warnings, notes);
@@ -46,9 +45,6 @@ final class CompiledCatalog extends CatalogResult {
 
   /// The partial `Info.plist`, in XML. It is an empty dictionary without an app icon.
   final Uint8List partialInfoPlist;
-
-  /// Whether the app icon is a set with an image for each size, and not a single-size one.
-  final bool hasIconForEachSize;
 }
 
 /// The catalog is not on the closed list, or cannot be read, so the cloud job compiles it.
@@ -181,7 +177,6 @@ CatalogResult compileCatalog(
         _ => _iconKeys(appIcon!, devices),
       }),
     ),
-    hasIconForEachSize: icon != null && icon.icon == null,
     warnings: warnings,
     notes: notes,
   );

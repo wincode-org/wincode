@@ -1462,7 +1462,7 @@ class _Build extends _Command {
       'with no Mac (ADR-0017): Windows with WSL2 and winCode\'s toolchain, the gen_snapshot of the app\'s engine, and '
       'for the asset catalogs that winCode does not make itself the asset job\'s result in the store. winCode makes the '
       'app\'s own catalog when that is in scope (ADR-0018). catalog_compiler: false in wincode.yaml leaves it to the '
-      'asset job, and an app icon with an image for each size needs catalog_compiler: true. The build stops when '
+      'asset job. The build stops when '
       'a file of the app names a person, a folder of this PC or the project\'s repository. If the repository\'s name is '
       'public, public_repository_name: true lets that name stand on its own (ADR-0017). It writes '
       'unsigned.ipa and build-manifest.json, then runs doctor --store on them. It says the licence risk each time.\n\n'

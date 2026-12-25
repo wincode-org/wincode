@@ -31,7 +31,7 @@ class WincodeConfig {
     this.minXcodeVersion,
     this.displayName,
     this.lane = 'mac',
-    this.catalogCompiler,
+    this.catalogCompiler = true,
     this.publicRepositoryName = false,
   });
 
@@ -95,8 +95,8 @@ class WincodeConfig {
   final String lane;
 
   /// Whether the pure lane makes the app's own asset catalog with winCode's catalog compiler when that is in scope
-  /// (ADR-0018). Null when the file does not say: then it does, but not one with an app icon with an image for each size.
-  final bool? catalogCompiler;
+  /// (ADR-0018). On unless the file says `catalog_compiler: false`.
+  final bool catalogCompiler;
 
   /// Whether the user says that the name of the project's repository is public (ADR-0017, section 4). The pure lane's
   /// path-leak check then stops for that name only in a path or an address. Off unless the file says
@@ -152,9 +152,7 @@ const _appKeys = [
 const _switches = {
   'catalog_compiler': (
     why: "it says whether the pure lane makes the app's own asset catalog with winCode's catalog compiler (ADR-0018).",
-    next:
-        'write catalog_compiler: false, with no quotes, to turn it off. Without the line it is on, and '
-        'catalog_compiler: true is only needed for an app icon with an image for each size.',
+    next: 'write catalog_compiler: false, with no quotes, or remove the line to leave it on.',
   ),
   'public_repository_name': (
     why:
@@ -1003,7 +1001,7 @@ class _Parser {
       minXcodeVersion: text('min_xcode_version'),
       displayName: text('display_name'),
       lane: text('lane') ?? 'mac',
-      catalogCompiler: value('catalog_compiler') as bool?,
+      catalogCompiler: value('catalog_compiler') as bool? ?? true,
       publicRepositoryName: value('public_repository_name') as bool? ?? false,
       workflowInputs: Map.unmodifiable({
         for (final MapEntry<dynamic, dynamic>(:key, :value)
