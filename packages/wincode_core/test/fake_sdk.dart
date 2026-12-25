@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:test/test.dart';
+import 'package:wincode_core/wincode_core.dart' show writePlist;
 
 // A fake iPhoneOS.sdk: SDKSettings.json and hand-written text stubs in the TBD version 4 layout, with invented symbols.
 // Only the install names of public libraries are real, and the directives state the facts of
@@ -34,6 +35,33 @@ ${restricted ? 'allowable-clients:\n  - targets:         [ arm64-ios ]\n    clie
     symbols:         [ ${symbols.map((s) => "'$s'").join(', ')} ]
 ...
 ''';
+
+/// Writes the version files of an iOS SDK, version 27.0, to where the pc lane looks for it in the WSL2 home folder [home].
+void writeWslSdk(String home) {
+  final platform =
+      '$home/.swiftpm/swift-sdks/darwin.artifactbundle/Developer/Platforms/iPhoneOS.platform';
+  final sdk = '$platform/Developer/SDKs/iPhoneOS.sdk';
+  for (final (path, text) in [
+    (
+      '$sdk/SDKSettings.json',
+      '{"CanonicalName": "iphoneos27.0", "DefaultProperties": {"PLATFORM_NAME": "iphoneos"}}',
+    ),
+    (
+      '$sdk/System/Library/CoreServices/SystemVersion.plist',
+      writePlist({'ProductBuildVersion': '27A1'}),
+    ),
+    (
+      '$platform/Info.plist',
+      writePlist({
+        'AdditionalInfo': {'DTPlatformVersion': '27.0'},
+      }),
+    ),
+  ]) {
+    File(path)
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+  }
+}
 
 /// A fake SDK, version 26.5, in a temporary folder that is deleted after the test. It has stubs for `libSystem`,
 /// `SwiftUI` and a restricted `SwiftUICore`, and [extra] stubs by install name.

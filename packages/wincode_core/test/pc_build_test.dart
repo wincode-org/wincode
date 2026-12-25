@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:wincode_core/wincode_core.dart';
 
+import 'fake_sdk.dart' show writeWslSdk;
 import 'icon_sets.dart';
 import 'png_builder.dart';
 
@@ -64,6 +65,8 @@ extension on String {
   }
 }
 
+final _appFrameworkInfo = writePlist({'CFBundleIdentifier': 'io.flutter.app'});
+
 /// A project folder: the flavored sample with phases, as a git commit.
 Future<Directory> _project({
   List<String> resources = const ['Assets.xcassets', 'AppFrameworkInfo.plist'],
@@ -76,6 +79,7 @@ Future<Directory> _project({
   Map<String, Object> catalog = const {},
   Map<String, String> settings = const {},
   String? region,
+  String packageType = 'APPL',
 }) async {
   final dir = _temp('pc_project_');
   final ios = Directory('${dir.path}/ios');
@@ -112,7 +116,9 @@ Future<Directory> _project({
         ..createSync(recursive: true)
         ..writeAsStringSync('{"info":{"version":1,"author":"xcode"}}\n');
     } else {
-      File('${ios.path}/Runner/$name').writeAsStringSync('// $name\n');
+      File('${ios.path}/Runner/$name').writeAsStringSync(
+        name == 'AppFrameworkInfo.plist' ? _appFrameworkInfo : '// $name\n',
+      );
     }
   }
   catalog.forEach(
@@ -124,6 +130,17 @@ Future<Directory> _project({
         _ => utf8.encode(jsonEncode(content)),
       }),
   );
+  // What every project that Flutter makes has, and the flavored sample leaves out.
+  final info = File('${ios.path}/Runner/Info.plist');
+  info.writeAsStringSync(
+    writePlist({
+      ...parsePlist(info.readAsStringSync())! as PlistMap,
+      'CFBundlePackageType': packageType,
+      'CFBundleSignature': '????',
+    }),
+  );
+  File('${ios.path}/Flutter/AppFrameworkInfo.plist')
+      .writeAsStringSync(_appFrameworkInfo);
   File('${dir.path}/pubspec.yaml')
       .writeAsStringSync('name: demo\nversion: 1.0.0+1\n');
   if (inputsFile) {
@@ -195,10 +212,12 @@ Directory _flutter() {
 }
 
 /// What WSL2 answers: everything succeeds, except `test -x` of the gen_snapshot when [genSnapshot] is false.
+/// With [foreignRoot], the build folder in WSL2 is one that winCode did not make.
 class _Wsl {
-  _Wsl({this.genSnapshot = true});
+  _Wsl({this.genSnapshot = true, this.foreignRoot = false});
 
   final bool genSnapshot;
+  final bool foreignRoot;
   final calls = <List<String>>[];
 
   Future<ProcessResult> call(
@@ -208,6 +227,9 @@ class _Wsl {
   }) async {
     calls.add([e, ...a]);
     if (e == 'test') return ProcessResult(0, genSnapshot ? 0 : 1, '', '');
+    if (foreignRoot && a.last.endsWith('/linux')) {
+      return ProcessResult(0, 3, '', '');
+    }
     return ProcessResult(0, 0, '', '');
   }
 }
@@ -221,8 +243,11 @@ PcBuildRequest _request(
   bool catalogCompiler = false,
   void Function(String line)? warn,
   String? recipe,
+  bool sdk = true,
 }) {
   final base = _temp('pc_folders_');
+  final wslHome = '${base.path}/home';
+  if (sdk) writeWslSdk(wslHome);
   return PcBuildRequest(
     project: project,
     flutterRoot: flutter ?? _flutter(),
@@ -239,7 +264,7 @@ PcBuildRequest _request(
     bundleId: 'org.example.demo',
     teamId: 'TEAM000000',
     output: Directory('${base.path}/out'),
-    wslHome: '/srv/u',
+    wslHome: wslHome,
     assetStore: store ?? _temp('pc_store_'),
     recipeSha256: recipe ?? 'r' * 64,
     hashes: ArtifactHashes(File('${base.path}/hashes.json')),
@@ -486,12 +511,107 @@ void main() {
           ),
         );
         expect(wsl.calls, [
-          ['test', '-x', '/srv/u/.wincode/engines/${'e' * 40}/gen_snapshot'],
+          [
+            'test',
+            '-x',
+            '${request.wslHome}/.wincode/engines/${'e' * 40}/gen_snapshot',
+          ],
         ]);
         expect(request.folders.windows.existsSync(), isFalse);
       },
     );
+
+    /// What stops a build of [request], and that nothing was made for it.
+    Future<Object> stopOf(PcBuildRequest request) async {
+      try {
+        await buildPcLane(request);
+      } on Object catch (e) {
+        expect(request.folders.windows.existsSync(), isFalse);
+        return e;
+      }
+      throw StateError('the build did not stop');
+    }
+
+    test('on a tracked file that differs from the commit', () async {
+      final wsl = _Wsl();
+      final project = await _project();
+      File('${project.path}/pubspec.yaml')
+          .writeAsStringSync('name: demo\nversion: 1.0.0+2\n');
+      expect(
+        await stopOf(_request(project, wsl)),
+        isA<PcBuildException>().having(
+          (e) => e.message,
+          'message',
+          contains('1 tracked file(s) of the app differ from the commit'),
+        ),
+      );
+      expect(wsl.calls, isEmpty);
+    });
+
+    test('on a wincode-assets.json that cannot be read', () async {
+      final project = await _project();
+      File('${project.path}/wincode-assets.json').writeAsStringSync('{}');
+      expect(
+        await stopOf(_request(project, _Wsl())),
+        isA<AssetInputsException>(),
+      );
+    });
+
+    test('on a build folder in WSL2 that winCode did not make', () async {
+      expect(
+        await stopOf(_request(await _project(), _Wsl(foreignRoot: true))),
+        isA<BuildRootException>().having(
+          (e) => e.problem,
+          'problem',
+          BuildRootProblem.notOwned,
+        ),
+      );
+    });
+
+    test('when WSL2 has no iOS SDK', () async {
+      expect(
+        await stopOf(_request(await _project(), _Wsl(), sdk: false)),
+        isA<PcBuildException>()
+            .having(
+              (e) => e.message,
+              'message',
+              contains('the iOS SDK is not in WSL2'),
+            )
+            .having(
+              (e) => e.next,
+              'next',
+              contains('tools/setup-wsl-toolchain.sh'),
+            ),
+      );
+    });
+
+    test('on an Info.plist that the root files cannot be made from', () async {
+      expect(
+        await stopOf(_request(await _project(packageType: 'FMWK'), _Wsl())),
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('CFBundlePackageType'),
+        ),
+      );
+    });
   });
+
+  test(
+    'checkPcBuild leaves a folder that is not winCode\'s alone, and makes none',
+    () async {
+      final request = _request(await _project(), _Wsl());
+      await checkPcBuild(request);
+      expect(request.folders.windows.existsSync(), isFalse);
+      final file = File('${request.folders.windows.path}/theirs.txt')
+        ..createSync(recursive: true);
+      await expectLater(
+        checkPcBuild(request),
+        throwsA(isA<BuildRootException>()),
+      );
+      expect(file.existsSync(), isTrue);
+    },
+  );
 
   group('with the catalog compiler off, buildPcLane says word for word', () {
     // Written down before the compiler had a key, and never to change with it (ADR-0018, section 3). It is off only with

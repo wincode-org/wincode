@@ -5,8 +5,24 @@ The `wincode` command. Its design is [ADR-0013](../../docs/adr/0013-wincode-cli-
 Status: `doctor`, `preflight`, `init` and `sign` work, and `upload` is tested against a fake App Store Connect and exercised against App Store Connect from `wincode` (build 15, VALID). `preflight` and `doctor` read an app's App Store Connect key through its `credentials` reference (ADR-0014; layout below), and `sign` its distribution key. `sign` signs with an unencrypted PEM key only (ADR-0013, phase 3a); encrypted keys come in phase 3b. On Windows `sign` runs zsign in WSL2; on Linux it runs zsign directly, with no WSL2 (built, exercised on Linux CI with a throwaway certificate and on Linux (WSL2) with a real key; not yet run on a real server). `upload` needs no WSL2 and runs on Linux too. `build` makes every check that comes before a dispatch, prints its plan, asks, starts the workflow on a GitHub runner, follows the run, and downloads and checks its unsigned IPA ([ADR-0015](../../docs/adr/0015-wincode-build.md), parts 5a to 5c; tested against a fake GitHub, run end to end on the Linux workflow of a test repository, and exercised on a real macOS runner). The chain `build`, `sign`, `upload` was exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16); what that run did not show is listed in ADR-0015 ("The first macOS run"). `status` is registered; it prints `not implemented yet, see ADR-0013` and exits with 64 until its phase. `wincode.yaml` may describe several apps ([ADR-0014](../../docs/adr/0014-one-project-many-apps.md)): `--app <name>` chooses the app of `preflight`, `doctor` and `init`, `--all` runs `preflight` and `doctor` for every app, and `init --app` adds an app to a file of apps, or moves a flat file under `apps:` (below).
 
 ```
-dart run wincode_cli:wincode <command> [arguments]
+wincode <command> [arguments]
 ```
+
+## Build and start wincode.exe
+
+There is no download yet, so you build the program on Windows from a clean checkout of this repository, with Dart 3.13 or later (Flutter's `dart` will do):
+
+```
+cd packages\wincode_cli
+dart tool\build_exe.dart
+..\..\build\wincode\wincode.exe --version
+```
+
+The folder `build\wincode` then holds `wincode.exe`, winCode's `LICENSE`, and `THIRD_PARTY_NOTICES.txt` with the notices of the code compiled into the exe (ADR-0020). Git ignores the folder. Keep the three files together, and add the folder to your `PATH`, or call the exe by its path. `wincode --version` prints the version and the commit it was built from, and the script refuses a checkout with changes, which that commit would not describe. The exe holds the path of the checkout it was built in, so one built in your home folder names your Windows account.
+
+**Start `wincode.exe`, not `dart run`.** On Windows the `dart` on `PATH` is often Flutter's `dart.bat`, which sets `FLUTTER_ROOT` to its own SDK before it starts anything. The pc lane would then build with that SDK and not with the one you set. `wincode.exe` keeps your `FLUTTER_ROOT`, from any folder.
+
+## Commands
 
 | Command | What it will do | Phase |
 | --- | --- | --- |
@@ -29,6 +45,7 @@ They go before or after the command.
 - `--redact`: hide the bundle ID and team ID, and the names of apps, credentials references, flavors and the paths of the settings, in everything printed. It is always on when the `CI` environment variable is set (not empty, `0` or `false`). Commands register the IDs they learn with the redactor.
 - `--verbose`: also print each step, external command and HTTP request, with secrets redacted.
 - `--dry-run`: send, write and run nothing, and print what would be done.
+- `--version`: print the version and the commit that `wincode.exe` was built from, and nothing else. With `--json`, one object with `version` and `commit`.
 
 `--events` is an option of `build`, `sign`, `upload` and `ship` (ADR-0015, section 9): it writes one JSON object per line on stdout as the command goes, and ends with the object that `--json` prints plus `"event": "result"`. The messages for people go to stderr, and it cannot be combined with `--json` (64). The events and their fields are `eventFields` in `lib/src/events.dart`.
 
@@ -168,7 +185,7 @@ On a POSIX system, every command that reads a key (`sign`, `preflight`, `upload`
 ## init
 
 ```
-dart run wincode_cli:wincode init [--yes] [--force] [--dry-run] [--flavor <name>] [--configuration <name>]
+wincode init [--yes] [--force] [--dry-run] [--flavor <name>] [--configuration <name>]
     [--app <name>] [--credentials <name>] [--bundle-id <id>] [--team-id <id>] [--profile <file> | --profile-dir <folder>]
     [--entitlements <file>] [--workflow-ref <ref>] [--output <folder>] [--workflow]
 ```
@@ -204,7 +221,7 @@ To move a flat `wincode.yaml` under `apps:`, run `wincode init --app <name> --cr
 ## preflight
 
 ```
-dart run wincode_cli:wincode preflight [<signed .ipa>]
+wincode preflight [<signed .ipa>]
 ```
 
 Read-only checks before an upload. In App Store Connect it sends GET requests only; it never creates, changes or uploads anything. Without an argument it checks `signed.ipa` in the `output` folder of `wincode.yaml`.
@@ -272,8 +289,8 @@ With `--dry-run --json`, it is `{"command": "preflight", "ok": true, "exitCode":
 ## sign
 
 ```
-dart run wincode_cli:wincode sign [--app <name>] [--offline] [<unsigned .ipa>]
-dart run wincode_cli:wincode sign --verify-only [<signed .ipa>]
+wincode sign [--app <name>] [--offline] [<unsigned .ipa>]
+wincode sign --verify-only [<signed .ipa>]
 ```
 
 Signs the unsigned IPA (`unsigned.ipa` in the app's `output` folder by default) for the App Store with the pinned zsign, and writes `signed.ipa` next to it only when every check of the result passes ([ADR-0013, phase 3a as built](../../docs/adr/0013-wincode-cli-build-sign-upload.md)). On Windows zsign runs in WSL2; on Linux it runs directly on the machine ([ADR-0013, section 10, "Linux signing"](../../docs/adr/0013-wincode-cli-build-sign-upload.md)); the checks and the output are the same. Before zsign runs:
@@ -309,7 +326,7 @@ The first five checks read local files and all run, so one report lists every lo
 ## upload
 
 ```
-dart run wincode_cli:wincode upload [--app <name>] [--ipa <file>] [--timeout <minutes>] [--yes] [<signed .ipa>]
+wincode upload [--app <name>] [--ipa <file>] [--timeout <minutes>] [--yes] [<signed .ipa>]
 ```
 
 Built, tested against a fake App Store Connect, and exercised against App Store Connect from `wincode` (build 15, VALID): the maintainer ran it on a throwaway test app ([ADR-0013, phase 4 as built](../../docs/adr/0013-wincode-cli-build-sign-upload.md)). `wincode status` is not built yet.
@@ -343,8 +360,8 @@ The requests are the spike's, in its order: `GET /v1/apps`, `POST /v1/buildUploa
 ## build
 
 ```
-dart run wincode_cli:wincode build [--app <name>] [--ref <branch or tag>] [--build-name <x.y.z>] [--build-number <n>|auto]
-                                   [--timeout <minutes>] [--yes] [--allow-public] [--events] [--run <id>]
+wincode build [--app <name>] [--ref <branch or tag>] [--build-name <x.y.z>] [--build-number <n>|auto]
+              [--timeout <minutes>] [--yes] [--allow-public] [--events] [--run <id>]
 ```
 
 `wincode build --lane pc` (or `lane: pc` in `wincode.yaml`; `mac` is the default) makes the unsigned IPA on the PC instead, from the checked-out commit and with no Mac (ADR-0017): Windows with WSL2 and the toolchain of `tools/setup-wsl-toolchain.sh`, the `gen_snapshot` of the app's engine (`engine/README.md`), the app's Flutter SDK (`FLUTTER_ROOT`, else `flutter` on `PATH`, at `flutter_version`), and for the asset catalogs that winCode does not make itself the asset job's result in `%USERPROFILE%\.wincode\resources\<inputs_sha256>` (ADR-0016). It builds in the neutral folders `C:\build` and `/var/tmp/build`, which it owns through their marker file and empties, writes `unsigned.ipa` and `build-manifest.json` to the output folder, and runs `doctor --store` on them. The Linux Dart SDK and the iOS engine come from the engine's published artifacts, and their SHA-256 is recorded in `%LOCALAPPDATA%\wincode\engine-artifacts.json` on first use. An optional list of words for the path-leak check is `%LOCALAPPDATA%\wincode\leak-words.txt`. It stops when the Flutter SDK is checked out with CRLF line ends (its licence list and the app's snapshot would not be Flutter's own build); give winCode an LF checkout of the release through `FLUTTER_ROOT`, and start `wincode` compiled or with `dart.exe`, since Flutter's `dart.bat` sets `FLUTTER_ROOT` to its own SDK. The WSL2 distribution is recorded for the PC in `%LOCALAPPDATA%\wincode\machine.json` the first time winCode finds its toolchain there (`doctor --sign`, or a pure-lane build that succeeds); `WINCODE_WSL_DISTRO` overrides it. It states the licence risk each time it runs; `--ref`, `--run`, `--allow-public`, `--dry-run` and `--events` are for the Mac lane, and the build number is a number (`auto` is not read on this lane yet).
@@ -422,19 +439,21 @@ The build number is `--build-number <n>`, or `auto`, or by default `auto` in a f
 ## ship
 
 ```
-dart run wincode_cli:wincode ship [--app <name>] [--lane mac|pc] [--build-name <x.y.z>] [--build-number <n>|auto]
-                                  [--ref <branch or tag>] [--allow-public] [--yes] [--events]
+wincode ship [--app <name>] [--lane mac|pc] [--build-name <x.y.z>] [--build-number <n>|auto]
+             [--ref <branch or tag>] [--allow-public] [--yes] [--events]
 ```
 
 Builds, signs, checks and uploads one app ([ADR-0019](../../docs/adr/0019-wincode-ship.md)). Each step is the code of its own command, and the first that fails ends the run:
 
 | Step | What runs |
 | --- | --- |
-| 1. checks | All that can fail without an IPA, so that it does not fail after a long build: the settings, the keys, the profile, the certificate, App Store Connect with the build number, and zsign. In the `mac` lane, `build` compares the build number itself, before it starts the run |
+| 1. checks | All that can fail without an IPA, so that it does not fail after a long build: the settings, what the `pc` lane refuses (below), the keys, the profile, the certificate, App Store Connect with the build number, and zsign. In the `mac` lane, `build` compares the build number itself, before it starts the run |
 | 2. build | `build`, in the lane of `--lane`, then `lane:` in `wincode.yaml`, then `mac` |
 | 3. sign | `sign`, which verifies every signature |
 | 4. store | `doctor --store` on the signed IPA, in the `pc` lane only: its rules describe what that lane builds, and refuse the launch storyboard of an ordinary Xcode build |
 | 5. upload | `upload`: its checks again, the plan, the question, the upload, and Apple's processing |
+
+In the `pc` lane, the first step also makes every check of `build --lane pc` that is quick and only reads: the Flutter SDK (its release, and LF line ends), the project's Resources and Sources, `wincode-assets.json`, no change that is not committed, the build folders, `gen_snapshot` and the iOS SDK in WSL2, and the `Info.plist` and root files. `build --lane pc` starts with the same checks. [ADR-0019](../../docs/adr/0019-wincode-ship.md) lists what only the build can find.
 
 Only the IPA of this run is uploaded, never an older `signed.ipa`. Before the upload you type the name of the app, as for `upload`, and in the `mac` lane you are also asked before the run starts, as for `build`. `--yes` answers both. Without a terminal, in CI, or with `--json` or `--events`, `ship` without `--yes` stops with exit 64 before it does anything.
 
@@ -447,8 +466,8 @@ When a step fails, the last lines name it and the command to run next. What was 
 ## doctor
 
 ```
-dart run wincode_cli:wincode doctor [--sign] [--build]
-dart run wincode_cli:wincode doctor --binary <Mach-O file> [--sdk <iPhoneOS.sdk folder>] [--reference <Mach-O file>]
+wincode doctor [--sign] [--build]
+wincode doctor --binary <Mach-O file> [--sdk <iPhoneOS.sdk folder>] [--reference <Mach-O file>]
 ```
 
 With `--build`, `doctor` also makes, per app, every check that `build` makes before a dispatch (above), reading GitHub and, for the build number, App Store Connect, and starts nothing. A public repository is a WARN there, since `--allow-public` is an option of `build`. It has no `--dry-run`, and `--app` and `--all` choose the apps as for the other checks.
