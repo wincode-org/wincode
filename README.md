@@ -14,6 +14,50 @@
 > [!WARNING]
 > The PC lane runs Apple's iOS SDK on Windows. Apple's agreement allows that SDK only on Apple computers, so your developer account may be at risk. Until the legal review is done, use the PC lane only with a test app. See [Legal](#legal).
 
+## Set up
+
+This is for the PC lane, on Windows 11. You need first:
+
+- **A paid Apple Developer Program membership,** with a test app in App Store Connect.
+- **35 GB of free disk space** on the drive of your user folder, and about 45 minutes.
+- **`Xcode.xip`,** Xcode 26.6, which you download from [Apple](https://developer.apple.com/download/all/) yourself.
+- **[Git for Windows](https://git-scm.com/downloads/win).** WSL2 too, but if it is missing, setup tells you how to add it.
+- **Three keys and a profile** from your Apple account: [how to get them](docs/SETUP.md#keys).
+- **Your app** in a git repository, with everything committed, made with Flutter 3.47.5.
+
+> [!IMPORTANT]
+> A new `flutter create` app cannot be built in the PC lane yet. Its launch screen is a storyboard: the dry run passes, but the build stops at the store rules. See [what stops a new app](docs/SETUP.md#what-stops-a-new-flutter-app).
+
+The blocks are for PowerShell. Replace everything in `< >`, the signs included.
+
+**1. Install.** Setup shows its plan and asks once before it starts.
+
+```powershell
+git clone https://github.com/wincode-org/wincode.git
+cd wincode
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1 -Xip "<C:\path\to\Xcode.xip>"
+```
+
+**2. Connect your app.** First put `AuthKey_<KEY ID>.p8`, `issuer-id` and `dist.key` into `%USERPROFILE%\.wincode\keys\<my-team>`, and the profile into `%USERPROFILE%\.wincode\profiles`.
+
+```powershell
+$env:FLUTTER_ROOT = "$env:USERPROFILE\.wincode\flutter\3.47.5"
+$env:WINCODE_WSL_DISTRO = "wincode"
+$env:Path = "$env:USERPROFILE\.wincode\bin;$env:Path"
+cd "<C:\path\to\your_app>"
+wincode init --yes --credentials "<my-team>" --profile-dir "$env:USERPROFILE\.wincode\profiles"
+Add-Content wincode.yaml "flutter_version: 3.47.5"
+wincode doctor --sign
+```
+
+**3. Ship.** This checks everything it can and sends nothing. When it passes, run it again without `--dry-run`: that builds, signs, asks for the name of the app, and uploads.
+
+```powershell
+wincode ship --lane pc --dry-run
+```
+
+A new PowerShell window needs the three `$env:` lines again. [docs/SETUP.md](docs/SETUP.md) has the details.
+
 winCode is a command-line tool, `wincode`, that takes a Flutter project on Windows to a signed IPA and up to App Store Connect. It has two ways to build:
 
 - **The Mac lane, the default:** a macOS runner in your own GitHub repository builds the app with Xcode, and winCode signs and uploads it from Windows.
@@ -45,20 +89,11 @@ winCode will not ship an iOS Simulator. A preview in iOS style on Windows is pla
 
 ## What you need
 
-There is no installer, so you run `wincode` from this repository and set up the tools yourself. [packages/wincode_cli](packages/wincode_cli/README.md) documents every command and setting.
+**For the PC lane,** see [Set up](#set-up).
 
-**For both lanes:**
+**For the Mac lane,** you need the same Apple account, keys and profile, and WSL2 with the signing tool, but no `Xcode.xip`. Your app is in a GitHub repository, with the workflow that `wincode init --workflow` writes and an access token. GitHub charges macOS minutes for private repositories.
 
-- Windows with WSL2, where the signing tool runs.
-- Flutter, with Dart 3.13 or later.
-- An Apple Developer Program membership, with an App Store Connect API key, an Apple Distribution certificate and its private key, and an App Store profile.
-
-**For the Mac lane:** your app in a GitHub repository, with the workflow that `wincode init --workflow` writes and an access token. GitHub charges macOS minutes for private repositories.
-
-**For the PC lane:**
-
-- `Xcode.xip`, which you download from Apple yourself. [tools/setup-wsl-toolchain.sh](tools/setup-wsl-toolchain.sh) sets up the toolchain in WSL2 and builds the iOS SDK there from that file.
-- A `gen_snapshot` for your Flutter release, built with the scripts in [engine](engine/README.md). It is the tool that turns Dart code into iOS machine code.
+[packages/wincode_cli](packages/wincode_cli/README.md) says how to build `wincode.exe` alone, and documents every command and setting.
 
 ## How it works
 

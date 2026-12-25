@@ -24,3 +24,4 @@ Architecture Decision Records. Copy `0000-template.md` for each new decision.
 | [0018](0018-clean-room-catalog-compiler.md) | A clean-room catalog compiler makes the app catalog on the PC; the cloud job keeps package catalogs and stays the oracle (built, proven by builds 21 to 23, and the default for in-scope catalogs) | Accepted |
 | [0019](0019-wincode-ship.md) | wincode ship: build, sign, check and upload one app in one command, with the confirmation just before the upload (tested with fakes) | Proposed |
 | [0020](0020-source-available-licence.md) | winCode is source available, under its own licence; outside pull requests are not accepted | Accepted |
+| [0021](0021-one-setup-script.md) | One script, `tools/setup.ps1`, sets up the PC lane in folders and a WSL2 distribution of its own | Proposed |
