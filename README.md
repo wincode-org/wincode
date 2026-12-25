@@ -23,12 +23,12 @@ winCode is a command-line tool, `wincode`, that takes a Flutter project on Windo
 
 | What | Where it stands |
 | --- | --- |
-| Build on the PC, `wincode build --lane pc` | Five builds of two apps, the public sample and a real app with eleven native plugins, were processed as valid by App Store Connect and ran on an iPhone (builds 19 to 23, on a test app record) |
-| Build on a Mac runner, `wincode build` | Build, sign and upload ran end to end with a test app, processed as valid (build 16) |
-| Sign, `wincode sign` | Signs with your own Apple Distribution key and checks every signature |
-| Check and upload, `wincode preflight` and `wincode upload` | Read-only checks first. The upload starts after you type the name of the app |
-| All of it in one command, `wincode ship` | The first real run was build 24, in the PC lane, processed as valid on 2026-12-25. Its device test is still open. In the Mac lane, `ship` is tested with fakes only |
-| App icon, images and colours | winCode compiles an app's own simple asset catalog on the PC: PNG images, sRGB colours and an app icon ([ADR-0018](docs/adr/0018-clean-room-catalog-compiler.md)) |
+| Build on the PC<br>`wincode build --lane pc` | Five builds of two apps, the public sample and a real app with eleven native plugins, were processed as valid by App Store Connect and ran on an iPhone (builds 19 to 23, on a test app record) |
+| Build on a Mac runner<br>`wincode build` | Build, sign and upload ran end to end with a test app, processed as valid (build 16) |
+| Sign<br>`wincode sign` | Signs with your own Apple Distribution key and checks every signature |
+| Check and upload<br>`wincode preflight`<br>`wincode upload` | Read-only checks first. The upload starts after you type the name of the app |
+| All of it in one command<br>`wincode ship` | The first real run was build 24, in the PC lane, processed as valid on 2026-12-25. Its device test is still open. In the Mac lane, `ship` is tested with fakes only |
+| App icon, images and colours | winCode compiles an app's own simple asset catalog on the PC: PNG images, sRGB colours and an app icon ([ADR-0018](docs/adr/0018-clean-room-catalog-compiler.md)). Uploaded builds have carried icons and a launch colour so far, no other images |
 
 [docs/STATUS.md](docs/STATUS.md) goes through every command, and [docs/producer-matrix.md](docs/producer-matrix.md) says who makes each file of a finished IPA.
 
