@@ -5,6 +5,9 @@ You may view this source code, and download and run unmodified copies of
 winCode to build, sign, test and publish your own apps, including
 commercial apps. The apps you make with winCode are yours.
 
+You may edit the files that winCode writes into your app's project, such as
+wincode.yaml and the workflow file, and keep and publish them there.
+
 Without prior written permission from the copyright holder, you may not
 copy (except as needed for the use above), modify, redistribute, sublicense
 or sell winCode or any part of it, or use its code in another product.

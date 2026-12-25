@@ -23,7 +23,7 @@ This is possible without asking anyone: every commit of winCode's own code is th
 - GPL and AGPL tools (pymobiledevice3, xcross) stay separate programs that the user installs, as before (ADR-0002). Importing one would now conflict with winCode's licence itself.
 - A binary release of winCode has to carry the notices of the third-party code in it: LZFSE's, and those of the Dart packages it is compiled with.
 - With one copyright holder, the licence can change again. Code from anyone else would need a written agreement first.
-- **To revisit:** `wincode init` writes a workflow file into the user's repository, and the user sets values in it. The licence covers the copy ("as needed for the use above"), but does not say that the user may edit the file or keep it in a public repository.
+- **Settled on 2026-12-25:** winCode writes files into the user's project, such as `wincode.yaml` and the workflow file, and the user sets values in them. The first text of the licence did not say that the user may edit them or keep them in a public repository. It now does: the user may edit them, and keep and publish them there.
 
 ## Alternatives considered
 
