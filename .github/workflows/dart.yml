@@ -194,6 +194,19 @@ jobs:
       - name: self-test
         run: python3 -I tools/ipa-declarations --self-test
 
+  setup:
+    # tools/setup.ps1 with wsl, git and the question replaced by functions: no WSL2, no download, nothing of Apple's. In
+    # Windows PowerShell, as the README starts it.
+    name: setup.ps1 self-test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: self-test
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\setup_test.ps1
+
   compare-mode:
     # ADR-0018, section 3: compare mode without a Mac. The driver runs the real catalog compiler, and compare.py runs with
     # stand-ins for actool and assetutil. On Windows too, because both are used there to prepare and to rehearse a run.

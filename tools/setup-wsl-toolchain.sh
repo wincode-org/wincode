@@ -140,4 +140,4 @@ install_xtool
 as_user swift_toolchain
 as_user darwin_sdk "${1:-}"
 as_user smoke_test
-printf '\nDone in %d min. Next, yourself: xtool auth login\n' $((SECONDS / 60))
+printf '\nDone in %d min. Only to install on a device with xtool itself: xtool auth login\n' $((SECONDS / 60))
