@@ -14,6 +14,8 @@ winCode's own licence ([LICENSE](LICENSE)) does not cover the code and text list
 
 Packages and tools that winCode downloads or runs, such as the Dart packages in each `pubspec.yaml`, zsign and xtool's release binary, are not in this repository. They come from their own projects, under their own licences.
 
+`wincode.exe` has third-party code compiled into it. The script that builds it, `packages/wincode_cli/tool/build_exe.dart`, writes the notices of that code beside it, in `THIRD_PARTY_NOTICES.txt`.
+
 ## Flutter
 
 ```

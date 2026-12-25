@@ -45,7 +45,14 @@ winCode will not ship an iOS Simulator. A preview in iOS style on Windows is pla
 
 ## What you need
 
-There is no installer, so you run `wincode` from this repository and set up the tools yourself. [packages/wincode_cli](packages/wincode_cli/README.md) documents every command and setting.
+There is no installer, so you build `wincode.exe` from this repository and set up the tools yourself:
+
+```
+cd packages\wincode_cli
+dart tool\build_exe.dart
+```
+
+That makes `build\wincode\wincode.exe`. Start winCode with it and not with `dart run`: Flutter's `dart` replaces the `FLUTTER_ROOT` that you set. [packages/wincode_cli](packages/wincode_cli/README.md) documents every command and setting.
 
 **For both lanes:**
 
@@ -64,7 +71,7 @@ There is no installer, so you run `wincode` from this repository and set up the 
 
 `wincode ship` runs five steps and stops at the first one that fails ([ADR-0019](docs/adr/0019-wincode-ship.md)):
 
-1. **Checks:** everything that can fail without an IPA, such as the keys, the certificate, the profile and the build number.
+1. **Checks:** everything that can fail without an IPA, such as the keys, the certificate, the profile, the build number and, in the PC lane, the Flutter SDK and the project.
 2. **Build:** in the Mac lane, Xcode builds the app on the runner. In the PC lane, Flutter's own tools and winCode's `gen_snapshot` compile the Dart code, Swift compiles the app's runner and plugins in WSL2, and winCode puts the IPA together and records who made each file.
 3. **Sign:** [zsign](https://github.com/xtool-org/zsign) signs the IPA, and winCode checks every signature.
 4. **Store rules:** in the PC lane, winCode checks the signed IPA against its rules for a store build.

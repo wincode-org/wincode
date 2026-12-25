@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-25
 - Amends: ADR-0013 (sections 9 and "Consequences"), ADR-0015 (sections 1 and 14) and ADR-0017 (section 3), which said that there is no `ship` for now
-- Amended: 2026-12-25, after the first real run, build 24 ("The first real run")
+- Amended: 2026-12-25, after the first real run, build 24 ("The first real run"), and again when the first step took over the pc lane's quick checks ("What the first step checks in the pc lane")
 
 ## Context
 
@@ -17,7 +17,7 @@ ADR-0015 (section 1) named what a `ship` would need: a plan before anything star
 
 | Step | What runs |
 | --- | --- |
-| 1. checks | Everything that can fail without an IPA: the settings, the pc lane's Flutter SDK, version and build number, `preflight`'s key, app record, build number and profile checks, `sign`'s distribution key, certificate (App Store Connect lists it) and entitlements, and the pinned zsign |
+| 1. checks | Everything that can fail without an IPA: the settings, what the pc lane refuses before it builds (below), the version and build number, `preflight`'s key, app record, build number and profile checks, `sign`'s distribution key, certificate (App Store Connect lists it) and entitlements, and the pinned zsign |
 | 2. build | `wincode build` in the lane that `--lane`, then `lane:` in `wincode.yaml`, then `mac` names |
 | 3. sign | `wincode sign`, which verifies every signature |
 | 4. store | `wincode doctor --store` on the signed IPA, in the pc lane only |
@@ -31,6 +31,34 @@ ADR-0015 (section 1) named what a `ship` would need: a plan before anything star
 6. **The store rules run in the pc lane only.** They describe the bundle that winCode assembles (ADR-0011 rule 3, ADR-0017 section 4). An app that Xcode built is laid out differently, and Apple takes it: `doctor --store` fails build 16 of the test app, which came from the `mac` lane and which App Store Connect processed as valid, for its launch storyboard, its rpaths and the paths in its binaries. Run there, the rules would stop every such app. `build` has already checked the IPA of that lane when it downloaded it, and `upload` checks it again. PLAN's zero-rejection gate names `doctor --store` for every upload, so until the rules know Xcode's layout, the gate is not complete in the `mac` lane.
 7. **`--all` is refused,** as by every command that writes. `--timeout` is not offered: the defaults of `build` (60 minutes) and `upload` (20 minutes) apply.
 
+## What the first step checks in the pc lane
+
+The first try of the first real run stopped in step 2, after step 1 and `--dry-run` had passed. It was started with `dart run`, which on Windows is Flutter's `dart.bat`, and that replaced `FLUTTER_ROOT` with its own SDK, a checkout with CRLF line ends. Step 1 compared only the release of the SDK. The build refused the line ends, as designed (ADR-0017), but later than it could have.
+
+**Every refusal of the pc lane that is quick and only reads is now in one function,** `checkPcBuild` in `wincode_core`. The build starts with it, and step 1 of `ship` calls it, also with `--dry-run`. It takes about a second, plus the start of WSL2 when it is not running.
+
+| Moved to the first step | Where it stopped a run before |
+| --- | --- |
+| The Flutter SDK has CRLF line ends | Start of the build |
+| A Resources or Sources entry with no rule, no deployment target, no `wincode-assets.json` when it is needed | Start of the build |
+| No `gen_snapshot` for the engine of the app's Flutter; WSL2 does not answer | Start of the build |
+| A build folder that winCode does not own, in Windows or in WSL2 | Start of the build |
+| A tracked file that differs from the commit, or is a link or a submodule | After the build folders were emptied |
+| `wincode-assets.json` cannot be read | After the copy of the commit |
+| No iOS SDK in WSL2, or one whose version files cannot be read; an `Info.plist`, privacy manifest or `AppFrameworkInfo.plist` that the app's files cannot be made from | After `swift build`, about two minutes into build 23 |
+
+**What stays in the build, and why:**
+
+| Check | Why it stays |
+| --- | --- |
+| Another build holds the build folders | It is true only at the moment when the lock is taken |
+| The app's own catalog can be compiled | It is known by compiling it, which writes files. It takes about a second at the start of the build |
+| The store has the asset job's result for the catalogs | Its key needs the catalogs' hashes, and those of packages are fetched from their repositories. Whether the app's own catalog is among them depends on the compiler |
+| The published engine files have the recorded SHA-256 | They are fetched first, and are large |
+| `pubspec.lock` resolves, and every plugin has a Swift package | `flutter pub get` and its packages are needed, which writes and uses the network |
+| The Swift package pins, the recorded patches, the build hooks, and the catalogs that `swift build` asks for | Each is the result of a step of the build |
+| No private text in the app's files, and `doctor --store` | They read the finished files |
+
 ## Consequences
 
 - One command takes an app from its sources to App Store Connect, and what can be known early fails early.
@@ -40,7 +68,7 @@ ADR-0015 (section 1) named what a `ship` would need: a plan before anything star
 
 ## The first real run (build 24, 2026-12-25)
 
-`wincode ship --lane pc --build-number 24`, run by the maintainer on the public sample `samples/plugins_demo` at commit `632be87`, with the test app record's identity, which is set only in a configuration outside the repository. All five steps passed. The whole run took about 8 minutes. Before it, only `ship --lane pc --dry-run` had run (the same day: exit 0, nothing sent or written).
+`wincode ship --lane pc --build-number 24`, run by the maintainer on the public sample `samples/plugins_demo` at commit `632be87`, with the test app record's identity, which is set only in a configuration outside the repository. A first try had stopped in step 2, before anything was built ("What the first step checks in the pc lane"). In this run all five steps passed. The whole run took about 8 minutes. Before it, only `ship --lane pc --dry-run` had run (the same day: exit 0, nothing sent or written).
 
 | Step | Result |
 | --- | --- |
