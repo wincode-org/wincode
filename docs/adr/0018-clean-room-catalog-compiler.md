@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-20
 
-Written as a design. Steps 2 to 11 of section 8 are done: the compiler is built, compare mode has run in full (section 3), and builds 21 and 22 carried its files to App Store Connect and onto an iPhone (2026-12-24 and 2026-12-25; section 4). **The compiler is Proven, within what those two builds cover** (section 4, "The gate is passed"). The per-size icon set is not Proven: no uploaded build has carried one. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
+Written as a design. Steps 2 to 11 of section 8 are done: the compiler is built, compare mode has run in full (section 3), and builds 21 and 22 carried its files to App Store Connect and onto an iPhone (2026-12-24 and 2026-12-25; section 4). **The compiler is Proven, within what those two builds cover** (section 4, "The gate is passed"). Build 23 has since proven the per-size icon set with Flutter's 19 entries (2026-12-25; section 4, "Build 23"). The one with the 25 entries of flutter_launcher_icons is not Proven: no uploaded build has carried it. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
 **Amended last on 2026-12-25: the default has flipped** (section 3), after builds 21 and 22 had passed (section 4). The compiler makes every in-scope app catalog without a key in `wincode.yaml`, but for one with an app icon set with an image for each size: that still needs `catalog_compiler: true`, because no uploaded build has proven one. `catalog_compiler: false` turns the compiler off.
 
@@ -282,7 +282,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 | 21 | the public sample `samples/plugins_demo` | its app catalog (single-size icon, launch colour) and the two loose icon PNGs | lzfse step A (uncompressed blocks), plain loose PNGs | its plugin catalog, which has a dark variant |
 | 22 | the measured app | its app catalog (full-colour single-size icon, launch colour, no dark variant) and the two loose icon PNGs | lzfse step B (the encoder), plain loose PNGs | its four package catalogs |
 
-Both apps have a single-size icon set: one 1,024 px `universal` image (`samples/plugins_demo`; and the measured app, ADR-0016, section 13). So builds 21 and 22 prove the single-size step, and no planned build proves the per-size step. Compare mode checks it.
+Both apps have a single-size icon set: one 1,024 px `universal` image (`samples/plugins_demo`; and the measured app, ADR-0016, section 13). So builds 21 and 22 prove the single-size step, and no planned build proves the per-size step. Compare mode checks it. Build 23 was added for it afterwards ("Build 23", below).
 
 Build 21 was the first upload with plain loose icon PNGs, and App Store Connect accepted it ("Build 21", below).
 
@@ -343,11 +343,47 @@ So the gate stayed open until build 22 had passed too.
 **The compiler is Proven, within what builds 21 and 22 cover:** an app catalog with a single-size icon and a launch colour, plain loose icon PNGs, and the form that ships, step B in version 5.
 
 **What the two builds do not prove:**
-- **the per-size icon set,** which neither app has. It is not Proven, and section 3 keeps it out of the flip of the default;
+- **the per-size icon set,** which neither app has. Build 23 carried one afterwards ("Build 23", below);
 - image sets in the app catalog, which neither app has. Compare mode alone covers them (R8 and R10);
 - `bvxn` blocks on a device: neither file has one. Apple's loader read them in the Simulator (R10);
 - the other cases that came into scope after version 2, such as colour PNGs with only grey pixels. Compare mode covers them;
 - an iPad, and any iOS version other than 27.2.1 and 27.3.1, so not the minimum version either;
+- App Review.
+
+### Build 23 (2026-12-25)
+
+**Passed.** The public sample `samples/plugins_demo` with the per-size icon set of Flutter's template, made from scratch by `wincode build --lane pc`, with its app catalog from the catalog compiler, version 5. winCode was `main` with #109. The maintainer added this build after the gate had passed, for the per-size step alone.
+
+**Nothing came from the cloud job.** The app had no `wincode-assets.json`, and no file of the IPA has the job as its producer. Nothing ran on macOS. It is the first uploaded build whose every catalog winCode compiled on the PC.
+
+**What differs from the public sample on `main`** (commit `632be87`), all of it in a private clone:
+
+| Where | The difference |
+| --- | --- |
+| `ios/Runner/Assets.xcassets/AppIcon.appiconset` | Replaced whole by the one that `flutter create` of Flutter 3.47.5 writes, byte for byte: a `Contents.json` with 19 entries and 15 PNG files, in place of one 1,024-pixel image. The launch colour is the sample's |
+| `pubspec.yaml`, `pubspec.lock` | Without the entry of `demo_assets`, the local plugin that has a catalog with a dark variant |
+| `lib/main.dart` | Without what used that plugin: its import and that of `dart:typed_data`, the two calls that load its image, the row that shows it, and its mention in a comment |
+| `wincode-assets.json` | Deleted. The plugin's folder is still there, and nothing uses it |
+| The configuration, outside the repository | The identity of the test record, and `catalog_compiler: true` |
+| The build number | 23 |
+
+- **In the unsigned IPA,** against a complete build of the unchanged sample from the same commit: 44 files are equal, 2 are gone (the `Assets.car` and the `Info.plist` of the plugin's bundle), and 6 differ. These are the compiler's three files, `App`, `Runner`, and `Info.plist`, where only `CFBundleIdentifier` and `CFBundleVersion` differ.
+- **The compare-mode run on this form** is the third one (R10, section 3), which ran the same version 5 on samples with Flutter's 19 entries.
+- **What the compiler made:** `Assets.car` (64,728 bytes: 20 icons, each a bitmap of its own, their size lists and the launch colour) and the two loose icon PNGs, as plain PNG files. The 20 icons are one for each entry and the copy of the 180-pixel one (the spec, section 9). winCode's reader gives back exactly the pixels of the source PNG for each of them. The icons have 43 `bvx2` and 7 `bvxn` blocks.
+- **The unsigned IPA:** 50 files, 6,579,152 bytes, each with its producer. A second build from empty folders gave the same bytes, manifests included.
+- **The same build without the key** stopped before anything long ran, and named `catalog_compiler: true`, as `main` had it then.
+- **The checks before the upload:** `sign`, `sign --verify-only`, `preflight` (22 builds, the highest 22, so 23 was free), `upload --dry-run` and `doctor --store` passed, the last with one warning, the iOS 26.5 SDK notice.
+- **What was sent:** the signed IPA, version 1.0.0 (23), 6,423,676 bytes, to the test record, after the maintainer had read those results and typed `UPLOAD`.
+- **Apple's answer:** valid, 3 minutes 39 seconds after the commit, with no error. The only notice was warning 90725, the iOS 26.5 SDK notice of builds 17 to 22.
+- **The device test,** by the maintainer on 2026-12-25: an iPhone 15 on iOS 27.3.1, installed from TestFlight. The answer was "it works perfect". The list for it was the icon on the home screen, in Settings and in Spotlight, the launch colour at two launches, the version and build number, and the plugins. The answer does not go through it point by point. An iPad was not reported.
+
+**What it proves:** a per-size icon set with Flutter's 19 entries, with one bitmap for each icon and no atlas, from version 5 of the compiler, on one iPhone.
+
+**What it does not prove:**
+- the 25 entries of flutter_launcher_icons. Compare mode alone covers them (R10);
+- the icons for the iPad, which an iPhone does not show, and any other iOS version;
+- `bvxn` blocks on a device: the seven icons that have one are for 1x and 2x, and an iPhone 15 has a 3x screen;
+- which icon iOS showed, that of `Assets.car` or a loose PNG, as in builds 21 and 22. The compiler made both;
 - App Review.
 
 ### Between the builds
@@ -458,6 +494,7 @@ The implementation plan (a local spec under `.scratch/`, made with the issue-tra
 11. The per-size icon set (milestone 1's second step): Flutter's 19 entries and the 25 of flutter_launcher_icons, in the structure of the spec's section 9, without atlases or rle, and a compare-mode run on it (`RUN`). No planned build carries one (section 4).
     - **The third observation run is made** (2026-12-24, R9; `actool` and `assetutil` alone). It answered what the spec could not about the per-size set (the spec, section 14, "Questions answered by the third observation run").
     - **The B side has built it as the compiler's version 4** (2026-12-24; the spec, section 14, "What the B side changes after R9"), with the change that `doctor --store` needs for it: a per-size set has its 1,024-pixel icon under the marketing idiom alone, not for each device family. Its compare-mode run was step 9's (R10), with version 5.
+    - **Build 23 carried one with Flutter's 19 entries** (2026-12-25, `UPLOAD`): processed as valid, and passed the maintainer's device test (section 4, "Build 23").
 12. The Linux watcher and the format-watch run, at any point after step 4.
 
 Steps 2 to 10 cover the single-size icon set, image sets and colour sets.
@@ -486,7 +523,7 @@ Checked on 2026-12-20. "Checked" means the licence or the quoted sentence was re
 - The loose icon PNGs differ from Xcode's in form (plain against CgBI) as well as in pixels. App Store Connect accepted them so in builds 21 and 22, and the icon looked right on an iPhone.
 - Up to version 4, an app catalog with an icon is large: about 8 MB of icon in uncompressed lzfse blocks, as in build 21. The encoder ended that with version 5. Build 22 was the first to carry it: its `Assets.car` has 981,688 bytes.
 - winCode's identifiers differ from `actool`'s for the same names. `assetutil` accepts them (R7), and so does Apple's loader in the Simulator (R8). On an iPhone, iOS found the launch colour of builds 21 and 22 by its name.
-- The per-size icon set has no Proven build in the plan. It depends on compare mode alone until one is chosen.
+- The per-size icon set is Proven with Flutter's 19 entries (build 23). With the 25 entries of flutter_launcher_icons it depends on compare mode alone.
 - Each new Xcode build costs one format-watch run. A finding in it can turn the compiler off until the spec and the code catch up.
 - The everyday check proves agreement with the spec, not with Apple. Only compare mode and Proven builds do that, and they need `RUN` and `UPLOAD`.
 - ADR-0017 is amended in one place: the producer of a `.car` (section 3). ADR-0016 gains compare mode as an option of the job.
@@ -497,9 +534,11 @@ Accepted on 2026-12-25 by the maintainer, on the result of the proof (section 4)
 
 What acceptance covers is what those two builds cover, and nothing more: an app's own catalog with a single-size icon and a launch colour, and the two loose icon PNGs as plain PNG files, in the form that ships (step B, version 5). Section 4, "The gate is passed", lists what the builds do not show.
 
+**Build 23 adds the per-size icon set with Flutter's 19 entries** (2026-12-25). It was uploaded, processed as valid and tested on an iPhone in the same way, with only warning 90725 (section 4, "Build 23").
+
 Not covered:
 
-- **The per-size icon set.** It stays an opt-in with `catalog_compiler: true` until an uploaded build with one has passed (section 3).
+- **The per-size icon set with the 25 entries of flutter_launcher_icons.** No uploaded build has carried it. Compare mode alone covers it. Section 3 says when the compiler makes a per-size set.
 - **Image sets in the app catalog.** They are in scope, and on by default like the rest (section 3), but no uploaded build has carried one. Compare mode alone covers them.
 - **Milestone 2,** the dark appearances, which is not built (section 1). Such a catalog goes to the cloud job, and so does every package catalog.
 - **A new Xcode build.** The watcher and the format-watch run of section 5 are not built yet (section 8, step 12), so nothing reports one by itself.
