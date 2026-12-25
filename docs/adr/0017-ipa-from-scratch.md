@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 
-**Amended on 2026-12-23** by ADR-0018, section 3: winCode's catalog compiler makes the app's own catalog (rows 8 and 9) when it is in scope. The places that change say so below. That was an opt-in until 2026-12-25. Since then the compiler is on, `catalog_compiler: false` turns it off, and only an app icon set with an image for each size still needs `catalog_compiler: true`.
+**Amended on 2026-12-23** by ADR-0018, section 3: winCode's catalog compiler makes the app's own catalog (rows 8 and 9) when it is in scope. The places that change say so below. That was an opt-in until 2026-12-25. Since then the compiler is on, and `catalog_compiler: false` turns it off.
 
 Written as a design. Section 5 records the runs of the proof since then. The measurements in section 1 were read, without changing anything, from Xcode-built copies and logs that earlier runs left on the maintainer's PC. Every macOS run of this design needs the maintainer's word `RUN`, and every upload the word `UPLOAD` (section 5).
 

@@ -53,8 +53,8 @@ void main() {
   });
 
   group('catalog_compiler in wincode.yaml', () {
-    test('says nothing when absent, and what is written otherwise', () {
-      expect(load(flat).apps.single.catalogCompiler, isNull);
+    test('is on when absent, and what is written otherwise', () {
+      expect(load(flat).apps.single.catalogCompiler, isTrue);
       expect(
         load('${flat}catalog_compiler: true\n').apps.single.catalogCompiler,
         isTrue,
@@ -97,12 +97,7 @@ void main() {
                     .having(
                       (e) => e.next,
                       'next',
-                      stringContainsInOrder([
-                        'catalog_compiler: false',
-                        'turn it off',
-                        'catalog_compiler: true',
-                        'an image for each size',
-                      ]),
+                      'write catalog_compiler: false, with no quotes, or remove the line to leave it on.',
                     ),
               ),
               reason: yaml,

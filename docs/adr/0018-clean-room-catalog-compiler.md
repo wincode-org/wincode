@@ -5,7 +5,9 @@
 
 Written as a design. Steps 2 to 11 of section 8 are done: the compiler is built, compare mode has run in full (section 3), and builds 21 and 22 carried its files to App Store Connect and onto an iPhone (2026-12-24 and 2026-12-25; section 4). **The compiler is Proven, within what those two builds cover** (section 4, "The gate is passed"). Build 23 has since proven the per-size icon set with Flutter's 19 entries (2026-12-25; section 4, "Build 23"). The one with the 25 entries of flutter_launcher_icons is not Proven: no uploaded build has carried it. The decisions below were taken with the maintainer on 2026-12-20, question by question. The format spec it is built from is `docs/formats/assets-car.md`. The words used here (catalog compiler, app catalog, package catalog, rendition, in scope, compare mode, observation run, format-watch run, hint source, Proven) are defined in `GLOSSARY.md`.
 
-**Amended last on 2026-12-25: the default has flipped** (section 3), after builds 21 and 22 had passed (section 4). The compiler makes every in-scope app catalog without a key in `wincode.yaml`, but for one with an app icon set with an image for each size: that still needs `catalog_compiler: true`, because no uploaded build has proven one. `catalog_compiler: false` turns the compiler off.
+**Amended last on 2026-12-25, by the maintainer's decision: the default covers the per-size icon set too** (section 3), with either list. Flutter's 19 entries are proven by build 23 (section 4). The 25 of flutter_launcher_icons are not: compare mode alone covers them, and the maintainer decided so knowing that. `catalog_compiler: false` still turns the compiler off.
+
+**Amended on 2026-12-25: the default has flipped** (section 3), after builds 21 and 22 had passed (section 4). The compiler makes every in-scope app catalog without a key in `wincode.yaml`. Until the decision above, one with an app icon set with an image for each size still needed `catalog_compiler: true`.
 
 **Amended on 2026-12-24, with three decisions of the maintainer** on what the third observation run left open (the spec, section 14, "Three decisions after draft 9"). They change no file that the compiler makes:
 - An app icon set with the 25 entries of flutter_launcher_icons that is not the one asked for is left out, and the log says so, like one with Flutter's 19 entries (section 3, "As built"). `actool` was not seen to do this. It is inferred from the 19 entries.
@@ -81,7 +83,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   - Package catalogs stay with the cloud job. A catalog with anything outside the list is never compiled in part.
 - **Lzfse is the one storage form for bitmap renditions,** in two steps. Step A, a writer that emits uncompressed lzfse blocks, goes into build 21. Step B, a port of Apple's open-source encoder, goes into build 22. There is no image packing.
 - **The loose icon PNGs are plain PNG files in milestone 1,** not the CgBI form `actool` writes. Apple's CgBI patent family must not block milestone 1, and Apple calls the chunk deprecated. Build 21 was the test of plain PNGs, and App Store Connect accepted them (section 4). CgBI stays a later option after the legal review.
-- **Opt-in per app** until the compiler is Proven, then the default for in-scope catalogs. It has been the default since 2026-12-25, but for the per-size icon set (section 3). The build manifest names the producer of every `Assets.car`, and ADR-0017's rule ("a `.car` only from the cloud job") gains this second producer.
+- **Opt-in per app** until the compiler is Proven, then the default for in-scope catalogs. It has been the default since 2026-12-25 (section 3). The build manifest names the producer of every `Assets.car`, and ADR-0017's rule ("a `.car` only from the cloud job") gains this second producer.
 - **The gate is Proven.** Build 21 (the public sample) and build 22 (the measured app) carry an app catalog from the compiler.
   - The everyday check in public CI runs on Linux and Windows, no macOS: the spec's rules, plus winCode's own reader on winCode's own file. The lzfse check against the C reference runs on Linux only.
   - Apple's readers (`assetutil`, the Simulator, `assetutil`'s thinning) are used only in compare mode and in format-watch runs, behind `RUN`.
@@ -232,7 +234,9 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 
   winCode's own oracle runs it on public samples, and a user may run it in their private repository. No build needs it, and every run of it needs `RUN`.
 - **The default flips** once the compiler is Proven. An app whose only catalog is in scope then builds with no macOS minute at all. **The default flipped on 2026-12-25,** when builds 21 and 22 had both passed (section 4). It covers image sets too, although neither build has one: compare mode alone covers those.
-- **The per-size icon set is an exception to the flip:** builds 21 and 22 both have single-size sets (section 4), so neither proves a per-size one. Until a build with one is Proven, a per-size set is compiled only for an app that has opted in, with `catalog_compiler: true`. Which build that is, is open.
+- **The per-size icon set was an exception to the flip,** because builds 21 and 22 both have single-size sets (section 4). An app had to opt in with `catalog_compiler: true` until a build with a per-size set was Proven. **The maintainer ended the exception on 2026-12-25, for both lists:**
+  - **Flutter's 19 entries** are proven by build 23 (section 4).
+  - **The 25 entries of flutter_launcher_icons** are not proven: no uploaded build has carried them. Compare mode alone covers them: winCode's files for them have the same entries as `actool`'s (R10). They are on by default by the maintainer's decision, not by the gate of section 4.
 
 **As built (step 6, and the changes after the two compare-mode runs and the third observation run, 2026-12-24).** This part describes the compiler's version 5, which follows sections 1 and 2 as amended after R9 and has the encoder of step B. Build 21 was made with version 2, and build 22 with version 5 (section 4). Compare mode has run on version 5 too (section 3).
 
@@ -240,8 +244,7 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
 
   | The key | What the compiler makes |
   | --- | --- |
-  | Absent | An in-scope app catalog, unless its app icon is a set with an image for each size |
-  | `true` | Every in-scope app catalog |
+  | Absent, or `true` | Every in-scope app catalog |
   | `false` | Nothing. The cloud job makes every catalog, and the lane makes the same IPA and the same build manifest as before the compiler existed |
 
 - **What the lane does with the compiler on,** once the commit is copied and before anything long runs:
@@ -249,7 +252,6 @@ When one name starts another, the writer puts the shorter one first. Section 1, 
   | The app's catalog | The cloud job | What happens |
   | --- | --- | --- |
   | In scope | Not needed for it | The compiler makes it. A job result is asked for only when `wincode-assets.json` lists a package catalog |
-  | In scope, with an app icon set with an image for each size, and the key is absent | As in the three rows below | As in the three rows below, with the key named in the reason. A stop suggests `catalog_compiler: true` first, unless a package catalog needs the run anyway |
   | Out of scope | Listed, and its result is in the store | The job makes the app's catalog, whole. The reason is in the log and the notes |
   | Out of scope | Listed, with no matching result | The build stops with the reason and the hash, and says that the cloud job must run for this commit (`RUN`) |
   | Out of scope | The app's catalog is not listed, or there is no `wincode-assets.json` | The build stops with the reason, and says what to change in the catalog or how to add it to the job |
@@ -517,7 +519,7 @@ Checked on 2026-12-20. "Checked" means the licence or the quoted sentence was re
 
 ## Consequences
 
-- An app whose only catalog is in scope builds with no Mac at all, since the default has flipped. Changing its icon costs no macOS minute. With a per-size icon set, that takes `catalog_compiler: true`.
+- An app whose only catalog is in scope builds with no Mac at all, since the default has flipped. Changing its icon costs no macOS minute.
 - The cloud job stays: for package catalogs, for out-of-scope app catalogs, and as the oracle of compare mode and the format-watch runs.
 - New code to keep: the compiler, a reader, a PNG decoder and writer, and an lzfse port, all in `wincode_core`. The closed list grows only by milestone, each step backed by an observation.
 - The loose icon PNGs differ from Xcode's in form (plain against CgBI) as well as in pixels. App Store Connect accepted them so in builds 21 and 22, and the icon looked right on an iPhone.
