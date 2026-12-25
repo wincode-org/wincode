@@ -156,7 +156,7 @@ void main() {
   test('a usage error prints the message and the usage on stderr', () async {
     for (final (args, usage) in [
       (<String>[], 'Usage: wincode <command> [arguments]'),
-      (['ship'], 'Usage: wincode <command> [arguments]'),
+      (['release'], 'Usage: wincode <command> [arguments]'),
       (['doctor', '--binary', 'Runner'], 'Usage: wincode doctor [arguments]'),
       (
         ['doctor', '--binary', 'Runner', '--sdk'],

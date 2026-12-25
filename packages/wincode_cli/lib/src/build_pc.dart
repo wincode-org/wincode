@@ -26,6 +26,111 @@ const pcLaneLicence =
     'Apple-branded computers (docs/PLAN.md, "Licence and account risk"); until the legal review, its builds go to a '
     'test app record only';
 
+/// [pcBuildFindings] as the commands call it. Tests give a fake that builds nothing.
+typedef PcBuild = Future<List<Finding>> Function(
+  WincodeConfig config, {
+  required String? buildName,
+  required String? buildNumber,
+  required Map<String, String> environment,
+  required StringSink progress,
+  RunProcess host,
+});
+
+/// What the pure lane builds with, known before it touches WSL2: the app's Flutter SDK, the version and the build number.
+typedef PcBuildPlan = ({Directory flutterRoot, String name, String number});
+
+/// The checks of [pcBuildFindings] that take no time: this is Windows, the Flutter SDK is `flutter_version`, and the
+/// build has a version and a build number. Gives the plan, or the problem that stops the build.
+Future<({PcBuildPlan? plan, Finding? problem})> pcBuildPlan(
+  WincodeConfig config, {
+  required String? buildName,
+  required String? buildNumber,
+  required Map<String, String> environment,
+  RunProcess host = runProcess,
+  bool? isWindows,
+}) async {
+  ({PcBuildPlan? plan, Finding? problem}) stop(Finding problem) =>
+      (plan: null, problem: problem);
+  if (!(isWindows ?? Platform.isWindows)) {
+    return stop(
+      _pcFailure(
+        'the pure lane runs on Windows with WSL2 in this version',
+        code: ExitCode.unavailable,
+        next:
+            'build on the Windows PC, or with the cloud Mac lane (--lane mac).',
+      ),
+    );
+  }
+  final project = config.file.parent;
+  final flutterVersion = config.flutterVersion;
+  if (flutterVersion == null) {
+    return stop(
+      _pcFailure(
+        'wincode.yaml names no flutter_version',
+        code: ExitCode.config,
+        next: "add flutter_version: <the release the app is made with>, such as 3.47.5.",
+      ),
+    );
+  }
+  final flutterRoot = await _flutterRoot(environment, host);
+  final found = flutterRoot == null ? null : _flutterVersion(flutterRoot);
+  if (flutterRoot == null || found != flutterVersion) {
+    return stop(
+      _pcFailure(
+        flutterRoot == null
+            ? 'no Flutter SDK was found: FLUTTER_ROOT is not set and flutter is not on PATH'
+            : 'the Flutter SDK at ${flutterRoot.path} is ${found ?? 'of no known release'}, and flutter_version is '
+                  '$flutterVersion',
+        code: ExitCode.unavailable,
+        why: 'the pure lane builds with the app\'s own Flutter release, whose engine its gen_snapshot belongs to.',
+        next: 'set FLUTTER_ROOT to a Flutter SDK of release $flutterVersion.',
+      ),
+    );
+  }
+
+  final pubspec = File('${project.path}/pubspec.yaml');
+  final version = RegExp(
+    r'^version:\s*([0-9][^\s+]*)(?:\+(\d+))?',
+    multiLine: true,
+  ).firstMatch(pubspec.existsSync() ? pubspec.readAsStringSync() : '');
+  final name = buildName ?? config.buildName ?? version?[1];
+  final number = buildNumber ?? version?[2];
+  if (name == null || number == null) {
+    return stop(
+      _pcFailure(
+        'the build has no ${name == null ? 'version' : 'build number'}',
+        code: ExitCode.config,
+        next: 'give --build-name and --build-number, or set version: x.y.z+n in pubspec.yaml.',
+      ),
+    );
+  }
+  if (!RegExp(r'^\d{1,9}$').hasMatch(number)) {
+    return stop(
+      _pcFailure(
+        'the build number $number is not a whole number',
+        code: ExitCode.usage,
+        why:
+            'auto asks App Store Connect, which the pure lane does not do yet.',
+        next: 'give the number: --build-number <n> (wincode preflight shows the next free one).',
+      ),
+    );
+  }
+  return (
+    plan: (flutterRoot: flutterRoot, name: name, number: number),
+    problem: null,
+  );
+}
+
+Finding _pcFailure(
+  String message, {
+  String? why,
+  String? next,
+  ExitCode code = ExitCode.failed,
+}) => Finding.fail(
+  'pc-build',
+  WincodeException(code, 'pc-build', message, why: why, next: next),
+);
+
 /// `wincode build --lane pc` (ADR-0017): the unsigned IPA made on this PC from the app's commit, with no Mac, then
 /// `doctor --store` on it. The findings say what was made or why it stopped; progress lines go to [progress].
 ///
@@ -53,85 +158,18 @@ Future<List<Finding>> pcBuildFindings(
             'app. Its address and any path that holds it still stop the build',
       ),
   ];
-  Finding fail(
-    String message, {
-    String? why,
-    String? next,
-    ExitCode code = ExitCode.failed,
-  }) => Finding.fail(
-    'pc-build',
-    WincodeException(code, 'pc-build', message, why: why, next: next),
+  final (:plan, :problem) = await pcBuildPlan(
+    config,
+    buildName: buildName,
+    buildNumber: buildNumber,
+    environment: environment,
+    host: host,
+    isWindows: isWindows,
   );
-
-  if (!(isWindows ?? Platform.isWindows)) {
-    return [
-      ...findings,
-      fail(
-        'the pure lane runs on Windows with WSL2 in this version',
-        code: ExitCode.unavailable,
-        next:
-            'build on the Windows PC, or with the cloud Mac lane (--lane mac).',
-      ),
-    ];
-  }
+  if (plan == null) return [...findings, problem!];
+  final (:flutterRoot, :name, :number) = plan;
   final project = config.file.parent;
-  final flutterVersion = config.flutterVersion;
-  if (flutterVersion == null) {
-    return [
-      ...findings,
-      fail(
-        'wincode.yaml names no flutter_version',
-        code: ExitCode.config,
-        next: "add flutter_version: <the release the app is made with>, such as 3.47.5.",
-      ),
-    ];
-  }
-  final flutterRoot = await _flutterRoot(environment, host);
-  final found = flutterRoot == null ? null : _flutterVersion(flutterRoot);
-  if (flutterRoot == null || found != flutterVersion) {
-    return [
-      ...findings,
-      fail(
-        flutterRoot == null
-            ? 'no Flutter SDK was found: FLUTTER_ROOT is not set and flutter is not on PATH'
-            : 'the Flutter SDK at ${flutterRoot.path} is ${found ?? 'of no known release'}, and flutter_version is '
-                  '$flutterVersion',
-        code: ExitCode.unavailable,
-        why: 'the pure lane builds with the app\'s own Flutter release, whose engine its gen_snapshot belongs to.',
-        next: 'set FLUTTER_ROOT to a Flutter SDK of release $flutterVersion.',
-      ),
-    ];
-  }
-
   final pubspec = File('${project.path}/pubspec.yaml');
-  final version = RegExp(
-    r'^version:\s*([0-9][^\s+]*)(?:\+(\d+))?',
-    multiLine: true,
-  ).firstMatch(pubspec.existsSync() ? pubspec.readAsStringSync() : '');
-  final name = buildName ?? config.buildName ?? version?[1];
-  final number = buildNumber ?? version?[2];
-  if (name == null || number == null) {
-    return [
-      ...findings,
-      fail(
-        'the build has no ${name == null ? 'version' : 'build number'}',
-        code: ExitCode.config,
-        next: 'give --build-name and --build-number, or set version: x.y.z+n in pubspec.yaml.',
-      ),
-    ];
-  }
-  if (!RegExp(r'^\d{1,9}$').hasMatch(number)) {
-    return [
-      ...findings,
-      fail(
-        'the build number $number is not a whole number',
-        code: ExitCode.usage,
-        why:
-            'auto asks App Store Connect, which the pure lane does not do yet.',
-        next: 'give the number: --build-number <n> (wincode preflight shows the next free one).',
-      ),
-    ];
-  }
 
   final run = wsl ?? wslRunner(wslDistribution(environment));
   final about = await run('sh', [
@@ -144,7 +182,7 @@ Future<List<Finding>> pcBuildFindings(
       lines.any((l) => l.trim().isEmpty)) {
     return [
       ...findings,
-      fail(
+      _pcFailure(
         'WSL2 cannot be reached, or it does not say its home folder and distribution',
         code: ExitCode.unavailable,
         why: 'the pure lane runs Swift, gen_snapshot and the build hooks inside WSL2 (ADR-0017).',
@@ -233,11 +271,11 @@ Future<List<Finding>> pcBuildFindings(
   try {
     result = await buildPcLane(request);
   } on PcBuildException catch (e) {
-    return [...findings, fail(e.message, next: e.next)];
+    return [...findings, _pcFailure(e.message, next: e.next)];
   } on BuildRootException catch (e) {
     return [
       ...findings,
-      fail(
+      _pcFailure(
         e.message,
         why: 'the build folder is winCode\'s own (ADR-0017, section 4).',
       ),
@@ -245,25 +283,30 @@ Future<List<Finding>> pcBuildFindings(
   } on BuildHookException catch (e) {
     return [
       ...findings,
-      fail(e.message, why: 'winCode runs the build hooks itself (ADR-0010).'),
+      _pcFailure(
+        e.message,
+        why: 'winCode runs the build hooks itself (ADR-0010).',
+      ),
     ];
   } on PathLeakException catch (e) {
     return [
       ...findings,
-      fail(
+      _pcFailure(
         e.message,
         why: 'nothing that names a person, a home folder or the project may go to Apple (ADR-0017, section 4).',
         next: e.next,
       ),
     ];
   } on AssetInputsException catch (e) {
-    return [...findings, fail('the catalogs: ${e.message}')];
+    return [...findings, _pcFailure('the catalogs: ${e.message}')];
   } on FormatException catch (e) {
-    return [...findings, fail(e.message)];
+    return [...findings, _pcFailure(e.message)];
   } on ProcessException catch (e) {
     return [
       ...findings,
-      fail('${e.executable} failed (exit code ${e.errorCode}): ${e.message}'),
+      _pcFailure(
+        '${e.executable} failed (exit code ${e.errorCode}): ${e.message}',
+      ),
     ];
   }
   return [

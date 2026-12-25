@@ -256,7 +256,7 @@ bool _isMachO(List<int> head) =>
     head[2] == 0xED &&
     head[3] == 0xFE;
 
-/// [original] wrapped in a 64-bit Mach-O whose only load command is an `LC_CODE_SIGNATURE`, signed.
+/// [original] in a 64-bit Mach-O that has an `LC_CODE_SIGNATURE` after the load commands of [original], if any, signed.
 Uint8List _signMachO(
   List<int> original, {
   required String identifier,
@@ -270,18 +270,31 @@ Uint8List _signMachO(
   required DateTime time,
 }) {
   const reserve = 16384;
-  final codeLimit = 32 + 16 + original.length;
-  final head = ByteData(48)
+  // The original's own load commands stay; one without any, as `executable(signed: false)`, is kept whole as data.
+  final fields = ByteData.sublistView(Uint8List.fromList(original), 0, 32);
+  final count = fields.getUint32(16, Endian.little);
+  final commands = count == 0
+      ? const <int>[]
+      : original.sublist(32, 32 + fields.getUint32(20, Endian.little));
+  final rest = count == 0 ? original : original.sublist(32 + commands.length);
+  final codeLimit = 32 + commands.length + 16 + rest.length;
+  final head = ByteData(32)
     ..setUint32(0, 0xFEEDFACF, Endian.little)
     ..setUint32(4, 0x0100000C, Endian.little)
     ..setUint32(12, 2, Endian.little)
-    ..setUint32(16, 1, Endian.little)
-    ..setUint32(20, 16, Endian.little)
-    ..setUint32(32, 0x1D, Endian.little)
-    ..setUint32(36, 16, Endian.little)
-    ..setUint32(40, codeLimit, Endian.little)
-    ..setUint32(44, reserve, Endian.little);
-  final code = [...head.buffer.asUint8List(), ...original];
+    ..setUint32(16, count + 1, Endian.little)
+    ..setUint32(20, commands.length + 16, Endian.little);
+  final signature = ByteData(16)
+    ..setUint32(0, 0x1D, Endian.little)
+    ..setUint32(4, 16, Endian.little)
+    ..setUint32(8, codeLimit, Endian.little)
+    ..setUint32(12, reserve, Endian.little);
+  final code = [
+    ...head.buffer.asUint8List(),
+    ...commands,
+    ...signature.buffer.asUint8List(),
+    ...rest,
+  ];
 
   final requirements = [0xFA, 0xDE, 0x0C, 0x01, 0, 0, 0, 12, 0, 0, 0, 0];
   final xml = _blob(0xFADE7171, utf8.encode(writePlist(entitlements)));
