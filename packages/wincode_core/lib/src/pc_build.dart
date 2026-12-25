@@ -14,6 +14,7 @@ import 'doctor.dart';
 import 'flutter_assets.dart';
 import 'info_plist.dart';
 import 'ios_flavor.dart';
+import 'launch_screen.dart';
 import 'native_assets.dart';
 import 'package_pins.dart';
 import 'path_leak.dart';
@@ -163,6 +164,9 @@ typedef PcBuildInputs = ({
   String engine,
   String dartVersion,
   SdkKeys sdk,
+
+  /// The `UILaunchScreen` that the build makes in place of the template's storyboard, or null when the app has its own.
+  PlistMap? launchScreen,
 });
 
 /// Every refusal of the pure lane that is quick and only reads: `ship` makes these checks in its first step, and
@@ -171,8 +175,8 @@ typedef PcBuildInputs = ({
 /// It stops on a Flutter SDK checked out with CRLF line ends (its licence list and the app's snapshot would differ from
 /// Flutter's own build), a Resources entry or a source that has no rule, a `wincode-assets.json` that cannot be read, a
 /// tracked file that differs from the commit, a build folder winCode does not own, no `gen_snapshot` for the app's
-/// engine, no iOS SDK in WSL2, and an `Info.plist` or a file at the app's root that cannot be made. The exceptions are
-/// [PcBuildException], [BuildRootException], [AssetInputsException], [FormatException] and [FileSystemException].
+/// engine, no iOS SDK in WSL2, a launch screen that the pure lane does not make, and an `Info.plist` or a file at the
+/// app's root that cannot be made. The exceptions are [PcBuildException], [BuildRootException], [AssetInputsException], [FormatException] and [FileSystemException].
 Future<PcBuildInputs> checkPcBuild(PcBuildRequest r) async {
   final run = r.run;
   // A CRLF checkout of Flutter changes the licence list and the app's snapshot: not the app that Flutter builds.
@@ -280,6 +284,12 @@ Future<PcBuildInputs> checkPcBuild(PcBuildRequest r) async {
     engine: engine,
     dartVersion: dartVersion,
     sdk: sdk,
+    launchScreen: templateLaunchScreen(
+      ios: ios,
+      infoPlist: settings['INFOPLIST_FILE'] ?? '',
+      resources: resources,
+      catalogCompiler: r.catalogCompiler,
+    ),
   );
   // Made here only to see that they can be: the build makes them again from its copy of the commit, minutes from now.
   _plists(r, inputs, ios: ios);
@@ -306,6 +316,7 @@ _plists(
   ).infoPlist;
   if (partial != null) info = mergeAssetPartialPlist(info, partial);
   info = applyIdentity(info, bundleId: r.bundleId, displayName: r.displayName);
+  if (inputs.launchScreen case final made?) info['UILaunchScreen'] = made;
   return (
     info: info,
     rootFiles: rootResourceFiles(
@@ -354,6 +365,7 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     :engine,
     :dartVersion,
     :sdk,
+    :launchScreen,
   ) = checked;
   final ios = Directory('${r.project.path}/ios');
   final engines = r.engineFolder(engine);
@@ -392,6 +404,13 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
     String? inputsSha256;
     String? outOfScope;
     final compiledFiles = Directory('${f.out.path}/catalog');
+    if (launchScreen != null) {
+      addLaunchColour(Directory('${f.app.path}/ios/${appCatalogs.first}'));
+      notes.add(
+        "the app has the launch screen of Flutter's template: the IPA has an equal one, made as UILaunchScreen "
+        '(ADR-0022)',
+      );
+    }
     if (r.catalogCompiler && appCatalogs.isNotEmpty) {
       final CatalogResult result;
       try {
@@ -444,6 +463,13 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
                   'change what the reason names, so that the catalog is in scope (docs/formats/assets-car.md, section 1), '
                   'or add the catalog to wincode-assets.json with the kind "app" and run the asset job for it (ADR-0016; '
                   "a macOS run, which needs the maintainer's word RUN).",
+            );
+          }
+          if (launchScreen != null) {
+            throw launchScreenProblem(
+              "$outOfScope. The asset job makes it from the commit, without the white background that the launch screen "
+              "of Flutter's template needs",
+              infoPlist: settings['INFOPLIST_FILE']!,
             );
           }
           notes.add("the asset job makes the app's catalog. $outOfScope");

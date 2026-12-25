@@ -202,15 +202,39 @@ void main() {
       );
     });
 
-    test('a folder that is not a git checkout stops the build', () async {
-      await expectLater(
-        copyCommit(
-          project: _temp('pc_nogit_'),
-          into: Directory('${_temp('pc_copy_').path}/app'),
-        ),
-        throwsA(isA<PcBuildException>()),
+    for (final (what, setup, says) in [
+      ('without a repository', <String>[], 'is not in a git repository'),
+      ('without a commit', ['init', '-q'], 'has no commit yet'),
+    ]) {
+      test(
+        'a project $what stops the build and says which commands to run',
+        () async {
+          final folder = _temp('no_commit_');
+          if (setup.isNotEmpty) {
+            await Process.run('git', ['-C', folder.path, ...setup]);
+          }
+          await expectLater(
+            copyCommit(
+              project: folder,
+              into: Directory('${_temp('pc_copy_').path}/app'),
+            ),
+            throwsA(
+              isA<PcBuildException>()
+                  .having((e) => e.message, 'message', contains(says))
+                  .having(
+                    (e) => e.next!.split('\n').map((l) => l.trim()),
+                    'next',
+                    containsAllInOrder([
+                      if (setup.isEmpty) 'git init',
+                      'git add .',
+                      'git commit -m "First commit"',
+                    ]),
+                  ),
+            ),
+          );
+        },
       );
-    });
+    }
   });
 
   group('provideEngineArtifact', () {

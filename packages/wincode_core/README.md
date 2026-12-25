@@ -54,7 +54,7 @@ Two things in the assets can differ from a Mac build, and neither is a bug in th
 
 Not here yet for the runner: the `FlutterFramework` package that some plugins depend on, and the launch events (`application:willFinishLaunching` and `didFinishLaunching`) that Flutter sends late to the plugins of a storyboard's `FlutterViewController`; a view controller made in code does not get them, and neither `shared_preferences_foundation` nor `flutter_secure_storage_darwin` uses them.
 
-Not here yet: `CFBundleIcons` (they come from the asset compiler), the storyboard check (ADR-0011 rule 3), and the check of the entitlements against the provisioning profile.
+Not here yet: `CFBundleIcons` (they come from the asset compiler), the check of `Main.storyboard` (ADR-0011 rule 3), and the check of the entitlements against the provisioning profile.
 
 The resource bundles that `swiftbuild` writes for a plugin's `Resources` have the right name (`<package>_<target>.bundle`), a binary `Info.plist` and the privacy manifest byte for byte as Xcode's. Their `Info.plist` differs from Xcode's in a few keys (placeholder `DTXcode` 10989 and `DTXcodeBuild` 99T999, which winCode never ships, a copied `DTCompiler`, an empty `DTPlatformBuild`, no `UIDeviceFamily`, the build's deployment target in `MinimumOSVersion`, and a bundle ID without the package version when the package folder has none). `normalizeResourceBundle` rewrites it.
 

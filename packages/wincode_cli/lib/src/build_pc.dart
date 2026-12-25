@@ -5,6 +5,7 @@ import 'package:wincode_core/wincode_core.dart';
 
 import 'config.dart';
 import 'failure.dart';
+import 'flutter_sdk.dart';
 import 'preflight.dart' show Finding;
 import 'store.dart';
 import 'zsign.dart'
@@ -118,8 +119,8 @@ Future<({PcBuildPlan? plan, Finding? problem})> _pcBuildPlan(
       ),
     );
   }
-  final flutterRoot = await _flutterRoot(environment, host);
-  final found = flutterRoot == null ? null : _flutterVersion(flutterRoot);
+  final flutterRoot = flutterSdk(environment);
+  final found = flutterRoot == null ? null : flutterSdkVersion(flutterRoot);
   if (flutterRoot == null || found != flutterVersion) {
     return stop(
       _pcFailure(
@@ -397,37 +398,4 @@ Future<Finding?> _stopOf(Future<void> Function() work) async {
       '${e.path} cannot be read or written: ${e.osError?.message ?? e.message}',
     );
   }
-}
-
-Future<Directory?> _flutterRoot(
-  Map<String, String> environment,
-  RunProcess host,
-) async {
-  final root = environment['FLUTTER_ROOT'];
-  if (root != null && root.trim().isNotEmpty) return Directory(root.trim());
-  final where = await host(Platform.isWindows ? 'where.exe' : 'which', [
-    'flutter',
-  ]);
-  if (where.exitCode != 0) return null;
-  final flutter = const LineSplitter()
-      .convert('${where.stdout}')
-      .firstOrNull
-      ?.trim();
-  if (flutter == null || flutter.isEmpty) return null;
-  return File(flutter).parent.parent;
-}
-
-String? _flutterVersion(Directory root) {
-  try {
-    if (jsonDecode(
-          File('${root.path}/bin/cache/flutter.version.json')
-              .readAsStringSync(),
-        )
-        case {'frameworkVersion': final String v}) {
-      return v;
-    }
-  } on Object {
-    // An SDK that never ran.
-  }
-  return null;
 }

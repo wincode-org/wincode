@@ -80,6 +80,8 @@ Future<Directory> _project({
   Map<String, String> settings = const {},
   String? region,
   String packageType = 'APPL',
+  Map<String, String> files = const {},
+  PlistMap launch = const {'UILaunchScreen': <String, Object?>{}},
 }) async {
   final dir = _temp('pc_project_');
   final ios = Directory('${dir.path}/ios');
@@ -117,7 +119,10 @@ Future<Directory> _project({
         ..writeAsStringSync('{"info":{"version":1,"author":"xcode"}}\n');
     } else {
       File('${ios.path}/Runner/$name').writeAsStringSync(
-        name == 'AppFrameworkInfo.plist' ? _appFrameworkInfo : '// $name\n',
+        files[name] ??
+            (name == 'AppFrameworkInfo.plist'
+                ? _appFrameworkInfo
+                : '// $name\n'),
       );
     }
   }
@@ -133,11 +138,14 @@ Future<Directory> _project({
   // What every project that Flutter makes has, and the flavored sample leaves out.
   final info = File('${ios.path}/Runner/Info.plist');
   info.writeAsStringSync(
-    writePlist({
-      ...parsePlist(info.readAsStringSync())! as PlistMap,
-      'CFBundlePackageType': packageType,
-      'CFBundleSignature': '????',
-    }),
+    writePlist(
+      {
+        ...parsePlist(info.readAsStringSync())! as PlistMap,
+        'CFBundlePackageType': packageType,
+        'CFBundleSignature': '????',
+        ...launch,
+      }..removeWhere((_, value) => value == null),
+    ),
   );
   File('${ios.path}/Flutter/AppFrameworkInfo.plist')
       .writeAsStringSync(_appFrameworkInfo);
@@ -1306,6 +1314,194 @@ void main() {
       expect(stop.pastTheCatalogs, isTrue, reason: stop.message);
       expect(stop.log, contains('"BrandIcon.appiconset" is left out'));
       expect(stop.warnings, isEmpty);
+    });
+  });
+
+  group('the launch screen', () {
+    // Flutter's template, 3.47.5: the app names the storyboard, and its launch image has only clear pixels.
+    final storyboard = File(
+      'test/fixtures/flutter_launch/LaunchScreen.storyboard',
+    ).readAsStringSync().replaceAll('\r\n', '\n');
+    List<int> picture(int alpha) => pngFile([
+      ihdr(1, 1, 6),
+      idat([0, 10, 20, 30, alpha]),
+      chunk('IEND'),
+    ]);
+    Map<String, Object> launchImage(int alpha) => {
+      'LaunchImage.imageset/Contents.json': {
+        'images': [
+          for (final (scale, name) in [
+            ('1x', 'LaunchImage.png'),
+            ('2x', 'LaunchImage@2x.png'),
+          ])
+            {'idiom': 'universal', 'filename': name, 'scale': scale},
+        ],
+        'info': {'version': 1, 'author': 'xcode'},
+      },
+      'LaunchImage.imageset/LaunchImage.png': picture(0),
+      'LaunchImage.imageset/LaunchImage@2x.png': picture(alpha),
+    };
+    Future<Directory> newApp({
+      String? text,
+      int alpha = 0,
+      PlistMap launch = const {},
+      List<String> resources = const [
+        'LaunchScreen.storyboard',
+        'Assets.xcassets',
+      ],
+      Map<String, Object> catalog = const {},
+      bool inputsFile = false,
+    }) => _project(
+      inputsFile: inputsFile,
+      resources: resources,
+      files: {'LaunchScreen.storyboard': text ?? storyboard},
+      catalog: {..._inScope, ...launchImage(alpha), ...catalog},
+      settings: _templateSettings,
+      region: 'en',
+      launch: launch,
+    );
+
+    for (final (ends, text) in [
+      ('LF', storyboard),
+      ('CRLF', storyboard.replaceAll('\n', '\r\n')),
+    ]) {
+      test(
+        'of Flutter\'s template, with $ends, is made as a white UILaunchScreen, and the app\'s files stay as they are',
+        () async {
+          final project = await newApp(text: text);
+          final request = _request(project, _Wsl(), catalogCompiler: true);
+          final made = (await checkPcBuild(request)).launchScreen!;
+          expect(made.keys, ['UIColorName']);
+          await expectLater(
+            buildPcLane(request),
+            throwsA(
+              isA<PcBuildException>().having(
+                (e) => e.message,
+                'message',
+                contains('dart-sdk-linux-x64.zip'),
+              ),
+            ),
+          );
+          final car = readAssetsCar(
+            File('${request.folders.out.path}/catalog/app/Assets.car')
+                .readAsBytesSync(),
+          );
+          final colour = car.assets.singleWhere(
+            (a) => a.name == made['UIColorName'],
+          );
+          // One rendition for every appearance: white in dark mode too, as the storyboard's literal colour is.
+          final white = colour.renditions.single as CarColour;
+          expect(
+            [white.red, white.green, white.blue, white.alpha],
+            [1, 1, 1, 1],
+          );
+          final status = await Process.run('git', [
+            '-C',
+            project.path,
+            'status',
+            '--porcelain',
+          ]);
+          expect(status.stdout, isEmpty);
+        },
+      );
+    }
+
+    test(
+      'that the app describes itself is left as it is, whatever its storyboard',
+      () async {
+        final project = await newApp(
+          text: 'not a template',
+          alpha: 255,
+          launch: {
+            'UILaunchScreen': {'UIColorName': 'LaunchBackground'},
+          },
+        );
+        final checked = await checkPcBuild(
+          _request(project, _Wsl(), catalogCompiler: true),
+        );
+        expect(checked.launchScreen, isNull);
+      },
+    );
+
+    for (final (what, project, catalogCompiler, says) in [
+      (
+        'whose storyboard was changed',
+        () => newApp(text: storyboard.replaceFirst('red="1"', 'red="0.5"')),
+        true,
+        "ios/Runner/LaunchScreen.storyboard is not the launch screen of Flutter's template any more",
+      ),
+      (
+        'whose picture was changed',
+        () => newApp(alpha: 1),
+        true,
+        "the pictures of LaunchImage are not those of Flutter's template any more",
+      ),
+      (
+        'whose storyboard is not in the target',
+        () => newApp(resources: ['Assets.xcassets']),
+        true,
+        'ios/Runner/Info.plist names the launch storyboard LaunchScreen, which is not in the Resources phase',
+      ),
+      (
+        'that is named nowhere',
+        () => newApp(launch: {'UILaunchStoryboardName': null}),
+        true,
+        'ios/Runner/Info.plist names no launch screen',
+      ),
+      (
+        'of the template, with the catalog compiler off',
+        () => newApp(inputsFile: true),
+        false,
+        'winCode does not make that catalog',
+      ),
+    ]) {
+      test(
+        '$what stops in the first step, and the stop says what to add to Info.plist',
+        () async {
+          final request = _request(
+            await project(),
+            _Wsl(),
+            catalogCompiler: catalogCompiler,
+          );
+          await expectLater(
+            checkPcBuild(request),
+            throwsA(
+              isA<PcBuildException>()
+                  .having((e) => e.message, 'message', contains(says))
+                  .having(
+                    (e) => e.next,
+                    'next',
+                    stringContainsInOrder([
+                      'ios/Runner/Info.plist',
+                      '<key>UILaunchScreen</key>',
+                      '<key>UIColorName</key>',
+                      '<key>UIImageName</key>',
+                      '</dict>',
+                    ]),
+                  ),
+            ),
+          );
+          expect(request.folders.windows.existsSync(), isFalse);
+        },
+      );
+    }
+
+    test("of the template stops when the asset job makes the app's catalog, which then has no white", () async {
+      final recipe = 'b' * 64;
+      final project = await newApp(
+        inputsFile: true,
+        catalog: {'Photo.imageset/photo.pdf': 'a PDF'},
+      );
+      final stop = await _compilerOn(
+        project,
+        store: await _storeWithResult(project, recipe),
+        recipe: recipe,
+      );
+      expect(
+        stop.message,
+        contains('is out of scope for the catalog compiler'),
+      );
+      expect(stop.next, contains('<key>UILaunchScreen</key>'));
     });
   });
 

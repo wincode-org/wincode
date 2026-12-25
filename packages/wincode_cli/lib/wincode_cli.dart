@@ -1039,6 +1039,7 @@ class _Init extends _Command {
       readLine: readLine,
       interactive: interactive,
       clock: clock,
+      environment: environment,
     ).execute();
     if (jsonOutput) {
       out.writeln(jsonEncode(result));

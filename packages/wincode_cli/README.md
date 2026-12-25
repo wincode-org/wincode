@@ -111,7 +111,7 @@ A flat file may also hold `flavor`, `configuration` (which defaults to `Release-
 | --- | --- |
 | `build_name` | The App Store version: one to three whole numbers joined by dots. Quote it (`"2.4"`): YAML reads 2.4 as a number. Without it, `pubspec.yaml`'s version at the ref gives it |
 | `target` | The Dart entry point, a path under `lib/` ending in `.dart` (at most 64 characters). Without it, Flutter's `lib/main.dart` |
-| `flutter_version` | The Flutter release that builds the app, as `flutter/flutter` tags it: `3.47.7`, or `3.48.0-0.1.pre`. `build` needs it |
+| `flutter_version` | The Flutter release that builds the app, as `flutter/flutter` tags it: `3.47.7`, or `3.48.0-0.1.pre`. `build` needs it, and `init` suggests that of the Flutter SDK on this PC |
 | `min_xcode_version` | The oldest Xcode that may build the app, in quotes: `"26.0"`. `build` needs it |
 
 Three keys are for the pure lane (`build --lane pc`, below):
@@ -207,6 +207,7 @@ If the project has build configurations other than Debug, Profile and Release (f
 With `--flavor` or `--configuration`, `init` prints `Read the build configuration <name> of ios/Runner.xcodeproj.` (and `--json` has `"configuration"`). `--flavor` and `--configuration` may be combined: `--flavor` is recorded (`flavor:`) and names the default configuration, `Release-<flavor>`, and `--configuration` overrides it and is recorded (`configuration:`) only when it is another name. `--credentials <name>` records the credentials reference. A `$(NAME)` or `${NAME}` in the bundle ID, the team ID or the entitlements file is resolved without running anything: from the build settings of that configuration, from the xcconfig files it references and their `#include` and `#include?` chains (16 deep at most; a file that includes itself fails at once and is named), and from nested variables. A variable that nothing defines is listed (`PRODUCT_BUNDLE_IDENTIFIER of Release-alpha needs $(APP_ID), which no build setting or xcconfig file of Release-alpha defines`) and asked, never guessed; a run that cannot ask fails with `not detected ($(APP_ID) is not defined in Release-alpha or its xcconfig files); pass --bundle-id`.
 
 - **`--app <name>`** (ADR-0014, section 5) works on a file of apps. Without a `wincode.yaml` it starts one with that app; with one it adds the app, or updates its entry, after showing the changes with `-` and `+` and asking (`--yes` where it cannot ask; without it, `init-input-missing`, 64, and nothing is written). A value that the entry already has is replaced only with `--force` (`app-exists`, exit 1, otherwise). A value that equals the one the entry inherits from `defaults` is left out, `defaults` is never touched, and `credentials` is required (asked, or `--credentials`). The file is edited in place (`yaml_edit`): comments, blank lines and key order stay, and only the entry changes. Without `--app`, a file of apps is `app-required`, and `--app` on a flat file moves it under `apps:` (below). `--all` is refused.
+- **`flutter_version`** comes from the Flutter SDK on this PC (`FLUTTER_ROOT`, else `flutter` on `PATH`). `init` suggests it at a terminal, and writes it with `--yes`. Where it can do neither, it prints a note and goes on. With `--app` it leaves the key alone when the app or `defaults` has one.
 - **An existing `wincode.yaml` is kept** (`config-exists`, exit 1) and the lines that would change are shown with `-` and `+`; `--force` replaces it.
 - **A profile in a git working tree that git does not ignore is refused** (`key-in-git-tree`, exit 78) before it is read. A profile inside the project gets a suggested `.gitignore` line; `init` never edits `.gitignore`.
 - **`--dry-run`** prints the file and writes nothing. **`--redact`** and `CI` hide the bundle ID and team ID in everything printed; the file keeps the real values.
@@ -369,6 +370,35 @@ wincode build [--app <name>] [--ref <branch or tag>] [--build-name <x.y.z>] [--b
 winCode's catalog compiler makes the app's own asset catalog on the PC when it is in scope (ADR-0018; the closed list is in `docs/formats/assets-car.md`, section 1), so an app with no other catalog needs no cloud job and no `wincode-assets.json`. A catalog out of scope goes to the cloud job whole if `wincode-assets.json` lists it; otherwise the build stops and says why. It also stops, and suggests no run, on what `actool` was seen to stop at: a missing app icon set, a single-size icon that is not 1,024 × 1,024 pixels, or a set's `Contents.json` that is cut off or empty. The catalogs of packages always come from the cloud job. Probable mistakes in the catalog are printed first, as warnings. When the compiler made the catalog, its own manifest is `catalog-manifest.json` beside `build-manifest.json`, and `doctor --store` reads both. **`catalog_compiler: false`** turns the compiler off, and the cloud job then makes every catalog.
 
 **What is proven:** three uploaded builds carried its files, each with a launch colour: 21 and 22 with a single-size icon, and 23 with an image for each size, as Flutter's template has them. An icon with the sizes of flutter_launcher_icons is in scope and on by default too. It has matched the output of Apple's `actool`, but no uploaded build has carried one.
+
+**Launch screen.** The pc lane ships no storyboard. When the app's launch screen is the untouched one of `flutter create`, the build makes an equal one, white in light and in dark mode, in the IPA only (ADR-0022). An app with `UILaunchScreen` in its `Info.plist` ships that one as it is. Any other app stops in the first step, also of `wincode ship --dry-run`, with the lines to add to `ios/Runner/Info.plist`:
+
+```xml
+<key>UILaunchScreen</key>
+<dict>
+  <key>UIColorName</key>
+  <string>LaunchBackground</string>
+  <key>UIImageName</key>
+  <string>LaunchImage</string>
+</dict>
+```
+
+Both names are of sets in the app's asset catalog, and both keys can be left out: without `UIColorName` the background is white, and black in dark mode. For a colour set, put this file into `ios/Runner/Assets.xcassets/LaunchBackground.colorset/Contents.json`, with your colour as numbers from 0 to 1:
+
+```json
+{
+  "colors": [
+    {
+      "color": {
+        "color-space": "srgb",
+        "components": { "alpha": "1.000", "blue": "0.600", "green": "0.400", "red": "0.200" }
+      },
+      "idiom": "universal"
+    }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}
+```
 
 Before it writes the IPA, the build looks in every file of the app for what identifies the person or the project: user names, home folders, paths of this PC, the PC's name, the project's folder and the name of its git remote (ADR-0017, section 4). It stops at any of them, with the file and the kind, and never prints the text. An app is often called like its repository, though. **With `public_repository_name: true`** you say that the repository's name is public, and it may then stand on its own in any file, such as in a title or in a purpose string. The project folder's name may too, when it is the same. These still stop the build:
 

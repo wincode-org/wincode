@@ -157,6 +157,28 @@ Future<({String commit, List<String> files})> readCommit({
     return '${r.stdout}';
   }
 
+  // Exit 1 and no message: a repository whose first commit is still to be made.
+  final head = await git('git', [
+    '-C',
+    project.path,
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    'HEAD',
+  ]);
+  final inRepository = _inRepository(project);
+  if (head.exitCode == 1 || head.exitCode != 0 && !inRepository) {
+    throw PcBuildException(
+      'the app ${inRepository ? 'has no commit yet' : 'is not in a git repository'}, and the pure lane builds a '
+      'commit (ADR-0017, section 4)',
+      next: [
+        "run these commands in the app's folder, then run wincode again:\n",
+        if (!inRepository) '    git init',
+        '    git add .',
+        '    git commit -m "First commit"',
+      ].join('\n'),
+    );
+  }
   final changed = (await output([
     'status',
     '--porcelain',
@@ -172,7 +194,6 @@ Future<({String commit, List<String> files})> readCommit({
           'name what was built.',
     );
   }
-  final commit = (await output(['rev-parse', 'HEAD'])).trim();
   final files = [
     for (final f in (await output(['ls-files', '-z'])).split('\x00'))
       if (f.isNotEmpty) f,
@@ -188,7 +209,19 @@ Future<({String commit, List<String> files})> readCommit({
       );
     }
   }
-  return (commit: commit, files: files);
+  return (commit: '${head.stdout}'.trim(), files: files);
+}
+
+/// Whether [folder] or a folder above it holds a `.git`, whatever git says about it: a repository that git refuses to
+/// read is one too.
+bool _inRepository(Directory folder) {
+  for (var d = folder.absolute; ; d = d.parent) {
+    if (FileSystemEntity.typeSync('${d.path}/.git') !=
+        FileSystemEntityType.notFound) {
+      return true;
+    }
+    if (d.parent.path == d.path) return false;
+  }
 }
 
 /// Where Flutter publishes the artifacts of an engine (`flutter_infra_release`), by engine commit.
