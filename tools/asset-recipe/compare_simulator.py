@@ -793,8 +793,10 @@ with open(request["answers"], "w") as answers:
             sys.exit("stub app: stopped")
         answers.write(json.dumps(dict(load(one), number=one["number"])) + "\n")
 """
-STUB_ACTOOL = compare.STUB_ACTOOL.replace("""    with open(os.path.join(value("--compile"), "Assets.car"), "w") as car:
-        json.dump({"header": stub["header"], "entries": stub["entries"], "tail": 0}, car)
+STUB_ACTOOL = compare.STUB_ACTOOL.replace("""    bitmaps = bytes.fromhex(stub["bitmaps"])
+    with open(os.path.join(value("--compile"), "Assets.car"), "wb") as car:
+        line = json.dumps({"header": stub["header"], "entries": stub["entries"], "tail": zlib.crc32(bitmaps)})
+        car.write(line.encode() + b"\\n" + bitmaps)
 """, """    with open(os.path.join(value("--compile"), "Assets.car"), "wb") as car:
         car.write(bytes.fromhex(stub["entries"]))
 """).replace("""png.write(b"stub png")""", """png.write(bytes.fromhex(stub["png"]))""")

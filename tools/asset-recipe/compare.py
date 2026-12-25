@@ -41,6 +41,9 @@ MAY_DIFFER = {"Compression", "Encoding", "SizeOnDisk", "SHA1Digest", "NameIdenti
 CLASSES = [("iPhone 2x", "phone", 2, "iphone"), ("iPhone 3x", "phone", 3, "iphone"), ("iPad 2x", "pad", 2, "ipad")]
 
 
+BITMAP, CHUNKS, OPAQUE = 12, 1, 2         # a rendition's layout, and the flags of its payload (docs/formats/assets-car.md, section 10)
+
+
 def entry_name(entry):
     """How the report names one entry of a dump."""
     name = f"{entry.get('AssetType')} {entry.get('Name')}, {entry.get('Idiom')}, {entry.get('Scale')}x"
@@ -48,10 +51,12 @@ def entry_name(entry):
     return ", ".join([name] + extra)
 
 
-# actool packs small images into atlases, and winCode never does. That explains three differences, and only these three.
+# actool packs small images into atlases, and winCode never does. That explains three differences, and only these three. The fourth
+# reason is assetutil's: has_hidden_flag() says when it holds.
 ATLAS_ALLOWED = "actool packs images into atlases and winCode does not; every image of one has an entry of its own, which is compared"
 REMOVED_ALLOWED = "each count is true of its own file, so the files' other entries say whether it matters"
 NUMBERS_ALLOWED = "the attribute only numbers actool's atlases of one scale and idiom, and winCode has none"
+OPAQUE_ALLOWED = "assetutil never shows the opaque flag of a bitmap without compression, and actool's file has it"
 REMOVED = re.compile(r"<removed (\d+|none)>")
 NUMBER = "kCRThemeDimension1Name"       # in the header's "Key Format"; an entry that is not number 0 has it as "Dimension1"
 
@@ -61,7 +66,7 @@ def is_atlas(entry):
 
 
 def counting(differences):
-    """The differences that count: all but those that the rule for atlases allows."""
+    """The differences that count: all but those that a rule allows."""
     return [d for d in differences if "allowed" not in d]
 
 
@@ -94,15 +99,48 @@ def compare_removed(actool, wincode, whole):
     return *headers, [found]
 
 
-def compare_dumps(actool, wincode, whole=None):
+def renditions_of(data):
+    """The renditions of an Assets.car, actool's or winCode's, in the file's order (docs/formats/assets-car.md, section 10): what is used
+    here of each header, and where its payload starts. struct.error when the file ends inside of one."""
+    at = data.find(b"ISTC")
+    while at >= 0:
+        flags, width, height, scale, pixels, _, _, layout = struct.unpack_from("<4I4s3I", data, at + 8)
+        tlvs, _, _, length = struct.unpack_from("<4I", data, at + 168)
+        body = at + 184 + tlvs
+        yield {"file": bytes(data[at + 40:at + 168]).split(b"\0")[0], "scale": scale // 100, "size": (width, height), "flags": flags,
+               "pixels": pixels, "layout": layout, "body": body}
+        at = data.find(b"ISTC", body + length)
+
+
+def payloads_for(entry, car):
+    """Where the payload starts of each bitmap in actool's file `car` that `entry` of its dump can stand for: one with the same file's
+    name, scale and size."""
+    looked_for = (entry.get("RenditionName", "").encode()[:127], entry.get("Scale"), (entry.get("PixelWidth"), entry.get("PixelHeight")))
+    return [r["body"] for r in renditions_of(car) if r["layout"] == BITMAP and (r["file"], r["scale"], r["size"]) == looked_for]
+
+
+def has_hidden_flag(entry, car):
+    """Whether the bitmap that `entry` of actool's dump stands for has no compression, and has the opaque flag in actool's file `car`.
+    assetutil prints `Opaque` false for every bitmap without compression, so only the file can say (docs/formats/assets-car.md, section 10).
+    When more than one bitmap fits the entry, all of them must be so: none is guessed."""
+    try:
+        heads = [struct.unpack_from("<4s2I", car, at) for at in payloads_for(entry, car)]
+    except struct.error:
+        return False
+    return "Compression" not in entry and bool(heads) and all(
+        magic == b"MLEC" and form & OPAQUE and compression == 0 for magic, form, compression in heads)
+
+
+def compare_dumps(actool, wincode, whole=None, car=b""):
     """Rung 1: the differences between two `assetutil --info` dumps, as {entry, field, actool, wincode}. Every field counts
     but those of MAY_DIFFER, so one that no dump has shown before counts too. The order of the entries does not. What has no
     equal is paired with the entry most like it, so that a wrong field is reported as that field; an entry with nothing
     like it on the other side is reported whole, as the field "(entry)".
 
     An atlas is reported as the field "(atlas)", also when both files have the same one. One of actool's is allowed: it has
-    the key "allowed", with the reason. So has the number of removed renditions of two thinned files (compare_removed), and the
-    attribute that numbers atlases, when nothing else in the header counts (only_numbers_atlases)."""
+    the key "allowed", with the reason. So has the number of removed renditions of two thinned files (compare_removed), the
+    attribute that numbers atlases, when nothing else in the header counts (only_numbers_atlases), and an opaque flag that assetutil
+    does not show (has_hidden_flag), when `car`, the bytes of actool's file, has it."""
     def seen(entry):
         return {field: json.dumps(value, sort_keys=True) for field, value in entry.items() if field not in MAY_DIFFER}
 
@@ -130,7 +168,11 @@ def compare_dumps(actool, wincode, whole=None):
         if i not in paired_left and j not in paired_right and 2 * count <= len(seen(left[i])):
             paired_left.add(i)
             paired_right.add(j)
-            differences += fields(entry_name(left[i]), left[i], right[j])
+            found = fields(entry_name(left[i]), left[i], right[j])
+            for d in found:
+                if (d["field"], d["actool"], d["wincode"]) == ("Opaque", False, True) and has_hidden_flag(left[i], car):
+                    d["allowed"] = OPAQUE_ALLOWED
+            differences += found
     differences += [{"entry": entry_name(e), "field": "(entry)", "actool": e, "wincode": None}
                     for i, e in enumerate(left) if i not in paired_left]
     differences += [{"entry": entry_name(e), "field": "(entry)", "actool": None, "wincode": e}
@@ -170,26 +212,21 @@ def blocks_of(data, at, end):
 def bitmaps_of(data):
     """The bitmaps of an Assets.car that winCode wrote, in the file's order, each with the blocks of its streams
     (docs/formats/assets-car.md, section 10). ValueError for one that is not as the spec says."""
-    bitmaps, at = [], data.find(b"ISTC")
+    bitmaps = []
     try:
-        while at >= 0:
-            flags, _, _, scale, pixels, _, _, layout = struct.unpack_from("<4I4s3I", data, at + 8)
-            tlvs, _, _, length = struct.unpack_from("<4I", data, at + 168)
-            file, body = bytes(data[at + 40:at + 168]).split(b"\0")[0], at + 184 + tlvs
-            at = body + length
-            if layout == 12:
-                magic, form, compression, count = struct.unpack_from("<4s3I", data, body)
+        for r in renditions_of(data):
+            if r["layout"] == BITMAP:
+                magic, form, compression, count = struct.unpack_from("<4s3I", data, r["body"])
                 if (magic, compression) != (b"MLEC", 4):
-                    raise ValueError(f"the bitmap {file.decode('utf-8', 'replace')} is not in lzfse")
-                body, streams = body + 16, []
-                for _ in range(count if form & 1 else 1):
-                    size = struct.unpack_from("<I", data, body + 16)[0] if form & 1 else count
-                    body += 20 if form & 1 else 0
+                    raise ValueError(f"the bitmap {r['file'].decode('utf-8', 'replace')} is not in lzfse")
+                body, streams = r["body"] + 16, []
+                for _ in range(count if form & CHUNKS else 1):
+                    size = struct.unpack_from("<I", data, body + 16)[0] if form & CHUNKS else count
+                    body += 20 if form & CHUNKS else 0
                     streams.append(blocks_of(data, body, body + size))
                     body += size
-                bitmaps.append({"file": file, "scale": scale // 100, "in_set": flags == 16, "chunked": bool(form & 1), "streams": streams,
-                                "form": f"{'grey' if pixels == b' 8AG' else 'colour'}, {'opaque' if form & 2 else 'with transparency'}"})
-            at = data.find(b"ISTC", at)
+                bitmaps.append({"file": r["file"], "scale": r["scale"], "in_set": r["flags"] == 16, "chunked": bool(form & CHUNKS), "streams": streams,
+                                "form": f"{'grey' if r['pixels'] == b' 8AG' else 'colour'}, {'opaque' if form & OPAQUE else 'with transparency'}"})
     except struct.error as error:
         raise ValueError(f"the file ends too soon: {error}") from None
     return bitmaps
@@ -293,7 +330,7 @@ class Run:
         right, why_right = self.dump(ours, keep / "wincode" / "assetutil-info.json")
         if left is None or right is None:
             return [difference("Assets.car", "(dump)", why_left or "read", why_right or "read")]
-        return compare_dumps(left, right)
+        return compare_dumps(left, right, car=theirs.read_bytes())
 
     def kept_dumps(self, folder, name="{}/assetutil-info.json"):
         """actool's and winCode's dump, as dump() kept them in `folder`."""
@@ -438,6 +475,26 @@ class Run:
                 "another header field that differs": counts({**header, "Platform": "another"}, *others, atlas, second)}.items() if not noticed]
             return not missed, missed or "noticed in each of 4 copies, and allowed in the one where it numbers two atlases"
 
+        def hidden_flag():
+            """An image that is opaque in both files, in copies where actool's dump and file have it without compression. Where the file keeps
+            the flag, the difference is allowed. In each of the others it must be noticed."""
+            left, right = self.kept_dumps(self.out / base["id"])
+            data = theirs.read_bytes()
+            i = next(i for i, e in enumerate(left) if e.get("Opaque") is True and not is_atlas(e) and payloads_for(e, data))
+            bare = {**{field: value for field, value in left[i].items() if field != "Compression"}, "Opaque": False}
+
+            def counts(entry, flags, compression):
+                car = bytearray(data)
+                for at in payloads_for(entry, data):
+                    struct.pack_into("<2I", car, at + 4, flags, compression)
+                return "Opaque" in [d["field"] for d in counting(compare_dumps(left[:i] + [entry] + left[i + 1:], right, car=bytes(car)))]
+            missed = [what for what, noticed in {
+                "the flag in the file: must be allowed": not counts(bare, OPAQUE, 0),
+                "no flag in the file, as for an icon with transparency": counts(bare, 0, 0),
+                "a compression in the file": counts(bare, OPAQUE, 4),
+                "a compression in the dump": counts({**bare, "Compression": "lzfse"}, OPAQUE, 0)}.items() if not noticed]
+            return not missed, missed or "noticed in each of 3 copies, and allowed in the one whose file has the flag"
+
         def one_letter(data):
             name = json.loads((self.out / base["id"] / "actool/assetutil-info.json").read_text(encoding="utf-8"))[1]["Name"]
             changed = name[:-1] + ("Y" if name.endswith("X") else "X")
@@ -465,6 +522,7 @@ class Run:
                 wrong_count)
         control("an attribute that numbers no atlases", "actool's key format with the atlases' number, which does something else",
                 numbering)
+        control("an opaque flag that is not hidden", "an opaque image that actool's dump calls not opaque, where its file does not explain it", hidden_flag)
         for changed in self.plan["controls"]["changed"]:
             car = self.prepared / "wincode" / changed["id"] / "Assets.car"
             control(changed["id"], changed["what"],
@@ -614,9 +672,10 @@ def report(results):
     lines += [f"  {c['id']} | {d['entry']} | {d['field']} | actool {short(d['actool'])} | winCode {short(d['wincode'])}"
               for c in results["catalogs"] for d in c["differences"]] or ["  none"]
     allowed = [(c["id"], d) for c in results["catalogs"] for d in c.get("allowed", [])]
-    lines += ["", "Differences that are allowed, because actool packs images into atlases (the same columns, without an atlas's fields):"]
-    lines += [f"  {id} | {d['entry']} | {d['field']} | actool {'has it' if d['field'] == '(atlas)' else d['actool']} | "
-              f"winCode {'has none' if d['field'] == '(atlas)' else d['wincode']}" for id, d in allowed] or ["  none"]
+    lines += ["", "Differences that are allowed, because actool packs images into atlases, or stores a bitmap without compression, whose opaque flag",
+              "assetutil does not show (the same columns, without an atlas's fields):"]
+    lines += [f"  {id} | {d['entry']} | {d['field']} | actool {'has it' if d['field'] == '(atlas)' else short(d['actool'])} | "
+              f"winCode {'has none' if d['field'] == '(atlas)' else short(d['wincode'])}" for id, d in allowed] or ["  none"]
     lines += ["", "Bitmaps whose encoding differs, which is allowed (catalog | actool's | winCode's):"]
     lines += [f"  {c['id']} | actool {', '.join(c['stored_as']['actool'])} | winCode {', '.join(c['stored_as']['wincode'])}"
               for c in results["catalogs"] if "stored_as" in c and len({tuple(sorted({s.split()[0] for s in side}))
@@ -811,14 +870,60 @@ STREAMS = {kind: base64.b64decode(text) for kind, text in {
 STREAMS["long bvx-"] = b"bvx-" + struct.pack("<I", 64) + bytes(range(64)) + b"bvx$"
 
 
-def rendition(file, scale, *chunks, pixels=b"BGRA", opaque=True, flags=16, layout=12):
-    """One bitmap as winCode's files hold it (docs/formats/assets-car.md, section 10). Each chunk is the kinds of its stream's blocks;
-    one alone stands without the wrapper of a chunk."""
+def stored(file, scale, form, compression, count, body, pixels=b"BGRA", flags=16, layout=12, size=(2, 2)):
+    """One bitmap as an Assets.car holds it (docs/formats/assets-car.md, section 10)."""
+    payload = b"MLEC" + struct.pack("<3I", form, compression, count) + body
+    return b"ISTC" + struct.pack("<5I4s3I", 1, flags, *size, 100 * scale, pixels, 1, 0, layout) + file.encode()[:127].ljust(
+        128, b"\0") + struct.pack("<4I", 12, 1, 0, len(payload)) + struct.pack("<3I", 1006, 4, 1) + payload
+
+
+def uncompressed(file="icon-29.png", opaque=True, scale=1, size=(29, 29), compression=0):
+    """A grey bitmap without compression, as actool writes a lone small icon: rows of 64 bytes, and `opaque` is the flag alone."""
+    body = (b"\x80\xff" * size[0]).ljust(64, b"\0") * size[1]
+    return stored(file, scale, 2 * opaque, compression, len(body), body, pixels=b" 8AG", flags=0, size=size)
+
+
+def rendition(file, scale, *chunks, opaque=True, **header):
+    """One bitmap as winCode's files hold it. Each chunk is the kinds of its stream's blocks; one alone stands without the wrapper
+    of a chunk."""
     streams = [b"".join(STREAMS[kind][:-4] for kind in chunk) + b"bvx$" for chunk in chunks]
     body = streams[0] if len(streams) == 1 else b"".join(b"KCBC" + struct.pack("<4I", 0, 0, 1, len(s)) + s for s in streams)
-    payload = b"MLEC" + struct.pack("<3I", (len(streams) > 1) + 2 * opaque, 4, len(streams) if len(streams) > 1 else len(body)) + body
-    return b"ISTC" + struct.pack("<5I4s3I", 1, flags, 2, 2, 100 * scale, pixels, 1, 0, layout) + file.encode()[:127].ljust(
-        128, b"\0") + struct.pack("<4I", 12, 1, 0, len(payload)) + struct.pack("<3I", 1006, 4, 1) + payload
+    return stored(file, scale, (len(streams) > 1) + 2 * opaque, 4, len(streams) if len(streams) > 1 else len(body), body, **header)
+
+
+# A lone grey icon of 29 x 29 pixels, all of them solid, as assetutil prints it from actool's file, where it has no compression, and from winCode's.
+PLAIN = {**{field: value for field, value in IMAGE.items() if field != "Compression"}, "AssetType": "Icon Image", "Encoding": "Gray", "Icon Index": 2,
+         "Idiom": "phone", "Name": "AppIcon", "Opaque": False, "PixelHeight": 29, "PixelWidth": 29, "RenditionName": "icon-29.png"}
+PACKED = {**PLAIN, "Compression": "lzfse", "Opaque": True}
+
+
+def test_an_opaque_flag_that_assetutil_does_not_show_is_allowed_only_when_actools_file_has_it():
+    got = compare_dumps([HEADER, PLAIN], [HEADER, PACKED], car=uncompressed())
+    expect("actool's bitmap has no compression and its file holds the flag: listed as allowed, with both values", [
+        (d["entry"], d["field"], d["actool"], d["wincode"], bool(d.get("allowed"))) for d in got] == [
+        ("Icon Image AppIcon, phone, 1x, Icon Index 2", "Opaque", False, True, True)], got)
+    got = counting(compare_dumps([HEADER, PLAIN, {**PLAIN, "Idiom": "pad"}], [HEADER, PACKED, {**PACKED, "Idiom": "pad"}], car=uncompressed() * 2))
+    expect("the phone's and the pad's, each with a bitmap of its own", got == [], got)
+    long = {"RenditionName": "n" * 130 + ".png"}
+    got = counting(compare_dumps([HEADER, {**PLAIN, **long}], [HEADER, {**PACKED, **long}], car=uncompressed(long["RenditionName"])))
+    expect("a name that is longer than the file's header holds", got == [], got)
+    for name, theirs, ours, car in [
+            ("winCode's flag is wrong: the icon has transparency, and actool's file has no flag", PLAIN, PACKED, uncompressed(opaque=False)),
+            ("the same, for one of the two bitmaps that it can be", PLAIN, PACKED, uncompressed() + uncompressed(opaque=False)),
+            ("actool's bitmap has a compression, by the dump", {**PLAIN, "Compression": "lzfse"}, PACKED, uncompressed()),
+            ("actool's bitmap has a compression, by the file", PLAIN, PACKED, uncompressed(compression=4)),
+            ("the flag is that of another file's bitmap", PLAIN, PACKED, uncompressed("another.png")),
+            ("the flag is that of another scale's", PLAIN, PACKED, uncompressed(scale=2)),
+            ("the flag is that of another size's", PLAIN, PACKED, uncompressed(size=(29, 28))),
+            ("actool's file has no bitmap", PLAIN, PACKED, b"BOMStore"),
+            ("actool's file ends inside the bitmap's header", PLAIN, PACKED, uncompressed()[:100]),
+            ("winCode's bitmap lacks the flag, not actool's", {**PLAIN, "Opaque": True}, {**PACKED, "Opaque": False}, uncompressed())]:
+        got = counting(compare_dumps([HEADER, theirs], [HEADER, ours], car=car))
+        expect(f"{name}: a difference", [d["field"] for d in got] == ["Opaque"], got)
+    got = counting(compare_dumps([HEADER, PLAIN], [HEADER, PACKED]))
+    expect("without actool's file nothing is allowed", [d["field"] for d in got] == ["Opaque"], got)
+    got = counting(compare_dumps([HEADER, PLAIN], [HEADER, {**PACKED, "PixelWidth": 28, "Template Mode": "template"}], car=uncompressed()))
+    expect("another field that differs still counts beside it", [d["field"] for d in got] == ["PixelWidth", "Template Mode"], got)
 
 
 def test_the_blocks_of_each_bitmap_are_found_by_the_files_own_structure():
@@ -850,8 +955,8 @@ def test_the_blocks_of_each_bitmap_are_found_by_the_files_own_structure():
 
 # Stand-ins for Apple's tools, run as [python, script] so that they need no shell and run on Windows too. A made-up catalog
 # is a stub.json that says what actool makes of it; a made-up Assets.car is one line of JSON: a header, the entries, and the CRC of
-# what follows the line. In winCode's that is a bitmap as a real file holds it. Its file's name would mislead a search for blocks.
-STUB_ACTOOL = r'''import json, os, plistlib, sys, time
+# what follows the line. That is bitmaps as a real file holds them: in winCode's one whose file's name would mislead a search for blocks.
+STUB_ACTOOL = r'''import json, os, plistlib, sys, time, zlib
 mode, args = sys.argv[1], sys.argv[2:]
 if args[:1] == ["--version"]:
     print("<plist><dict><key>bundle-version</key><string>%s</string></dict></plist>" % ("99999" if mode == "other build" else "24765"))
@@ -868,8 +973,10 @@ print(stub.get("message", "stub actool: done"))
 if stub.get("status"):
     sys.exit(stub["status"])
 if stub["entries"]:
-    with open(os.path.join(value("--compile"), "Assets.car"), "w") as car:
-        json.dump({"header": stub["header"], "entries": stub["entries"], "tail": 0}, car)
+    bitmaps = bytes.fromhex(stub["bitmaps"])
+    with open(os.path.join(value("--compile"), "Assets.car"), "wb") as car:
+        line = json.dumps({"header": stub["header"], "entries": stub["entries"], "tail": zlib.crc32(bitmaps)})
+        car.write(line.encode() + b"\n" + bitmaps)
 for name in stub["pngs"]:
     with open(os.path.join(value("--compile"), name), "wb") as png:
         png.write(b"stub png")
@@ -978,10 +1085,11 @@ class World:
         bitmaps = old if bitmaps is None else bitmaps
         path.write_bytes(json.dumps({**json.loads(line), "tail": zlib.crc32(bitmaps), **more}).encode() + b"\n" + bitmaps)
 
-    def add(self, id, entries, wincode=None, kind="bundle", expect="compiled", outcome=None, base=None, stub=None, **entry):
-        """One catalog that actool compiles to `entries` and winCode to `wincode` (the same, unless given)."""
+    def add(self, id, entries, wincode=None, kind="bundle", expect="compiled", outcome=None, base=None, stub=None, bitmaps=b"", **entry):
+        """One catalog that actool compiles to `entries` and winCode to `wincode` (the same, unless given). `bitmaps` are those of
+        actool's file."""
         files = {"pngs": PNGS, "plist": PLIST} if kind == "app" else {"pngs": [], "plist": {}}
-        self.catalog(id, **{"entries": entries, "header": HEADER, **files, **(stub or {})})
+        self.catalog(id, **{"entries": entries, "header": HEADER, "bitmaps": bitmaps.hex(), **files, **(stub or {})})
         self.wincode(id, **(outcome or {"entries": entries if wincode is None else wincode, **files}))
         self.catalogs.append({"id": id, "kind": kind, "what": f"what {id} is", "base": base, "devices": ["iphone", "ipad"],
                               "minimum": "15.0", "region": "en", "app_icon": "AppIcon" if kind == "app" else None,
@@ -990,7 +1098,7 @@ class World:
     def add_base(self):
         """The catalog that the controls change, with winCode's files for its two changed copies."""
         entries = [COLOUR, IMAGE, IMAGE_2X] + ICONS
-        self.add("base", entries + ATLASES, wincode=entries, kind="app")
+        self.add("base", entries + ATLASES, wincode=entries, kind="app", bitmaps=rendition("photo.png", 1, ["bvx2"], size=(48, 48)))
         self.wincode("wrong-colour", [{**COLOUR, "Color components": [0.204, 0.4, 0.6, 1]}] + entries[1:], PNGS, PLIST)
         self.wincode("missing", [COLOUR, IMAGE] + ICONS, PNGS, PLIST)
         self.controls = {"base": "base", "changed": [
@@ -1071,6 +1179,29 @@ def test_the_attribute_stays_allowed_in_a_thinned_file_that_has_lost_its_second_
 
 
 @world
+def test_an_opaque_flag_that_assetutil_does_not_show_is_listed_and_a_wrong_one_is_a_failure(w):
+    both = [PLAIN, {**PLAIN, "Idiom": "pad"}], [PACKED, {**PACKED, "Idiom": "pad"}]
+    w.add_base()
+    w.add("hidden", both[0], wincode=both[1], bitmaps=uncompressed() * 2)
+    w.go()
+    got = [(d["entry"], d["field"], d["actool"], d["wincode"]) for d in w.by_id["hidden"]["allowed"] if d["field"] == "Opaque"]
+    expect("actool's file has the flag: the run passes, and each icon is listed once, not again for each thinned file", w.status == 0 and got == [
+        (f"Icon Image AppIcon, {idiom}, 1x, Icon Index 2", "Opaque", False, True) for idiom in ("phone", "pad")], w.report)
+    after = w.report.split("Differences that are allowed")[1].split("\n\n")[0]
+    expect("report.txt lists them, with the reason", after.count("hidden | Icon Image") == 2 and "without compression" in after
+           and "| Opaque | actool false | winCode true" in after, after)
+    judge(w.prepared, w.out, w.tmp / "again")
+    again = json.loads((w.tmp / "again/results.json").read_text(encoding="utf-8"))
+    expect("judged again, it is read from actool's saved file", (again["verdict"], again["catalogs"]) == ("passed", w.results["catalogs"]), again)
+    w.add("transparent", both[0], wincode=both[1], bitmaps=uncompressed(opaque=False) * 2)
+    w.go()
+    got = [(d["entry"], d["field"], d["actool"], d["wincode"]) for d in w.by_id["transparent"]["differences"]]
+    expect("an icon with transparency that winCode says is opaque: a difference, and the run says so", w.status == 1 and got == [
+        (f"Icon Image AppIcon, {idiom}, 1x, Icon Index 2", "Opaque", False, True) for idiom in ("phone", "pad")]
+        and w.by_id["hidden"]["differences"] == [], w.report)
+
+
+@world
 def test_a_difference_is_reported_with_the_catalog_the_entry_the_field_and_both_values(w):
     w.add_base()
     w.add("off", [COLOUR, IMAGE], wincode=[COLOUR, {**IMAGE, "PixelWidth": 47}])
@@ -1139,7 +1270,7 @@ def test_every_control_is_noticed_and_reported(w):
     got = {c["id"]: c["noticed"] for c in w.results["controls"]}
     expect("each control ran and was noticed", got == {
         "same file": True, "an atlas in winCode's file": True, "an image missing": True, "an image that differs": True,
-        "a wrong count of removed renditions": True, "an attribute that numbers no atlases": True, "wrong-colour": True, "missing": True,
+        "a wrong count of removed renditions": True, "an attribute that numbers no atlases": True, "an opaque flag that is not hidden": True, "wrong-colour": True, "missing": True,
         "cut in half": True, "one letter changed": True, "a block of each kind to break": True,
         "same file, thinned for iPhone 2x": True, "same file, thinned for iPhone 3x": True, "same file, thinned for iPad 2x": True,
         "not thinned for iPhone 2x": True, "not thinned for iPhone 3x": True, "not thinned for iPad 2x": True}, got)
@@ -1159,16 +1290,28 @@ def test_a_control_that_passes_makes_the_run_broken(w):
 
 
 @world
-def test_a_rule_for_the_atlases_number_that_is_too_wide_or_too_narrow_makes_the_run_broken(w):
-    rule = only_numbers_atlases
-    try:
-        for name, answer, missed in (("allows everything", True, "one atlas"), ("allows nothing", False, "must be allowed")):
-            globals()["only_numbers_atlases"] = lambda actool, wincode: answer
-            w.go()
-            line = next((l for l in w.report.splitlines() if "NOT NOTICED  an attribute that numbers" in l), "")
-            expect(f"a rule that {name}: broken, and the control says which copy", w.status == 4 and missed in line, w.report)
-    finally:
-        globals()["only_numbers_atlases"] = rule
+def test_a_rule_that_is_too_wide_or_too_narrow_makes_the_run_broken(w):
+    for rule, control, first in (("only_numbers_atlases", "an attribute that numbers", "one atlas"),
+                                 ("has_hidden_flag", "an opaque flag that is not hidden", "no flag in the file, as for an icon with transparency")):
+        real = globals()[rule]
+        try:
+            for name, answer, missed in (("allows everything", True, first), ("allows nothing", False, "must be allowed")):
+                globals()[rule] = lambda *asked: answer
+                w.go()
+                line = next((l for l in w.report.splitlines() if f"NOT NOTICED  {control}" in l), "")
+                expect(f"{rule} that {name}: broken, and the control says which copy", w.status == 4 and missed in line, w.report)
+        finally:
+            globals()[rule] = real
+
+
+@world
+def test_a_base_without_an_opaque_image_of_its_own_makes_the_run_broken(w):
+    w.add_base()
+    stub = w.prepared / "catalogs/base/Assets.xcassets/stub.json"
+    stub.write_text(json.dumps({**json.loads(stub.read_text(encoding="utf-8")), "bitmaps": ""}), encoding="utf-8")
+    w.go()
+    expect("then the rule for the opaque flag is not proven: broken, and the control named", w.status == 4
+           and "NOT NOTICED  an opaque flag that is not hidden" in w.report and w.report.count("NOT NOTICED") == 1, w.report)
 
 
 @world
@@ -1405,14 +1548,16 @@ def test_the_command_line(w):
 TESTS = [test_an_atlas_that_only_actool_has_is_allowed_and_listed, test_the_attribute_that_numbers_atlases_is_allowed_only_for_that,
          test_the_count_of_removed_renditions_is_allowed_only_when_it_is_true_of_each_file, test_only_the_named_fields_may_differ, test_every_other_field_counts_and_is_reported_with_both_values,
          test_a_missing_or_an_extra_entry_is_named,
+         test_an_opaque_flag_that_assetutil_does_not_show_is_allowed_only_when_actools_file_has_it,
          test_the_blocks_of_each_bitmap_are_found_by_the_files_own_structure, test_a_run_whose_catalogs_are_equal_passes_and_keeps_actools_files,
          test_what_the_atlases_explain_is_listed_and_is_no_failure,
          test_the_attribute_stays_allowed_in_a_thinned_file_that_has_lost_its_second_atlas,
+         test_an_opaque_flag_that_assetutil_does_not_show_is_listed_and_a_wrong_one_is_a_failure,
          test_a_difference_is_reported_with_the_catalog_the_entry_the_field_and_both_values,
          test_one_number_written_in_two_ways_is_one_number,
          test_other_files_and_the_partial_plist_count, test_one_failing_catalog_never_hides_the_others,
          test_every_control_is_noticed_and_reported, test_a_control_that_passes_makes_the_run_broken,
-         test_a_rule_for_the_atlases_number_that_is_too_wide_or_too_narrow_makes_the_run_broken,
+         test_a_rule_that_is_too_wide_or_too_narrow_makes_the_run_broken, test_a_base_without_an_opaque_image_of_its_own_makes_the_run_broken,
          test_controls_that_cannot_run_make_the_run_broken, test_a_base_that_cannot_be_judged_does_not_spoil_the_others,
          test_an_encoding_that_differs_is_recorded_and_is_no_difference, test_a_broken_run_still_says_what_differs,
          test_thinning_compares_both_thinned_files_for_each_device,
