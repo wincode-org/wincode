@@ -1,10 +1,16 @@
 # Contributing to winCode
 
-Thanks for helping. winCode is pre-alpha, so expect things to move.
+winCode is source available, not open source ([LICENSE](LICENSE), [ADR-0020](docs/adr/0020-source-available-licence.md)).
+
+- **Outside pull requests are not accepted.** That includes patches posted in an issue.
+- **Bug reports and ideas are welcome:** open an [issue](https://github.com/wincode-org/wincode/issues/new/choose). A device report (does winCode work on your iPhone?) helps too.
+- **Security problems** go through [SECURITY.md](SECURITY.md), never through a public issue.
+
+winCode is pre-alpha, so expect things to move. The rest of this file is how the maintainer works on winCode.
 
 ## Workflow
 
-- Every change goes through a branch and a pull request, including the maintainer's. Nobody pushes to `main`.
+- Every change goes through a branch and a pull request. Nobody pushes to `main`.
 - Keep PRs small and focused. One concern per PR.
 - Fill in the PR template, including test evidence and, for device-related changes, the device and iOS version.
 - CI must be green and `main` keeps a linear history: pull requests are squash-merged, one commit per PR.
@@ -35,8 +41,8 @@ git push --force-with-lease          # then force-push your branch
 
 The **names, paths and keys** check (`.github/workflows/hygiene.yml`, `tools/scan-hygiene.sh`) fails a PR that adds a personal path, a key, a team-ID-shaped bundle ID, a certificate, a provisioning profile, an IPA, an Xcode archive, a `.dSYM` bundle or a `Payload/` folder. It also checks names that must not be public. That list is a repository secret, because the list itself would name them, and the check prints where a problem is, never what it found.
 
-- **Your PR comes from a fork:** GitHub gives forks no secrets, so the name rule cannot run and is skipped with a warning. A maintainer runs it before merging. You can run the other rules yourself: `HYGIENE_FORK_PR=true tools/scan-hygiene.sh --base origin/main`.
-- **Any other run** (a push to `main`, a branch in this repository) **fails if the list is empty**, so a deleted or renamed secret cannot turn the check green. The same applies to Dependabot PRs, which read Dependabot secrets, not Actions secrets: the secret must be set in both places.
+- **On a PC without the list,** the other rules still run: `HYGIENE_FORK_PR=true tools/scan-hygiene.sh --base origin/main`.
+- **In CI,** a run for `main` or for a branch in this repository **fails if the list is empty**, so a deleted or renamed secret cannot turn the check green. The same applies to Dependabot PRs, which read Dependabot secrets, not Actions secrets: the secret must be set in both places.
 
 ## Releases
 

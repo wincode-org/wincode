@@ -40,7 +40,7 @@ winCode builds on [xtool](https://github.com/xtool-org/xtool) (MIT) instead of r
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Governance is described in [GOVERNANCE.md](GOVERNANCE.md).
+Bug reports and ideas are welcome in the [issues](https://github.com/wincode-org/wincode/issues). Outside pull requests are not accepted ([CONTRIBUTING.md](CONTRIBUTING.md)). Governance is described in [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Legal
 
@@ -53,4 +53,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Governance is described in [GOVER
 
 ## Licence
 
-[MIT](LICENSE)
+winCode is source available, not open source. You may read the source, and download and run unmodified copies of winCode to build, sign, test and publish your own apps, commercial ones included. Anything else, such as modifying, redistributing or selling winCode, needs written permission. The full terms are in [LICENSE](LICENSE).
+
+Third-party code in this repository keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Versions published earlier under the MIT License stay available under it ([ADR-0020](docs/adr/0020-source-available-licence.md)).

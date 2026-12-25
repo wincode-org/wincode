@@ -1,3 +1,5 @@
+<!-- Outside pull requests are not accepted (CONTRIBUTING.md). Please open an issue for a bug or an idea. -->
+
 ## What
 
 <!-- What does this PR change? -->

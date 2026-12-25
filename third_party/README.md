@@ -1,6 +1,6 @@
 # third_party
 
-Upstream source code kept in this repository (ADR-0007). Each entry keeps its own licence file. Local changes are allowed only as patches listed here.
+Upstream source code kept in this repository (ADR-0007). Each entry keeps its own licence file. All third-party code in the repository is listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Local changes are allowed only as patches listed here.
 
 ## xtool
 
@@ -52,5 +52,5 @@ Apple's open-source LZFSE reference implementation, ported to Dart in `packages/
 | Licence | BSD-3-Clause (Copyright (c) 2015-2016, Apple Inc.). Its notice is kept in the head of every ported file |
 | Ported | The decoder (`lzfse_decode_base.c`, `lzfse_fse.c` and `lzfse_fse.h`, `lzvn_decode_base.c`, the block layouts and tables of `lzfse_internal.h`): `lib/src/lzfse.dart`, `lzfse_fse.dart`, `lzvn.dart`. The encoder (`lzfse_encode.c`, `lzfse_encode_base.c`, `lzfse_encode_tables.h`, `lzvn_encode_base.c` and `lzvn_encode_base.h`, the encoding half of `lzfse_fse.c` and `lzfse_fse.h`, with the defaults of `lzfse_tunables.h`): `lib/src/lzfse_encode.dart`, `lzvn_encode.dart`, and parts of `lzfse.dart` and `lzfse_fse.dart` |
 | Not ported | Input of 4 GB or more, which the reference's encoder takes in pieces |
-| Tests | Against the C reference built from source: `test/lzfse_test.dart`, and the `lzfse` job of `.github/workflows/dart.yml`. `tool/lzfse_decode_once.c` and `tool/lzfse_encode_once.c` are winCode's own files (MIT) that link the reference library |
+| Tests | Against the C reference built from source: `test/lzfse_test.dart`, and the `lzfse` job of `.github/workflows/dart.yml`. `tool/lzfse_decode_once.c` and `tool/lzfse_encode_once.c` are winCode's own files, under winCode's licence, that link the reference library |
 | Differences from the reference, on purpose | The encoder always has an output buffer of the raw length plus 12 bytes, and gives the bytes that the reference gives with that one. The decoder refuses bytes after the end-of-stream block; a compressed block must decode to exactly the size its header declares; an LZVN match on the previous distance needs a previous distance; a block may not use more literals than it holds or enter an FSE state that no symbol has (the reference reads whatever memory holds there) |
