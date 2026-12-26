@@ -36,8 +36,8 @@ Gate G0 is met: a Flutter app built on Windows runs on an iPhone. Since v2, spik
 | Hybrid lane | Used for real apps | A hosted macOS runner builds the unsigned IPA with Xcode; winCode signs and uploads it from Windows (ADR-0008, ADR-0011). `wincode build`, `sign` and `upload` were exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16) (ADR-0015) |
 | Real-app readiness | Audited 2026-10-18, built since | The reference app (a real-world Flutter app with several native plugins, Stripe, and Google and Apple sign-in) uses only SwiftPM plugins, and its runner builds; the gaps found are in "Gaps found by real apps" and ADR-0012 |
 | Native build hooks | Answered yes | Spike E (2026-10-19): the hooks run on Linux with an `xcrun` shim; ADR-0010 is Accepted (2026-12-13) |
-| The `wincode` command | Started | `wincode doctor` works (Mach-O checks); `wincode preflight` works (read-only checks of the IPA, the profile and App Store Connect, tested against a fake App Store Connect); `wincode init` works (writes `wincode.yaml` from the Xcode project and a profile folder); `wincode sign` works (zsign in WSL2, every signature checked; on Linux zsign runs directly, built, exercised on Linux CI with a throwaway certificate and on Linux (WSL2) with a real key, not yet run on a real server); `wincode upload` is tested against a fake App Store Connect, and exercised against App Store Connect from wincode (build 15, VALID); `wincode build` starts the app's workflow on a GitHub macOS runner and downloads and checks its unsigned IPA (ADR-0015; tested against a fake GitHub), and the chain build, sign, upload was exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16); `wincode ship` runs the chain in one command (ADR-0019), tested with fakes and run for real in the pc lane: build 24, the public sample, and build 25, a new app from `flutter create`, both VALID with only warning 90725; build 25 was tested on an iPhone on 2026-12-26; status is designed in ADR-0013 and says "not implemented yet"; `wincode.yaml` may describe several apps (ADR-0014): the loader reads and checks it, `preflight` and `doctor` read an app's App Store Connect key through its `credentials` reference, `--app` chooses the app of `preflight`, `doctor` and `init`, `--all` runs `preflight` and `doctor` for every app, and `init --app` adds an app to a file of apps in place, or moves a flat file under `apps:` with a backup; `packages/wincode_asc` holds the API token, the read requests and the Build Uploads requests |
-| Debugging and hot reload | Not started | xcross is a candidate but unproven: it auto-revokes certificates and ignores flavors |
+| The `wincode` command | Started | `wincode doctor` works (Mach-O checks); `wincode preflight` works (read-only checks of the IPA, the profile and App Store Connect, tested against a fake App Store Connect); `wincode init` works (writes `wincode.yaml` from the Xcode project and a profile folder); `wincode sign` works (zsign in WSL2, every signature checked; on Linux zsign runs directly, built, exercised on Linux CI with a throwaway certificate and on Linux (WSL2) with a real key, not yet run on a real server); `wincode upload` is tested against a fake App Store Connect, and exercised against App Store Connect from wincode (build 15, VALID); `wincode build` starts the app's workflow on a GitHub macOS runner and downloads and checks its unsigned IPA (ADR-0015; tested against a fake GitHub), and the chain build, sign, upload was exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16); `wincode ship` runs the chain in one command (ADR-0019), tested with fakes and run for real in the pc lane: build 24, the public sample, and builds 25 and 26, new apps from `flutter create`, all VALID with only warning 90725; build 25 was tested on an iPhone on 2026-12-26, and build 26 was made on a clean PC and opens on an iPhone; status is designed in ADR-0013 and says "not implemented yet"; `wincode.yaml` may describe several apps (ADR-0014): the loader reads and checks it, `preflight` and `doctor` read an app's App Store Connect key through its `credentials` reference, `--app` chooses the app of `preflight`, `doctor` and `init`, `--all` runs `preflight` and `doctor` for every app, and `init --app` adds an app to a file of apps in place, or moves a flat file under `apps:` with a backup; `packages/wincode_asc` holds the API token, the read requests and the Build Uploads requests |
+| Debugging and hot reload | Under review: try xcross 2.4.1 before building our own | By its public docs it has hot reload and debugging on iOS 17+, on Windows without WSL, and supports flavors. winCode has not tried that version ("xcross review") |
 | Toolchain on this PC | Rebuilt 2026-10-18 | The WSL disk on D: vanished on 2026-10-17; Ubuntu is back on C:, rebuilt by `tools/setup-wsl-toolchain.sh` (Swift 6.4, xtool 1.22.2, Darwin SDK) and snapshotted with `wsl --export` |
 
 Repo: the core library, the spikes through F and ADRs 0008 to 0012 are on `main` or in open pull requests; issue #7 tracks phase 1.
@@ -200,7 +200,17 @@ The reference app (a real-world Flutter app with several native plugins, Stripe,
 
 Everything else is clean: every native plugin with native code ships a `Package.swift`, and there is no Podfile and no app extension. One finding concerns the app, not winCode: it declares universal-link hosts and a deep-link scheme, but the iOS project has neither the entitlement nor the URL scheme.
 
-**xcross review** (source code read, v2.0.6 released 2026-10-16; not yet run on the iPhone):
+**xcross review.** xcross has changed a lot since the first review, so there are two parts.
+
+**Version 2.4.1, from its public docs** (read on 2026-12-26; winCode has not run it):
+
+- **What it supports:** flavors, app icons and asset catalogs, app extensions, CocoaPods plugins in part, App Store signing and upload, and hot reload and debugging on iOS 17+. It runs on Windows without WSL.
+- **Certificates:** it never revokes a distribution certificate. When Apple's limit is reached, it still revokes the team's development certificates. So it still gets no real team's key (ADR-0009).
+- **Licence:** AGPL-3.0, so winCode may only run it as a separate program (ADR-0020).
+- **What follows:** hot reload is under review: try xcross 2.4.1 before building our own.
+- **Clean room:** whoever works on the catalog compiler must not read the asset catalog code or docs of xcross, nor those of xtool 2.0 (ADR-0018, section 6).
+
+**Version 2.0.6, the first review** (October 2026; source code read, released 2026-10-16; not run on the iPhone). Out of date, kept as a record. What it says about certificates and flavors is no longer true of 2.4.1:
 
 - **It breaks the never-revoke rule.** With an API key it revokes every certificate on the team, distribution certificates included, without asking, when creating a certificate hits Apple's limit (HTTP 409) or when its cached certificate has vanished from the team. It also deletes an App ID's development profile when that profile is the only one. xcross never gets a real team's key.
 - **It ignores flavors.** It reads only `Debug.xcconfig`, so a flavor build would use the unflavored bundle ID with the name and sign-in settings unresolved.
@@ -231,7 +241,7 @@ Building a real production app, with a payments SDK built from stock sources as 
 - Warn before touching shared teams (each install re-creates the dev profile with every team device).
 - Store builds never go through xtool provisioning (it rewrites bundle IDs to XTL-<prefix>.<id>).
 - Extract XcodeSystemResources_Full.pkg (developer disk images) from the user's .xip; xtool's SDK cleanup deletes it.
-- Never revoke for the user: winCode lists the certificates and profiles it would change and asks first; it never revokes a distribution certificate on its own. xcross does, which is why it stays away from real teams.
+- Never revoke for the user: winCode lists the certificates and profiles it would change and asks first; it never revokes a distribution certificate on its own. xcross 2.4.1 doesn't either, but it revokes development certificates at Apple's limit, which is why it stays away from real teams.
 - A lost toolchain must cost an hour: the WSL disk on D: vanished on 2026-10-17 with xtool, the Darwin SDK and the spike files. Setup is one idempotent script (`tools/setup-wsl-toolchain.sh`), and `wsl --export` snapshots the disk once it works.
 - Resumable, verified downloads: a 2.1 GB Swift download dropped after 636 MB and 35 minutes. Installers resume interrupted downloads, check SHA-256 and expect flaky networks and little free memory.
 
@@ -315,7 +325,7 @@ Debug builds skip step 4 (kernel blob + engine JIT snapshots) and run only with 
 - Release/profile loop (phase 1): build, sign with development profile, install, launch, stream device log. No debugger needed.
   - Spike B proved every step except launch.
   - Launch goes through the user's own Xcode: the personalized developer disk image comes from the user's Xcode.xip (`XcodeSystemResources_Full.pkg`), never from a third-party mirror. pymobiledevice3 on Windows mounts it and launches the app, as a separate process.
-- Debug loop with hot reload (phase 4), copying Flutter 3.38+ on Mac:
+- Debug loop with hot reload (phase 4; under review: try xcross 2.4.1 before building our own), copying Flutter 3.38+ on Mac:
   1. Build debug (JIT).
   2. Install, launch stopped through `debugserver` over the iOS 17 tunnel.
   3. Attach LLVM `lldb` and load Flutter's LLDB helper (breakpoint on `NOTIFY_DEBUGGER_ABOUT_RX_PAGES`). Since iOS 26 a debug build without a debugger crashes at launch.
@@ -361,7 +371,7 @@ The first kill switch (`gen_snapshot` on a non-Mac host) was retired on 2026-10-
 | App Review rejects a build linked by `lld` | One pure-Windows build through App Review before that lane is the default | The hybrid lane stays the store lane |
 | Licence enforcement / bans / takedowns | No SDK redistribution; BYO Xcode.xip; the account holder's written OK for spike C; lawyer review before the pure lane becomes a default | Cloud Mac lane only; drop App Store upload from Windows |
 | Native build hooks can't run off macOS | Spike E: run them ourselves with an `xcrun` shim (ADR-0010) | Pin the last plugin-based `path_provider_foundation` (2.5.1); ship such apps through the cloud Mac lane |
-| A tool revokes the team's certificates (xcross does) | winCode never revokes on its own (ADR-0009); xcross only with a throwaway free Apple ID | — |
+| A tool revokes the team's certificates (xcross 2.4.1 does, development certificates only) | winCode never revokes on its own (ADR-0009); xcross only with a throwaway free Apple ID | — |
 | The toolchain disk is lost (it happened on 2026-10-17) | One idempotent setup script; `wsl --export` snapshot | Rebuild from the script in about an hour |
 | Flutter iOS internals change each release | Support latest two stables; CI on stable + beta | — |
 | New iOS breaks device protocols | Lean on pymobiledevice3/xtool upstream | — |
@@ -382,7 +392,7 @@ Done since v2:
 Still open from v2, unchanged:
 
 - [ ] Maintainer: a throwaway free Apple ID for the xcross trial, and `xtool auth` with the API key.
-- [ ] Dev: the xcross trial on the stock counter app only.
+- [ ] Dev: the xcross trial, with version 2.4.1, on the stock counter app only.
 - [ ] Maintainer: before the pure-Windows lane is the default, a legal review, or at least the account holder's informed OK.
 
 New, in order (the maintainer decides what moves):
@@ -390,7 +400,7 @@ New, in order (the maintainer decides what moves):
 1. **Now, in pull requests:** the two compiler options (cross-import overlays, no `SwiftUICore` autolink), the README status, ADR-0012, this plan, the CI scan for names, paths and key shapes, the release-please start at 0.1.0, and the macOS-jobs guard.
 2. **Done, checked on 2026-11-08:** the repository is public, private vulnerability reporting is on, and the ruleset `main protection` is active. Its history was imported from an earlier private repository (`docs/STATUS.md`).
 3. **Dev:** a post-link check that no library or binding in the runner is newer than the app's minimum OS, beyond the `SwiftUICore` case.
-4. **Dev:** the `wincode_cli` package: `doctor`, `preflight` and `init` are done, and `sign` with an unencrypted key (ADR-0013 phase 3a; encrypted keys are phase 3b). `upload` and `build` (ADR-0015) are done too, and the chain build, sign, upload was exercised end to end on a real macOS runner (test app, build 16). `ship` chains them in one command (ADR-0019), tested with fakes and run for real in the pc lane (builds 24 and 25, both VALID; build 25 passed its device test). `status` is designed in ADR-0013 (Proposed) and comes next, then a pure-Windows build as a thin slice for simple apps. `wincode_asc` for the App Store Connect calls.
+4. **Dev:** the `wincode_cli` package: `doctor`, `preflight` and `init` are done, and `sign` with an unencrypted key (ADR-0013 phase 3a; encrypted keys are phase 3b). `upload` and `build` (ADR-0015) are done too, and the chain build, sign, upload was exercised end to end on a real macOS runner (test app, build 16). `ship` chains them in one command (ADR-0019), tested with fakes and run for real in the pc lane (builds 24 to 26, all VALID; build 25 passed its device test). `status` is designed in ADR-0013 (Proposed) and comes next, then a pure-Windows build as a thin slice for simple apps. `wincode_asc` for the App Store Connect calls.
 5. **CI and Dev:** the `Assets.car` compiler, clean-room: the A side observes and writes the spec, the B side builds from the spec alone. **Done** (2026-12-25, ADR-0018): proven by builds 21 to 23, and on by default. For the 25 icons of flutter_launcher_icons that is the maintainer's decision: they have passed compare mode, and no uploaded build has carried them.
 6. **Maintainer:** one pure-Windows build through Beta App Review or App Review, and the legal review. Only then is the pure lane a candidate for the default.
 7. **Dev, with the maintainer's OK to change the SDK setup:** test a newer OpenAppleMacros for the missing `#Preview` macro.
@@ -403,7 +413,7 @@ New, in order (the maintainer decides what moves):
 3. New phase order, shipping before hot reload (recommended: yes).
 4. ADR-0002 (Dart CLI) and ADR-0003 (SwiftPM-only plugins v1): the audit and the real-app builds support accepting ADR-0003, since every native plugin in the reference app is SwiftPM.
 5. When the repo goes public, as source and documentation. Done: it is public (checked 2026-11-08); version 0.1.0 is not released yet.
-6. Hot-reload phase: build it, or integrate xcross. Undecided: xcross auto-revokes certificates and ignores flavors, so it only runs with a throwaway Apple ID until the trial and a workaround settle it.
+6. Hot-reload phase: build it, or integrate xcross. Under review: try xcross 2.4.1 before building our own. It still revokes development certificates at Apple's limit, so it only runs with a throwaway Apple ID until the trial settles it.
 7. Spike E (native build hooks) before the rest of phase 1 (recommended: yes, because almost every Flutter app depends on path_provider).
 
 ## Sources

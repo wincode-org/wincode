@@ -450,6 +450,8 @@ So the gate stayed open until build 22 had passed too.
   - upstream pngcrush's notes (partly from the `strings` of Apple's binary);
   - the Apple Wiki page (CC BY-SA; "reverse-engineered", method not given).
 
+**Not read by anyone who works on the catalog compiler** (added 2026-12-26): the asset catalog code and docs of xtool 2.0 and of xcross. Both tools handle asset catalogs, and winCode has not checked where their knowledge of the format comes from.
+
 Third-party CgBI readers and writers that do not say how their authors learned the format are not used either: stb_image, pngdefry, pincrush, swift-png, PNGDecrush, go-png-cgbi, iospng, ipin.py and iPyPNG. None states an outputs-only origin, so none qualifies as a hint source.
 
 **For the legal review, on CgBI:**
