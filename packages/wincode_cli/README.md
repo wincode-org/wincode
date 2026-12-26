@@ -32,7 +32,7 @@ The folder `build\wincode` then holds `wincode.exe`, winCode's `LICENSE`, and `T
 | `upload [<signed .ipa>]` | Upload the signed IPA to App Store Connect and wait for its processing | built (4), exercised against App Store Connect (builds 15 and 16 of a test app, VALID) |
 | `status` | Show the state of the app's latest uploads in App Store Connect. Read-only | 4 |
 | `build` | Build the unsigned IPA on the app's macOS runner (GitHub Actions) and download it | built (5), exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16) |
-| `ship` | Build, sign, check and upload one app, in one command | built (ADR-0019), tested with fakes, and run once for real in the `pc` lane (build 24 of the public sample, VALID; device test still open) |
+| `ship` | Build, sign, check and upload one app, in one command | built (ADR-0019), tested with fakes, and run once for real in the `pc` lane (build 24 of the public sample, VALID; it opens on an iPhone) |
 | `doctor` | Check the setup (with `--sign`, what `sign` needs; with `--build`, what `build` checks; with `--store`, the IPA in the output folder against the store rules, ADR-0017), or a Mach-O binary against the SDK or a reference build | works |
 
 ## Global options
@@ -371,7 +371,13 @@ winCode's catalog compiler makes the app's own asset catalog on the PC when it i
 
 **What is proven:** three uploaded builds carried its files, each with a launch colour: 21 and 22 with a single-size icon, and 23 with an image for each size, as Flutter's template has them. An icon with the sizes of flutter_launcher_icons is in scope and on by default too. It has matched the output of Apple's `actool`, but no uploaded build has carried one.
 
-**Launch screen.** The pc lane ships no storyboard. When the app's launch screen is the untouched one of `flutter create`, the build makes an equal one, white in light and in dark mode, in the IPA only (ADR-0022). An app with `UILaunchScreen` in its `Info.plist` ships that one as it is. Any other app stops in the first step, also of `wincode ship --dry-run`, with the lines to add to `ios/Runner/Info.plist`:
+**Launch screen.** The pc lane ships no storyboard. When the app's launch screen is the untouched one of `flutter create`, the build makes an equal one, white in light and in dark mode, in the IPA only (ADR-0022). An app with `UILaunchScreen` in its `Info.plist` ships that one as it is. Any other app stops in the first step, also of `wincode ship --dry-run`, with the lines to add to `ios/Runner/Info.plist` (below).
+
+**Other storyboards.** The build makes Flutter's view controller in code, so `Main.storyboard` has to be the untouched one of `flutter create`. A changed one, another storyboard in the app or a nib file stops in the first step, which says what the app would lose and how to go on: put Flutter's file back, or build with `--lane mac` (ADR-0011).
+
+**Line ends.** The build takes the app's files from the commit, so git's `core.autocrlf` changes nothing in the IPA. A package that `flutter pub get` fetched from git with CRLF line ends stops the build, with the git commands that check it out again (ADR-0023).
+
+The lines for a launch screen of your own:
 
 ```xml
 <key>UILaunchScreen</key>
@@ -483,7 +489,7 @@ Builds, signs, checks and uploads one app ([ADR-0019](../../docs/adr/0019-wincod
 | 4. store | `doctor --store` on the signed IPA, in the `pc` lane only: its rules describe what that lane builds, and refuse the launch storyboard of an ordinary Xcode build |
 | 5. upload | `upload`: its checks again, the plan, the question, the upload, and Apple's processing |
 
-In the `pc` lane, the first step also makes every check of `build --lane pc` that is quick and only reads: the Flutter SDK (its release, and LF line ends), the project's Resources and Sources, `wincode-assets.json`, no change that is not committed, the build folders, `gen_snapshot` and the iOS SDK in WSL2, and the `Info.plist` and root files. `build --lane pc` starts with the same checks. [ADR-0019](../../docs/adr/0019-wincode-ship.md) lists what only the build can find.
+In the `pc` lane, the first step also makes every check of `build --lane pc` that is quick and only reads: the Flutter SDK (its release, and LF line ends), the project's Resources and Sources, `wincode-assets.json`, no change that is not committed, the build folders, `gen_snapshot` and the iOS SDK in WSL2, the storyboards, the line ends of packages from git, the `Info.plist` and root files, and the asset catalogs: whether the compiler makes the app's own or, for each one that it does not make, the store has a result of the asset job. `build --lane pc` starts with the same checks. [ADR-0019](../../docs/adr/0019-wincode-ship.md) lists what only the build can find.
 
 Only the IPA of this run is uploaded, never an older `signed.ipa`. Before the upload you type the name of the app, as for `upload`, and in the `mac` lane you are also asked before the run starts, as for `build`. `--yes` answers both. Without a terminal, in CI, or with `--json` or `--events`, `ship` without `--yes` stops with exit 64 before it does anything.
 

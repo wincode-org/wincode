@@ -49,7 +49,7 @@ The rows are those of the producer matrix. "Exists" means the function is in `pa
 | 5 | Native-asset frameworks | The hook run and `buildNativeAssetFramework` | The build hooks of the app's packages (ADR-0010) | The function exists; the hook run is spike E's scripts. The drivers of build 17 did not run it: the framework came with the base IPA |
 | 6 | Resource bundles | `swift build`, `normalizeResourceBundle` | The packages' resources | Exists |
 | 7 to 9 | Catalogs, loose icon PNGs | `assembleAssetResources` | The output of the cloud job, checked against its manifest (ADR-0016). Rows 8 and 9 from the catalog compiler, when the app's catalog is in scope (ADR-0018) | Exists |
-| 10 | Storyboard | Nobody | ADR-0011 rule 3; the storyboard check | `buildInfoPlist` drops the keys. The check of the launch storyboard is ADR-0022; that of `Main.storyboard` is designed, not built |
+| 10 | Storyboard | Nobody | ADR-0011 rule 3; the storyboard check | `buildInfoPlist` drops the keys. The check of the launch storyboard is ADR-0022; `Main.storyboard` passes only as Flutter's untouched one |
 | 11 | `Info.plist` | `buildInfoPlist` | The app's plist, the build settings, the SDK's files (ADR-0011 rule 2) | Exists |
 | 12 | `PkgInfo`, `AppFrameworkInfo.plist`, the app's privacy manifest | A new step: the Resources phase (below) | The app's project | New |
 | 13, 15 | Signatures, `embedded.mobileprovision` | `wincode sign` | Not part of the unsigned IPA | Exists |

@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-25
 - Amends: ADR-0013 (sections 9 and "Consequences"), ADR-0015 (sections 1 and 14) and ADR-0017 (section 3), which said that there is no `ship` for now
-- Amended: 2026-12-25, after the first real run, build 24 ("The first real run"), and again when the first step took over the pc lane's quick checks ("What the first step checks in the pc lane")
+- Amended: 2026-12-25, after the first real run, build 24 ("The first real run"), and again when the first step took over the pc lane's quick checks ("What the first step checks in the pc lane"); 2026-12-26: more of them moved there, and build 24 opens on an iPhone
 
 ## Context
 
@@ -35,7 +35,7 @@ ADR-0015 (section 1) named what a `ship` would need: a plan before anything star
 
 The first try of the first real run stopped in step 2, after step 1 and `--dry-run` had passed. It was started with `dart run`, which on Windows is Flutter's `dart.bat`, and that replaced `FLUTTER_ROOT` with its own SDK, a checkout with CRLF line ends. Step 1 compared only the release of the SDK. The build refused the line ends, as designed (ADR-0017), but later than it could have.
 
-**Every refusal of the pc lane that is quick and only reads is now in one function,** `checkPcBuild` in `wincode_core`. The build starts with it, and step 1 of `ship` calls it, also with `--dry-run`. It takes about a second, plus the start of WSL2 when it is not running.
+**Every refusal of the pc lane that is quick and only reads is now in one function,** `checkPcBuild` in `wincode_core`. The build starts with it, and step 1 of `ship` calls it, also with `--dry-run`. It takes about a second, plus the start of WSL2 when it is not running. Measured again on 2026-12-26 with the catalog check in it: the whole dry run of a new Flutter app took 1 to 2 seconds, 0.2 of them for compiling its catalog.
 
 | Moved to the first step | Where it stopped a run before |
 | --- | --- |
@@ -46,14 +46,20 @@ The first try of the first real run stopped in step 2, after step 1 and `--dry-r
 | A tracked file that differs from the commit, or is a link or a submodule | After the build folders were emptied |
 | `wincode-assets.json` cannot be read | After the copy of the commit |
 | No iOS SDK in WSL2, or one whose version files cannot be read; an `Info.plist`, privacy manifest or `AppFrameworkInfo.plist` that the app's files cannot be made from | After `swift build`, about two minutes into build 23 |
+| `Main.storyboard` or another storyboard is not Flutter's untouched one, or `Info.plist` names a nib file (ADR-0011 rule 3) | Nowhere: the lane dropped it without a word |
+| The app's own catalog is out of the compiler's scope and the store has no result of the asset job for it, or it has a mistake that `actool` stops at too | After the copy of the commit |
+| The store has no result of the asset job for the packages' catalogs | After the copy of the commit |
+| A package from git is checked out with CRLF line ends (ADR-0023) | Nowhere: the IPA had other bytes |
+
+**How the catalogs are checked without writing or fetching.** The compiler runs on the app's catalog in memory. The key of a stored result needs the git tree of every catalog. Those of the app come from its own repository. For a package's, the first step looks in the stored results: each records the address, the commit, the path and the tree of every catalog that it was made from, and a commit and a path always name the same tree. When no stored result has a catalog, none can be for these inputs. The build still fetches and hashes everything itself. Probable mistakes in the catalog are printed with the stop, since the next step may be a paid run.
 
 **What stays in the build, and why:**
 
 | Check | Why it stays |
 | --- | --- |
 | Another build holds the build folders | It is true only at the moment when the lock is taken |
-| The app's own catalog can be compiled | It is known by compiling it, which writes files. It takes about a second at the start of the build |
-| The store has the asset job's result for the catalogs | Its key needs the catalogs' hashes, and those of packages are fetched from their repositories. Whether the app's own catalog is among them depends on the compiler |
+| A stored result of the asset job has the content that its manifest says, for the trees that are in the packages' repositories | It reads every file, and fetches the repositories |
+| A package from git that the build's own `flutter pub get` fetches | It is not on this PC before |
 | The published engine files have the recorded SHA-256 | They are fetched first, and are large |
 | `pubspec.lock` resolves, and every plugin has a Swift package | `flutter pub get` and its packages are needed, which writes and uses the network |
 | The Swift package pins, the recorded patches, the build hooks, and the catalogs that `swift build` asks for | Each is the result of a step of the build |
@@ -82,10 +88,14 @@ The first try of the first real run stopped in step 2, after step 1 and `--dry-r
 The app's own catalog and its two loose icon PNGs came from the catalog compiler, version 5 (ADR-0018). The catalog of the sample's local plugin came from the stored result of an earlier run of the cloud job (ADR-0016), so nothing ran on macOS for this build.
 
 **What it does not show:**
-- how the app runs: the device test of build 24 is still open;
+- more of the app than that it opens. The maintainer confirmed on 2026-12-26 that it opens on an iPhone; the model and the iOS version were not given;
 - the `mac` lane;
 - a failure in the middle of a real run, and the command that `ship` then names;
 - App Review.
+
+## Status
+
+This record stays Proposed. It names no conditions of its own for being accepted, so none can be said to be met. Of the list above, one point is answered in part: build 24 opens on an iPhone. The `mac` lane, the default one, has had no real run of `ship`.
 
 ## Alternatives considered
 

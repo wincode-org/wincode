@@ -79,6 +79,6 @@ An app straight from `flutter create` builds in the PC lane. It needs two things
 - **Your own bundle ID.** No one can register the template's `com.example.…` with Apple, so no profile can be made for it.
 - **A git repository with a commit.** `flutter create` makes none. The dry run says so, with the commands to run.
 
-**The launch screen** of Flutter's template is a storyboard, which the PC lane cannot ship. It makes an equal white one, in the IPA only, and your files stay as they are. If you change the storyboard or its pictures, the dry run stops and shows the lines to add to `ios/Runner/Info.plist` ([Launch screen](../packages/wincode_cli/README.md#build)).
+**The launch screen** of Flutter's template is a storyboard, which the PC lane cannot ship. It makes an equal white one, in the IPA only, and your files stay as they are. If you change the storyboard or its pictures, the dry run stops and shows the lines to add to `ios/Runner/Info.plist` ([Launch screen](../packages/wincode_cli/README.md#build)). It also stops if you change `Main.storyboard`, which the PC lane replaces with code.
 
 Tried on 2026-12-25 with Flutter 3.47.5: the unsigned build and `wincode doctor --store` pass. Such an app was not signed or uploaded, and nobody has looked at its launch screen on a device yet.

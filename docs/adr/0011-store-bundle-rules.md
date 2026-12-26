@@ -88,7 +88,16 @@ The quotes from both Apple pages were checked again on 2026-10-24.
     - C1's launch storyboard names `LaunchImage`, which the icon sample's `Assets.car` doesn't have (spike C).
     - Xcode's `Assets.car` for the counter app does contain the name `LaunchImage`, Flutter's template image set (oracle run).
 
-**The storyboard check** runs when the builder reads the project, before anything compiles. (Built so far, and narrower: the pc lane makes the launch screen of Flutter's untouched template and stops on any other, [ADR-0022](0022-launch-screen-of-the-template.md). `Main.storyboard` is not checked.)
+**The storyboard check** runs when the builder reads the project, before anything compiles. 
+
+**What is built is narrower** (2026-12-26). It compares files with Flutter's template, by the SHA-256 of their text with LF line ends, instead of parsing them:
+
+- **`Main.storyboard`** passes only as Flutter's untouched one. Its text is the same in every template from July 2016 (flutter/flutter #4841) to Flutter 3.47.7, but for a few hours in November 2021, when a change was made and undone. Any other text stops, also a harmless one that Xcode rewrote. The file is parsed only for the message, which names what the app would lose.
+- **The launch storyboard** has a record of its own, [ADR-0022](0022-launch-screen-of-the-template.md).
+- **Any other storyboard** stops when it is in the app target's Resources phase, also a changed one of another language. One that is only in the folder is in no app, Xcode's included, so it passes. A `.xib` in that phase stops as a resource with no rule (ADR-0017).
+- **`NSMainNibFile`** in `Info.plist` stops.
+
+The design, as decided:
 
 - **Inputs:** it parses, as XML, every storyboard that the app's Info.plist names (`UIMainStoryboardFile`, each scene's `UISceneStoryboardFile`, `UILaunchStoryboardName`), from `ios/Runner/`.
 - **A main storyboard passes** when:
