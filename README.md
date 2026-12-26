@@ -9,7 +9,7 @@
 *A real run, build 24 of the public sample. Redrawn, shortened and sped up; the real one took about 8 minutes.*
 
 > [!NOTE]
-> winCode is pre-alpha. There is no installer yet; v0.1.0 is the first planned release. Bug reports and ideas are welcome in the [issues](https://github.com/wincode-org/wincode/issues).
+> winCode is pre-alpha. Its first release, [0.1.0](docs/releases/0.1.0.md), is source code and documentation only: there is no installer and no ready-made `wincode.exe`, and setup builds it on your PC. Bug reports and ideas are welcome in the [issues](https://github.com/wincode-org/wincode/issues).
 
 > [!WARNING]
 > The PC lane runs Apple's iOS SDK on Windows. Apple's agreement allows that SDK only on Apple computers, so your developer account may be at risk. Until the legal review is done, use the PC lane only with a test app. See [Legal](#legal).
@@ -117,7 +117,7 @@ winCode builds on [xtool](https://github.com/xtool-org/xtool) instead of reimple
 | `apps/wincode_studio` | Placeholder for winCode Studio, the Windows app |
 | `toolchain` | Placeholder for a ready-made WSL2 toolchain. Today `tools/setup-wsl-toolchain.sh` sets it up |
 | `engine` | Scripts that build `gen_snapshot` for iOS on Linux |
-| `docs` | The plan, the status, the design decisions (`adr`), the format specs and the spike results |
+| `docs` | The plan, the status, the design decisions (`adr`), the format specs, the spike results and the release notes (`releases`) |
 | `samples` | The public sample app |
 | `spikes` | Time-boxed experiments and their scripts (results are in `docs/spikes`) |
 | `third_party` | Upstream source kept as an exact copy, with its own licence (xtool, ADR-0007) |

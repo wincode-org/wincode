@@ -1077,7 +1077,10 @@ class _Preflight extends _Command {
       'IPA (signed.ipa in the output folder by default) with its bundle ID, version, build number and signature. In '
       "App Store Connect, with GET requests only: the key works, the app record exists, the build number is above every "
       "existing build's, and the App ID has an active App Store profile.\n\n"
-      'The API key is read from the folder that WINCODE_ASC_KEY_DIR names: AuthKey_<Key ID>.p8 and issuer-id.';
+      'The API key is AuthKey_<Key ID>.p8 and issuer-id. With credentials in wincode.yaml, they are read from the folder of '
+      'that name in your keys folder (%USERPROFILE%\\.wincode\\keys, or the folder that WINCODE_KEYS_DIR names), or from the '
+      'folder that WINCODE_ASC_KEY_DIR_<REF> names; <REF> is the name in capitals, with _ for -. Without credentials, they '
+      'are read from the folder that WINCODE_ASC_KEY_DIR names.';
 
   @override
   String get invocation => 'wincode preflight [<signed .ipa>]';

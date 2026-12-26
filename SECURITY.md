@@ -1,12 +1,12 @@
 # Security Policy
 
-winCode is pre-alpha and has no supported releases yet.
+winCode is pre-alpha. Only the latest [release](https://github.com/wincode-org/wincode/releases) gets security fixes, and a fix comes as a new release.
 
 ## Reporting a vulnerability
 
 Please do not open a public issue. The only reporting channel is GitHub's private vulnerability reporting: go to the **Security** tab of this repository and choose **Report a vulnerability**. A project mailbox will be added later.
 
-Include what you found, how to reproduce it, and the affected version or commit. We aim to acknowledge reports within 7 days.
+Include what you found, how to reproduce it, and the version and commit that `wincode --version` prints. We aim to acknowledge reports within 7 days.
 
 ## Scope
 

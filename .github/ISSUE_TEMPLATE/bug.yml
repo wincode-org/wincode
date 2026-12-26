@@ -2,32 +2,62 @@ name: Bug report
 description: Something does not work as expected
 labels: ["bug"]
 body:
-  - type: textarea
-    id: what
+  - type: markdown
     attributes:
-      label: What happened?
-      description: What did you expect, and what happened instead?
-    validations:
-      required: true
-  - type: textarea
-    id: repro
-    attributes:
-      label: Steps to reproduce
-    validations:
-      required: true
+      value: |
+        **This report is public. Never paste a key, the content of a `.p8` file or `dist.key`, a Key ID or an Issuer ID.** The name of a `.p8` file contains the Key ID.
+
+        Add `--redact` to the `wincode` command: it hides your bundle ID, your team ID and the names of your apps in the output. Read the output before you paste it. It can still show folders with your Windows user name.
   - type: input
     id: version
     attributes:
-      label: winCode version or commit
+      label: Output of `wincode --version`
+      description: If setup stopped before it built `wincode.exe`, give the output of `git rev-parse HEAD` in the winCode folder.
+      placeholder: wincode 0.1.0 (commit ...)
     validations:
       required: true
   - type: input
-    id: env
+    id: windows
     attributes:
-      label: Windows, WSL2 distro and Flutter version
+      label: Windows version
+      description: Press Windows+R and run `winver`.
+      placeholder: Windows 11 Pro, 25H2, build 26200
+    validations:
+      required: true
   - type: textarea
-    id: logs
+    id: wsl
     attributes:
-      label: Logs
-      description: Remove secrets (tokens, keys, Apple IDs) before pasting.
-      render: shell
+      label: Output of `wsl --version`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: flutter
+    attributes:
+      label: Flutter version of the app
+  - type: dropdown
+    id: lane
+    attributes:
+      label: Lane
+      options:
+        - PC lane (--lane pc)
+        - Mac lane (the default)
+        - No lane, it happened in setup (tools\setup.ps1)
+        - No lane, it happened in another command
+    validations:
+      required: true
+  - type: textarea
+    id: step
+    attributes:
+      label: The failed step and its output
+      description: The command that you ran, the step that failed (for example "2. build"), and everything it printed, with `--redact`. No keys, no Key ID, no Issuer ID.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Add the steps to see it again, if they are more than the command above.
+    validations:
+      required: true

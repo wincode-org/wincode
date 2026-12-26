@@ -1,6 +1,6 @@
 # Status
 
-As of 2026-12-26. winCode is pre-alpha: nothing is tagged or released, and there is no installer. The plan of record is [PLAN.md](PLAN.md). Every build named here went to a test app record in App Store Connect. "Valid" means that App Store Connect processed the build and accepted it, which is not App Review.
+As of 2026-12-26. winCode is pre-alpha. The first release, [0.1.0](releases/0.1.0.md), is source code and documentation only: there is no installer and no ready-made `wincode.exe`. The plan of record is [PLAN.md](PLAN.md). Every build named here went to a test app record in App Store Connect. "Valid" means that App Store Connect processed the build and accepted it, which is not App Review.
 
 ## The commands
 
