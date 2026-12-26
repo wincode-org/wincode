@@ -81,4 +81,17 @@ An app straight from `flutter create` builds in the PC lane. It needs two things
 
 **The launch screen** of Flutter's template is a storyboard, which the PC lane cannot ship. It makes an equal white one, in the IPA only, and your files stay as they are. If you change the storyboard or its pictures, the dry run stops and shows the lines to add to `ios/Runner/Info.plist` ([Launch screen](../packages/wincode_cli/README.md#build)). It also stops if you change `Main.storyboard`, which the PC lane replaces with code.
 
-Tried on 2026-12-25 with Flutter 3.47.5: the unsigned build and `wincode doctor --store` pass. Such an app was not signed or uploaded, and nobody has looked at its launch screen on a device yet.
+Tested on 2026-12-26 with Flutter 3.47.5: `wincode ship` built, signed and uploaded such an app, unchanged except for its bundle ID and version, and App Store Connect processed it as valid (build 25). On an iPhone 15 with iOS 27.3.1 it opens, its + button counts, and its launch screen is plain white in light and in dark mode.
+
+## After the upload
+
+When `wincode ship` ends, the build is in App Store Connect. These steps bring it to your iPhone.
+
+1. **Open the TestFlight tab** of your app in [App Store Connect](https://appstoreconnect.apple.com). The build is listed there.
+2. **Answer the export compliance question.** If the build says "Missing Compliance", it is not in TestFlight yet: click Manage beside it and answer ([Apple's steps](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-export-compliance-information-for-beta-builds)). A new Flutter app waits here, because its `Info.plist` does not answer. `wincode ship` says so before the build and after the upload.
+3. **Add yourself to an internal testing group.** In the TestFlight tab, make a group under "Internal Testing" and add yourself and the build to it ([Apple's steps](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers)). A tester must be a user of your App Store Connect team who has access to the app.
+4. **Install the app.** Get Apple's TestFlight app from the App Store on your iPhone, sign in with that tester's Apple account, and install the build from there.
+
+**The answer is yours.** It is a legal declaration about the encryption that your app uses. winCode never gives it, never writes it into your project, and does not say which answer is right. Read Apple's page [Complying with Encryption Export Regulations](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations), which also covers the libraries that an app links. One fact for it: Flutter's engine contains its own TLS library, BoringSSL.
+
+You can answer in two ways: for each build, as in step 2, or once, with the key `ITSAppUsesNonExemptEncryption` and your answer in `ios/Runner/Info.plist`, which you then commit.

@@ -1,9 +1,9 @@
 # 0019. wincode ship: build, sign, check and upload one app in one command
 
-- Status: Proposed
+- Status: Accepted for the pc lane (2026-12-26); Proposed for the mac lane ("Status")
 - Date: 2026-12-25
 - Amends: ADR-0013 (sections 9 and "Consequences"), ADR-0015 (sections 1 and 14) and ADR-0017 (section 3), which said that there is no `ship` for now
-- Amended: 2026-12-25, after the first real run, build 24 ("The first real run"), and again when the first step took over the pc lane's quick checks ("What the first step checks in the pc lane"); 2026-12-26: more of them moved there, and build 24 opens on an iPhone
+- Amended: 2026-12-25, after the first real run, build 24 ("The first real run"), and again when the first step took over the pc lane's quick checks ("What the first step checks in the pc lane"); 2026-12-26: more of them moved there, build 24 opens on an iPhone, build 25 passed its device test ("The second real build"), and `ship` says when the export compliance answer is missing ("Export compliance")
 
 ## Context
 
@@ -70,7 +70,7 @@ The first try of the first real run stopped in step 2, after step 1 and `--dry-r
 - One command takes an app from its sources to App Store Connect, and what can be known early fails early.
 - `checks` and `upload` ask App Store Connect some of the same questions twice. A build number can be taken while a build runs, so the second look is needed.
 - `build`, `sign` and `upload` stay as they are, and are what `ship` sends people to after a failure.
-- Tested with fakes, and run once for real, in the `pc` lane ("The first real run", below). No real build has gone through `ship` in the `mac` lane.
+- Tested with fakes, and run for real in the `pc` lane, for builds 24 and 25 (below). No real build has gone through `ship` in the `mac` lane.
 
 ## The first real run (build 24, 2026-12-25)
 
@@ -93,9 +93,30 @@ The app's own catalog and its two loose icon PNGs came from the catalog compiler
 - a failure in the middle of a real run, and the command that `ship` then names;
 - App Review.
 
+## The second real build (build 25, 2026-12-26)
+
+An app from `flutter create`, Flutter 3.47.5, unchanged except for its bundle ID and version, with winCode at `c4bc690`. Version 1.0.0 (25), 42 files, a signed IPA of 6,168,526 bytes, nothing from a Mac. App Store Connect processed it as valid, with one warning, code 90725.
+
+- **The first run stopped in step 3.** `wslpath` in that version of WSL cannot take a relative path with dots, and `wincode.yaml` named the profile with one. The run that passed named the configuration with a full path in `--config`. Pull request #120 fixed it, and `wincode sign` then passed on the same PC with the default `wincode.yaml`.
+- **The build did not appear in TestFlight at first.** `ship` had ended with "passed, all 5 steps", and the build waited for the export compliance answer. That led to the next section.
+- **Device test,** by the maintainer, on an iPhone 15 with iOS 27.3.1: the app opens, shows Flutter's icon, its + button counts, and its launch screen is plain white in light and in dark mode.
+
+## Export compliance
+
+App Store Connect asks for each build which encryption it uses, unless its `Info.plist` has `ITSAppUsesNonExemptEncryption`. A new Flutter app does not have it. Its build is processed as valid and then waits, as "Missing Compliance", and nobody can install it.
+
+- **After the upload,** `upload`, and so `ship`, reads the build's `internalBuildState`. Apple documents its value `MISSING_EXPORT_COMPLIANCE`. The build's own field `usesNonExemptEncryption` can be absent too, but Apple's documentation does not say what that means, so it is not used.
+- **The exit code stays 0.** The upload is done, and only a person can do the rest. For the same reason a read that fails is a warning and not a failure.
+- **Before the build,** step 1 warns in both lanes when the project's `Info.plist` has no answer. It is not a refusal: answering for each build is one of Apple's two ways.
+- **winCode never answers,** never writes the key and never suggests an answer. It is a legal declaration of the person who ships the app ([Apple's page](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)).
+
+Tested with fakes only. No real upload has shown the new message.
+
 ## Status
 
-This record stays Proposed. It names no conditions of its own for being accepted, so none can be said to be met. Of the list above, one point is answered in part: build 24 opens on an iPhone. The `mac` lane, the default one, has had no real run of `ship`.
+**Accepted for the `pc` lane** (2026-12-26): `ship` took two apps from their sources to App Store Connect, both valid, and build 25 passed its device test.
+
+**Proposed for the `mac` lane,** the default one: `ship` has never run there for real.
 
 ## Alternatives considered
 
