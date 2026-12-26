@@ -30,13 +30,6 @@ Future<void> main(List<String> args) async {
       );
     }
     final commit = await cleanCommit(repository);
-    // The version that release-please keeps for the whole repository.
-    final version =
-        (jsonDecode(
-              File('${repository.path}/.release-please-manifest.json')
-                  .readAsStringSync(),
-            ) as Map<String, Object?>)['.']!
-            as String;
     await _run(_dart, ['pub', 'get'], cli);
     final into = Directory(
       args.firstOrNull ?? '${repository.path}/build/wincode',
@@ -44,7 +37,7 @@ Future<void> main(List<String> args) async {
     await buildExe(
       repository: repository,
       into: into,
-      version: version,
+      version: releasedVersion(repository),
       commit: commit,
     );
     stdout.write(
@@ -56,6 +49,14 @@ Future<void> main(List<String> args) async {
     exitCode = 1;
   }
 }
+
+/// The version that release-please keeps for the whole [repository].
+String releasedVersion(Directory repository) =>
+    (jsonDecode(
+          File('${repository.path}/.release-please-manifest.json')
+              .readAsStringSync(),
+        ) as Map<String, Object?>)['.']!
+        as String;
 
 /// The commit that is checked out in [repository]. A tracked file that differs from it stops the build, since the commit
 /// that the exe prints would not say what is in it.

@@ -46,7 +46,7 @@ The **names, paths and keys** check (`.github/workflows/hygiene.yml`, `tools/sca
 
 ## Releases
 
-[release-please](https://github.com/googleapis/release-please) opens the release PR from Conventional Commits. Releases are deferred until the first tagged release: nothing is tagged yet, and the release PR stays open and unmerged until the maintainer decides to cut 0.1.0.
+[release-please](https://github.com/googleapis/release-please) opens the release PR from Conventional Commits and keeps it up to date. The maintainer decides when to release. Merging that PR makes the tag, such as `v0.1.0`, and the GitHub release with the changelog. A release is source code and documentation, with no program attached. Its notes in plain words are in [docs/releases](docs/releases).
 
 That PR is opened with the default `GITHUB_TOKEN`, and GitHub does not start the usual checks for it: its workflow runs stay in `action_required` with no jobs, so the required checks never report and the PR stays blocked. Until a token for release-please that is not the default one is chosen, the maintainer approves its workflow runs manually. This section will say which token when it is chosen.
 

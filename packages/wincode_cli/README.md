@@ -10,7 +10,7 @@ wincode <command> [arguments]
 
 ## Build and start wincode.exe
 
-There is no download yet, so you build the program on Windows from a clean checkout of this repository, with Dart 3.13 or later (Flutter's `dart` will do):
+The releases hold no `wincode.exe`. `tools\setup.ps1` builds it when it sets up the PC lane. To build it alone, do so on Windows from a clean checkout of this repository, with Dart 3.13 or later (Flutter's `dart` will do):
 
 ```
 cd packages\wincode_cli

@@ -8,37 +8,57 @@ import 'package:test/test.dart';
 
 import '../tool/build_exe.dart';
 
+Future<void> _git(Directory repository, List<String> arguments) async {
+  final r = await Process.run('git', [
+    ...['-C', repository.path, '-c', 'user.name=Test'],
+    ...['-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false'],
+    ...arguments,
+  ]);
+  expect(r.exitCode, 0, reason: '${r.stderr}');
+}
+
 /// The wincode.exe that tool/build_exe.dart makes, started as a user starts it: as a program of its own, with the
 /// environment and the current folder that it is given.
 void main() {
   late Directory temp;
   late Directory made;
   late String exe;
-  final commit = 'c0ffee' * 6 + 'c0ff';
+  late String commit;
 
   setUpAll(() async {
     temp = Directory.systemTemp.createTempSync('wincode_exe_');
     made = Directory('${temp.path}\\made');
+    // A commit whose manifest is that of release-please's pull request for 0.1.0.
+    final release = Directory('${temp.path}\\release')..createSync();
+    File('${release.path}\\.release-please-manifest.json')
+        .writeAsStringSync('{\n  ".": "0.1.0"\n}\n');
+    await _git(release, ['init', '-q']);
+    await _git(release, ['add', '.']);
+    await _git(release, ['commit', '-qm', 'chore(main): release 0.1.0']);
+    commit = await cleanCommit(release);
     await buildExe(
       repository: Directory('../..').absolute,
       into: made,
-      version: '1.2.3',
+      version: releasedVersion(release),
       commit: commit,
     );
     exe = '${made.path}\\$exeName';
   });
   tearDownAll(() => temp.deleteSync(recursive: true));
 
-  test('--version prints the version and the commit', () async {
-    final text = await Process.run(exe, ['--version']);
-    expect(text.exitCode, 0);
-    expect('${text.stdout}'.trim(), 'wincode 1.2.3 (commit $commit)');
-    final json = await Process.run(exe, ['--version', '--json']);
-    expect(jsonDecode('${json.stdout}'), {
-      'version': '1.2.3',
-      'commit': commit,
-    });
-  });
+  test(
+    'from the commit of release 0.1.0 prints that version and commit',
+    () async {
+      final text = await Process.run(exe, ['--version']);
+      expect(text.exitCode, 0);
+      expect('${text.stdout}'.trim(), 'wincode 0.1.0 (commit $commit)');
+      final json = await Process.run(exe, ['--version', '--json']);
+      expect(jsonDecode('${json.stdout}'), {
+        'version': '0.1.0',
+        'commit': commit,
+      });
+    },
+  );
 
   group('the notices beside it', () {
     late String notices;
@@ -155,19 +175,10 @@ void main() {
 
   test('a checkout with changes is refused: the commit would not say what is in the exe', () async {
     final repository = Directory('${temp.path}\\repository')..createSync();
-    Future<void> git(List<String> arguments) async {
-      final r = await Process.run('git', [
-        ...['-C', repository.path, '-c', 'user.name=Test'],
-        ...['-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false'],
-        ...arguments,
-      ]);
-      expect(r.exitCode, 0, reason: '${r.stderr}');
-    }
-
     final file = File('${repository.path}\\a.txt')..writeAsStringSync('a');
-    await git(['init', '-q']);
-    await git(['add', '.']);
-    await git(['commit', '-qm', 'a']);
+    await _git(repository, ['init', '-q']);
+    await _git(repository, ['add', '.']);
+    await _git(repository, ['commit', '-qm', 'a']);
     expect(await cleanCommit(repository), matches(RegExp(r'^[0-9a-f]{40}$')));
     file.writeAsStringSync('b');
     await expectLater(

@@ -1,7 +1,20 @@
 name: Device report
-description: Report whether winCode works on your iPhone
+description: Report whether an app built with winCode runs on your iPhone
 labels: ["needs-device-test"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public. Never paste a key, the content of a `.p8` file or `dist.key`, a Key ID or an Issuer ID.** The name of a `.p8` file contains the Key ID.
+
+        Add `--redact` to the `wincode` command: it hides your bundle ID, your team ID and the names of your apps in the output. Read the output before you paste it. It can still show folders with your Windows user name.
+  - type: input
+    id: version
+    attributes:
+      label: Output of `wincode --version`
+      placeholder: wincode 0.1.0 (commit ...)
+    validations:
+      required: true
   - type: input
     id: device
     attributes:
@@ -12,33 +25,42 @@ body:
     id: ios
     attributes:
       label: iOS version
-      description: winCode targets iOS 17.4 or later.
     validations:
       required: true
   - type: input
     id: flutter
     attributes:
-      label: Flutter version
+      label: Flutter version of the app
     validations:
       required: true
   - type: dropdown
-    id: account
+    id: lane
     attributes:
-      label: Apple account type
-      options: [Free Apple ID, Paid developer account]
+      label: Lane
+      options:
+        - PC lane (--lane pc)
+        - Mac lane (the default)
     validations:
       required: true
   - type: dropdown
     id: stage
     attributes:
-      label: How far did it get?
+      label: What worked?
+      description: Builds reach the iPhone through TestFlight.
       multiple: true
-      options: [Build, Sign, Install, Launch, Debug / hot reload, Upload to App Store Connect]
+      options:
+        - Build
+        - Sign
+        - Upload
+        - Processed as valid by App Store Connect
+        - Installed from TestFlight
+        - The app opens
+        - The app works as expected
     validations:
       required: true
   - type: textarea
     id: notes
     attributes:
-      label: Notes and logs
-      description: Remove secrets before pasting.
-      render: shell
+      label: Notes, and the output of what failed
+      description: With `--redact`. No keys, no Key ID, no Issuer ID.
+      render: text
