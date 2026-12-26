@@ -1,6 +1,6 @@
 # Producer matrix: who makes each file of a finished IPA
 
-Status: 2026-12-13; the asset catalogs, 2026-12-25. Measured on one real Flutter app with eleven native plugins, built through the hybrid lane (ADR-0008) and compared with an Xcode-built copy of the same app by `tools/ipa-diff`. The app is not named. The rows describe build 14, the last build that carried Xcode's storyboard, except rows 7 to 9, which describe build 18. Build 17, which has none, was uploaded and run on an iPhone on 2026-11-21 (section "Build 17"). Build 18 is build 17 with the files of rows 7 to 9 made by the cloud job of ADR-0016; it was uploaded on 2026-12-11 and run on an iPhone (section "Build 18"). Build 21 is another app, the public sample `samples/plugins_demo`: the first build whose own catalog and loose icon PNGs come from winCode's catalog compiler (section "Build 21"). Build 22 is the measured app again, made from scratch, with those files from the compiler too (section "Build 22"). Build 23 is the public sample again, with an app icon with an image for each size and nothing from the cloud job (section "Build 23"). Build 24 is the public sample again, and the first build that one `wincode ship` made, signed and uploaded (section "Build 24"); its device test is still open.
+Status: 2026-12-13; the asset catalogs, 2026-12-25; build 25, 2026-12-26. Measured on one real Flutter app with eleven native plugins, built through the hybrid lane (ADR-0008) and compared with an Xcode-built copy of the same app by `tools/ipa-diff`. The app is not named. The rows describe build 14, the last build that carried Xcode's storyboard, except rows 7 to 9, which describe build 18. Build 17, which has none, was uploaded and run on an iPhone on 2026-11-21 (section "Build 17"). Build 18 is build 17 with the files of rows 7 to 9 made by the cloud job of ADR-0016; it was uploaded on 2026-12-11 and run on an iPhone (section "Build 18"). Build 21 is another app, the public sample `samples/plugins_demo`: the first build whose own catalog and loose icon PNGs come from winCode's catalog compiler (section "Build 21"). Build 22 is the measured app again, made from scratch, with those files from the compiler too (section "Build 22"). Build 23 is the public sample again, with an app icon with an image for each size and nothing from the cloud job (section "Build 23"). Build 24 is the public sample again, and the first build that one `wincode ship` made, signed and uploaded (section "Build 24"); its device test is still open.
 
 A finished IPA is a folder of files. This page puts every file into a group and says who makes that group today when winCode builds the app, and what still needs a tool that runs only on a Mac. It describes the files, not App Review: Apple's processing of these builds and a run on a device are the only acceptance tests so far (PLAN, "Where we stand").
 
@@ -139,6 +139,20 @@ Build 24 is the public sample `samples/plugins_demo` at commit `632be87`, with t
 
 So build 24 adds no row: each was proven before it. What it shows is that the steps, already proven one by one, work as one command in the PC lane.
 
+## Build 25: a new app from `flutter create`
+
+Build 25 is what `flutter create` of Flutter 3.47.5 writes, unchanged except for the bundle ID and the version, built, signed, checked and uploaded by `wincode ship --lane pc` with winCode at `c4bc690`. It is the first build whose launch screen winCode made from the template's storyboard ([ADR-0022](adr/0022-launch-screen-of-the-template.md)).
+
+| Evidence | Result |
+| --- | --- |
+| Producers | 42 files, each with its producer, and nothing from a Mac. Rows 8 and 9 come from the catalog compiler, and `Assets.car` also holds the white launch colour. There is no row 7: the app has no plugins. |
+| Sign, `doctor --store`, the checks before the upload | All passed. A first run had stopped at signing, on a relative profile path in WSL (ADR-0019, "The second real build"). |
+| What was sent | Version 1.0.0 (25), 6,168,526 bytes. |
+| App Store Connect | Uploaded to the test record. Processed as valid. No error. One warning, code 90725, the same SDK notice as build 17's. It was not in TestFlight before the export compliance question was answered. |
+| Device | By the maintainer, on an iPhone 15 with iOS 27.3.1 (2026-12-26): it opens, shows Flutter's icon, the + button counts, and the launch screen is plain white in light and in dark mode. |
+
+**Proven by it:** the launch screen that ADR-0022 makes, and that an unchanged new Flutter app needs nothing from a Mac.
+
 ## Patches in what winCode builds
 
 The payments SDK in the measured app builds from source with the four `#Preview` blocks removed (the macro server of the Darwin SDK lacks the preview macros). The patch is recorded in `third_party/README.md`. Nothing else in the dependencies was edited.
@@ -152,7 +166,7 @@ The Swift build of the measured app logs 23 distinct warnings. All of them are i
 - Payment return URLs: a payment that comes back to the app through a URL (3-D Secure, a redirect method) was not exercised. The reference's payment sheet has no return URL, and build 17's device test only opened the sheet.
 - Deep links and universal links: not exercised. The reference declares no URL scheme for deep links and no associated domain, so there is no behaviour to compare. `tools/ipa-declarations` shows only that what the reference declares is unchanged.
 - Every row: App Review has not judged a build made this way.
-- Other devices and iOS versions: builds 17 and 18 each ran on one iPhone, and the iOS version was not recorded for either. Builds 21, 22 and 23 each ran on an iPhone 15, the first with iOS 27.2.1 and the others with 27.3.1. Build 24 opens on an iPhone; the model and the iOS version were not given. The minimum supported version (iOS 15) is not covered. Apple Pay is not configured in the reference.
+- Other devices and iOS versions: builds 17 and 18 each ran on one iPhone, and the iOS version was not recorded for either. Builds 21, 22 and 23 each ran on an iPhone 15, the first with iOS 27.2.1 and the others with 27.3.1. Build 24 opens on an iPhone; the model and the iOS version were not given. Build 25 ran on an iPhone 15 with iOS 27.3.1. The minimum supported version (iOS 15) is not covered. Apple Pay is not configured in the reference.
 - Row 1: what build 17 shows is for this app's two sign-in flows and its payment sheet. A plugin that needs another launch event or another URL callback is not covered.
 - Row 2, byte for byte: on the pure lane's sample (ADR-0017, section 5), Xcode's `App` differs in the one file URI (the code 48 bytes, the constants 112) and in Xcode's ad-hoc signature (18,144 bytes), with the same sections and load commands. That the URI causes the whole 160 bytes is not shown byte for byte.
 - Rows 8 and 9 from the catalog compiler: builds 21 to 23 show nothing about a per-size icon set with the 25 entries of flutter_launcher_icons, image sets in the app catalog, an iPad or other iOS versions. Compare mode alone covers those two kinds of set (ADR-0018, section 3). Row 7 always comes from `actool` in the cloud job.

@@ -221,6 +221,7 @@ void main() {
   late bool listCertificate;
   late FakeAnswer? createUpload;
   late String processing;
+  late String testFlight;
   late Uint8List made;
   late List<Finding> Function() pcFindings;
   final sent = <int>[];
@@ -307,6 +308,11 @@ void main() {
           },
         ],
       }),
+      'GET /v1/builds/BUILD00001/buildBetaDetail' => FakeAnswer(
+        data('buildBetaDetails', 'BUILD00001', {
+          'internalBuildState': testFlight,
+        }),
+      ),
       _ => FakeAnswer.error(404, 'NOT_FOUND'),
     };
   }
@@ -321,6 +327,7 @@ void main() {
     listCertificate = true;
     createUpload = null;
     processing = 'VALID';
+    testFlight = 'READY_FOR_BETA_TESTING';
     made = _unsigned();
     pcFindings = () => [const Finding.pass('pc-build', 'unsigned.ipa made')];
     sent.clear();
@@ -854,6 +861,95 @@ void main() {
         ]),
       );
       expect(happened, containsAllInOrder(['dispatch', 'zsign', 'part']));
+    });
+  });
+
+  group('the export compliance answer', () {
+    const warning =
+        'WARN  ios/Runner/Info.plist has no ITSAppUsesNonExemptEncryption';
+    File plist() => File('${temp.path}/ios/Runner/Info.plist');
+
+    /// Takes the sample's own declaration out of the app, or puts [value] in its place.
+    void declare(String? value) {
+      final key = RegExp(
+        r'\s*<key>ITSAppUsesNonExemptEncryption</key>\s*<(true|false)/>',
+      );
+      final text = plist().readAsStringSync();
+      expect(key.hasMatch(text), isTrue);
+      plist().writeAsStringSync(
+        text.replaceFirst(
+          key,
+          value == null
+              ? ''
+              : '\n\t<key>ITSAppUsesNonExemptEncryption</key>\n\t$value',
+        ),
+      );
+    }
+
+    for (final args in [
+      ['--lane', 'pc', '--dry-run'],
+      ['--lane', 'pc', '--yes'],
+      ['--dry-run'],
+      ['--yes'],
+    ]) {
+      test(
+        'no key in Info.plist: step 1 of ship ${args.join(' ')} warns, with both ways to answer',
+        () async {
+          declare(null);
+          final (code, out, _) = await wincode(args);
+          expect(code, 0);
+          final checks = out.substring(0, out.indexOf('== 2 of 5'));
+          expect(
+            checks,
+            stringContainsInOrder([
+              warning,
+              'answer for each build in App Store Connect',
+              'or add the key',
+              'to ios/Runner/Info.plist and commit it',
+              'https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations',
+            ]),
+          );
+        },
+      );
+    }
+
+    for (final value in ['<true/>', '<false/>']) {
+      test('$value in Info.plist: no warning', () async {
+        declare(value);
+        final (code, out, _) = await wincode(['--lane', 'pc', '--dry-run']);
+        expect(code, 0);
+        expect(out, isNot(contains(warning)));
+      });
+    }
+
+    test('a value that is no answer is as none', () async {
+      declare('<string>NO</string>');
+      final (_, out, _) = await wincode(['--lane', 'pc', '--dry-run']);
+      expect(out, contains(warning));
+    });
+
+    test(
+      'is missing after the upload: the last line does not say only "passed"',
+      () async {
+        testFlight = 'MISSING_EXPORT_COMPLIANCE';
+        final (code, out, _) = await wincode(['--lane', 'pc', '--yes']);
+        expect(code, 0);
+        expect(
+          out,
+          endsWith(
+            'wincode ship: passed, all 5 steps. The build is not in TestFlight yet: answer the export compliance question first (above)\n',
+          ),
+        );
+      },
+    );
+
+    test('with --json, the object of the upload step has it', () async {
+      testFlight = 'MISSING_EXPORT_COMPLIANCE';
+      final (code, out, _) = await wincode(['--lane', 'pc', '--yes', '--json']);
+      expect(code, 0);
+      final steps =
+          (jsonDecode(out) as Map<String, Object?>)['steps']! as List<Object?>;
+      expect(steps.last, containsPair('exportComplianceMissing', true));
     });
   });
 

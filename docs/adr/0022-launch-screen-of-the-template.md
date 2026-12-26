@@ -1,6 +1,6 @@
 # 0022. The pc lane makes the launch screen of Flutter's template
 
-- Status: Proposed
+- Status: Accepted (2026-12-26, after the device test of build 25)
 - Date: 2026-12-25
 
 ## Context
@@ -33,7 +33,7 @@ Two facts about the template, both looked up:
 ## Consequences
 
 - A new app builds in the pc lane without a change to its iOS files.
-- **Not tested on a device.** Builds 21 to 23 showed launch colours of this form on an iPhone, but a white one made by this rule was not uploaded.
+- **Tested on a device** (2026-12-26). Build 25, an app from `flutter create` that was changed only in its bundle ID and version, was processed as valid. On an iPhone 15 with iOS 27.3.1 its launch screen is plain white in light and in dark mode ([producer matrix](../producer-matrix.md), "Build 25"). An iPad and other iOS versions were not tested.
 - An app with its own launch picture, such as one from `flutter_native_splash`, has to describe it in `Info.plist` once. When Flutter changes its template, new apps stop with the same message until the new hash is added.
 - If the app adds `UILaunchScreen` and keeps `UILaunchStoryboardName`, an Xcode build has both. Which one iOS then uses is not looked into.
 - `Main.storyboard` has the same rule since 2026-12-26: only Flutter's untouched one passes (ADR-0011, "The storyboard check").

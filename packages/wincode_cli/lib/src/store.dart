@@ -123,6 +123,14 @@ Finding _finding(StoreFinding f) {
   };
 }
 
+/// The build settings of the app's Xcode project in the folder [ios], with a version that is not the build's.
+BuildSettings projectSettings(WincodeConfig config, Directory ios) =>
+    resolveBuildSettings(
+      iosDir: ios,
+      configuration: config.configuration,
+      generated: flutterGeneratedSettings(buildName: '1.0.0', buildNumber: '1'),
+    );
+
 /// What the project says, for the rules that compare with it: null, and an INFO line in [findings], when the folder is
 /// missing or cannot be read.
 StoreProject? _project(WincodeConfig config, List<Finding> findings) {
@@ -140,11 +148,7 @@ StoreProject? _project(WincodeConfig config, List<Finding> findings) {
   try {
     final projectText = File('${ios.path}/Runner.xcodeproj/project.pbxproj')
         .readAsStringSync();
-    final settings = resolveBuildSettings(
-      iosDir: ios,
-      configuration: config.configuration,
-      generated: flutterGeneratedSettings(buildName: '1.0.0', buildNumber: '1'),
-    );
+    final settings = projectSettings(config, ios);
     final plist = settings['INFOPLIST_FILE'];
     final template = plist == null || plist.isEmpty
         ? null

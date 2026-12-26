@@ -32,7 +32,7 @@ The folder `build\wincode` then holds `wincode.exe`, winCode's `LICENSE`, and `T
 | `upload [<signed .ipa>]` | Upload the signed IPA to App Store Connect and wait for its processing | built (4), exercised against App Store Connect (builds 15 and 16 of a test app, VALID) |
 | `status` | Show the state of the app's latest uploads in App Store Connect. Read-only | 4 |
 | `build` | Build the unsigned IPA on the app's macOS runner (GitHub Actions) and download it | built (5), exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16) |
-| `ship` | Build, sign, check and upload one app, in one command | built (ADR-0019), tested with fakes, and run once for real in the `pc` lane (build 24 of the public sample, VALID; it opens on an iPhone) |
+| `ship` | Build, sign, check and upload one app, in one command | built (ADR-0019), tested with fakes, and run for real in the `pc` lane (build 24 of the public sample and build 25, a new app from `flutter create`, both VALID; build 25 tested on an iPhone 15) |
 | `doctor` | Check the setup (with `--sign`, what `sign` needs; with `--build`, what `build` checks; with `--store`, the IPA in the output folder against the store rules, ADR-0017), or a Mach-O binary against the SDK or a reference build | works |
 
 ## Global options
@@ -351,6 +351,8 @@ Then it prints the plan (app, version and build number, file name and size, MD5 
 
 The requests are the spike's, in its order: `GET /v1/apps`, `POST /v1/buildUploads`, `POST /v1/buildUploadFiles`, the parts of the file that Apple names, `PATCH /v1/buildUploadFiles/{id}` with the MD5, and `GET /v1/buildUploads/{id}` every 30 s until the build is valid or failed, or `--timeout` (minutes, or seconds with an `s`; 20 minutes by default) has passed. Each step and each change of state is printed with its UTC time, and Apple's messages as sent. Nothing that creates or changes something at Apple is retried: a repeat could make a second upload, and a build number that Apple has taken stays used. The parts and the reads of the state are, with a short backoff. The token, the key and the signed links of the parts are never printed.
 
+**Export compliance.** A build can be valid and still not be in TestFlight: App Store Connect calls it "Missing Compliance" until you answer which encryption the app uses. When the build is valid, `upload` reads its `internalBuildState` (`GET /v1/builds/{id}/buildBetaDetail`), up to three times, 30 s apart, while that says `PROCESSING`. If the answer is missing, the run ends with a warning (`export-compliance-missing`) that says where to give it. If the state cannot be read, a warning says that (`export-compliance-unknown`). The exit code stays 0 in both cases, since the upload is done. With `--json`, `exportComplianceMissing` is `true`, `false`, or `null` when it is not known. The answer is a legal declaration: winCode never gives it, never writes it into the project and never suggests one. Apple's page is [Complying with Encryption Export Regulations](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations).
+
 | Exit | Failure ids |
 | --- | --- |
 | 0 | the build is valid |
@@ -377,7 +379,7 @@ winCode's catalog compiler makes the app's own asset catalog on the PC when it i
 
 **What is proven:** three uploaded builds carried its files, each with a launch colour: 21 and 22 with a single-size icon, and 23 with an image for each size, as Flutter's template has them. An icon with the sizes of flutter_launcher_icons is in scope and on by default too. It has matched the output of Apple's `actool`, but no uploaded build has carried one.
 
-**Launch screen.** The pc lane ships no storyboard. When the app's launch screen is the untouched one of `flutter create`, the build makes an equal one, white in light and in dark mode, in the IPA only (ADR-0022). An app with `UILaunchScreen` in its `Info.plist` ships that one as it is. Any other app stops in the first step, also of `wincode ship --dry-run`, with the lines to add to `ios/Runner/Info.plist` (below).
+**Launch screen.** The pc lane ships no storyboard. When the app's launch screen is the untouched one of `flutter create`, the build makes an equal one, white in light and in dark mode, in the IPA only (ADR-0022; proven by build 25). An app with `UILaunchScreen` in its `Info.plist` ships that one as it is. Any other app stops in the first step, also of `wincode ship --dry-run`, with the lines to add to `ios/Runner/Info.plist` (below).
 
 **Other storyboards.** The build makes Flutter's view controller in code, so `Main.storyboard` has to be the untouched one of `flutter create`. A changed one, another storyboard in the app or a nib file stops in the first step, which says what the app would lose and how to go on: put Flutter's file back, or build with `--lane mac` (ADR-0011).
 
@@ -496,6 +498,8 @@ Builds, signs, checks and uploads one app ([ADR-0019](../../docs/adr/0019-wincod
 | 5. upload | `upload`: its checks again, the plan, the question, the upload, and Apple's processing |
 
 In the `pc` lane, the first step also makes every check of `build --lane pc` that is quick and only reads: the Flutter SDK (its release, and LF line ends), the project's Resources and Sources, `wincode-assets.json`, no change that is not committed, the build folders, `gen_snapshot` and the iOS SDK in WSL2, the storyboards, the line ends of packages from git, the `Info.plist` and root files, and the asset catalogs: whether the compiler makes the app's own or, for each one that it does not make, the store has a result of the asset job. `build --lane pc` starts with the same checks. [ADR-0019](../../docs/adr/0019-wincode-ship.md) lists what only the build can find.
+
+In both lanes, the first step warns when the project's `Info.plist` has no `ITSAppUsesNonExemptEncryption` (`export-compliance-not-declared`): the build will then wait for the export compliance answer ([upload](#upload)). Answer for each build in App Store Connect, or add the key with your answer to `ios/Runner/Info.plist` and commit it.
 
 Only the IPA of this run is uploaded, never an older `signed.ipa`. Before the upload you type the name of the app, as for `upload`, and in the `mac` lane you are also asked before the run starts, as for `build`. `--yes` answers both. Without a terminal, in CI, or with `--json` or `--events`, `ship` without `--yes` stops with exit 64 before it does anything.
 

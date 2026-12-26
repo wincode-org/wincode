@@ -146,6 +146,15 @@ Map<String, Object?> _state({
   ],
 };
 
+/// The answer to GET /v1/builds/{id}/buildBetaDetail, with an `InternalBetaState` of App Store Connect's API.
+FakeAnswer _testFlight(String? state) => FakeAnswer({
+  'data': {
+    'type': 'buildBetaDetails',
+    'id': 'BUILD00001',
+    'attributes': {'internalBuildState': state},
+  },
+});
+
 /// What the fake App Store Connect and its upload store do, and what a test changes.
 class _Scenario {
   _Scenario(this.ipa);
@@ -165,6 +174,10 @@ class _Scenario {
     FakeAnswer(_state(upload: 'COMPLETE', build: 'VALID')),
   ];
   var _polled = 0;
+
+  /// The answers to the reads of the build's TestFlight state, in turn; the last one repeats.
+  List<FakeAnswer> testFlight = [_testFlight('READY_FOR_BETA_TESTING')];
+  var _testFlightRead = 0;
 
   /// What the certificate list says, and what the writes answer instead of their normal answers.
   String certificateType = 'DISTRIBUTION';
@@ -274,6 +287,8 @@ class _Scenario {
           }),
     'GET /v1/buildUploads/$_uploadId' =>
       polls[min(_polled++, polls.length - 1)],
+    'GET /v1/builds/BUILD00001/buildBetaDetail' =>
+      testFlight[min(_testFlightRead++, testFlight.length - 1)],
     _ => FakeAnswer.error(404, 'NOT_FOUND'),
   };
 
@@ -524,6 +539,88 @@ void main() {
         expect(r.authorization, startsWith('Bearer '));
         expect(ascKey.signed(r.authorization!.substring(7), _now), isTrue);
       }
+    });
+
+    group('the export compliance answer', () {
+      Iterable<FakeRequest> asked() =>
+          apple.requests.where((r) => r.path.endsWith('/buildBetaDetail'));
+
+      test('is missing: the end says that the build is not in TestFlight, and where to answer; exit 0', () async {
+        scenario.testFlight = [_testFlight('MISSING_EXPORT_COMPLIANCE')];
+        final (code, out, _) = await upload([]);
+        expect(code, 0);
+        expect(
+          out,
+          stringContainsInOrder([
+            'PASS  App Store Connect processed version 1.0 (build 15) as valid',
+            'WARN  version 1.0 (build 15) is uploaded, but not in TestFlight yet: App Store Connect waits for the export compliance answer',
+            'TestFlight tab',
+            'click Manage beside build 15',
+            'https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations',
+            'wincode upload: passed, with 1 warning',
+          ]),
+        );
+        expect(asked().single.query, {
+          'fields[buildBetaDetails]': 'internalBuildState',
+        });
+        // winCode reads the state, and never answers.
+        expect([
+          for (final r in apple.requests)
+            if (r.method != 'GET') r.path,
+        ], everyElement(startsWith('/v1/buildUpload')));
+      });
+
+      for (final (how, answers, missing) in [
+        ('missing', [_testFlight('MISSING_EXPORT_COMPLIANCE')], true),
+        ('there', [_testFlight('IN_BETA_TESTING')], false),
+        (
+          'known a little later',
+          [_testFlight('PROCESSING'), _testFlight('MISSING_EXPORT_COMPLIANCE')],
+          true,
+        ),
+        ('not known in time', [_testFlight('PROCESSING')], null),
+      ]) {
+        test('$how: exportComplianceMissing is $missing in --json', () async {
+          scenario.testFlight = answers;
+          final (code, out, _) = await upload(['--json']);
+          expect(code, 0);
+          expect(
+            jsonDecode(out),
+            containsPair('exportComplianceMissing', missing),
+          );
+        });
+      }
+
+      for (final (what, answer) in [
+        ('is refused', FakeAnswer.error(403, 'FORBIDDEN_ERROR')),
+        ('keeps failing', FakeAnswer.error(503, 'UNAVAILABLE')),
+        ('has no state', _testFlight(null)),
+      ]) {
+        test(
+          'a read that $what is said, and does not fail the upload',
+          () async {
+            scenario.testFlight = [answer];
+            final (code, out, _) = await upload([]);
+            expect(code, 0);
+            expect(
+              out,
+              contains(
+                'WARN  version 1.0 (build 15) is uploaded, but winCode could not read whether App Store Connect waits for the export compliance answer',
+              ),
+            );
+            expect(out, contains('Missing Compliance'));
+            expect(out, contains('wincode upload: passed, with 1 warning'));
+          },
+        );
+      }
+
+      test('is not looked for when the processing failed', () async {
+        scenario.polls = [FakeAnswer(_state(build: 'INVALID'))];
+        final (code, out, _) = await upload(['--json']);
+        expect(code, 65);
+        expect(asked(), isEmpty);
+        expect(jsonDecode(out), isNot(contains('exportComplianceMissing')));
+      });
     });
 
     test('the output of a run under --redact is test/goldens/upload.txt (UPDATE_GOLDENS=1 rewrites it)', () async {

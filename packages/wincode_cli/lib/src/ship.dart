@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:wincode_core/wincode_core.dart';
 
 import 'build_pc.dart';
+import 'compliance.dart';
 import 'config.dart';
 import 'events.dart';
 import 'failure.dart';
@@ -151,7 +152,8 @@ class Shipper {
         ..writeln(
           dryRun
               ? 'wincode ship: dry run: nothing was sent, built, signed or uploaded'
-              : 'wincode ship: passed, all ${steps.length} steps',
+              : 'wincode ship: passed, all ${steps.length} steps'
+                    '${done.last['exportComplianceMissing'] == true ? '. The build is not in TestFlight yet: answer the export compliance question first (above)' : ''}',
         );
     }
     return (
@@ -267,6 +269,7 @@ class Shipper {
         ),
       );
     }
+    if (complianceWarning(config) case final warning?) findings.add(warning);
     writeFindings(findings, report);
     requests.forEach(report.writeln);
     return (
