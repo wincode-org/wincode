@@ -108,6 +108,7 @@ PATCH https://api.appstoreconnect.apple.com/v1/buildUploadFiles/{id of the uploa
     {"data": {"type": "buildUploadFiles", "id": "{id of the upload file}", "attributes": {"uploaded": true, "sourceFileChecksums": {"file": {"hash": "<md5>", "algorithm": "MD5"}}}}}
 GET https://api.appstoreconnect.apple.com/v1/buildUploads/{id of the build upload}?include=build,assetFile&fields[builds]=processingState&fields[buildUploadFiles]=assetDeliveryState
     every 30 s, for up to 20 minutes after the commit
+GET https://api.appstoreconnect.apple.com/v1/builds/{id of the build}/buildBetaDetail?fields[buildBetaDetails]=internalBuildState
 Authorization on every API request: Bearer <token signed locally, not shown>
 INFO  dry run: nothing was sent or uploaded
 wincode upload: passed

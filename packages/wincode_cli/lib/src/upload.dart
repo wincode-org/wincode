@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:wincode_asc/wincode_asc.dart';
 import 'package:wincode_core/wincode_core.dart';
 
+import 'compliance.dart';
 import 'config.dart';
 import 'credentials.dart';
 import 'events.dart';
@@ -110,6 +111,9 @@ class Uploader {
 
   /// How many reads of the state in a row may fail before the wait gives up. Each read has its own retries.
   static const _pollFailures = 3;
+
+  /// How often the TestFlight state of a valid build is read while it is still `PROCESSING`.
+  static const _testFlightReads = 3;
 
   String get _bundleId => config.bundleId;
 
@@ -232,6 +236,7 @@ class Uploader {
       '    ${_pyJson(commit)}',
       'GET $api/v1/buildUploads/{id of the build upload}?$_pollQuery',
       '    every ${pollInterval.inSeconds} s, for up to ${_minutes(timeout)} after the commit',
+      'GET $api/v1/builds/{id of the build}/buildBetaDetail?$_testFlightQuery',
       'Authorization on every API request: Bearer <$authorization>',
     ];
   }
@@ -242,9 +247,16 @@ class Uploader {
     'fields[buildUploadFiles]': 'assetDeliveryState',
   };
 
-  static final _pollQuery = [
-    for (final MapEntry(:key, :value) in _pollParameters.entries) '$key=$value',
-  ].join('&');
+  static const _testFlightParameters = {
+    'fields[buildBetaDetails]': 'internalBuildState',
+  };
+
+  static String _query(Map<String, String> parameters) =>
+      [for (final MapEntry(:key, :value) in parameters.entries) '$key=$value']
+          .join('&');
+
+  static final _pollQuery = _query(_pollParameters);
+  static final _testFlightQuery = _query(_testFlightParameters);
 
   // The upload.
 
@@ -314,6 +326,7 @@ class Uploader {
     UploadPlan plan,
     List<Finding> findings,
   ) async {
+    final checked = findings.length;
     var created = false;
     var keySource = 'WINCODE_ASC_KEY_DIR';
     final json = <String, Object?>{'plan': plan.toJson()};
@@ -473,8 +486,13 @@ class Uploader {
       _say('commit accepted; file: ${_pyJson(delivery, ascii: false)}');
 
       // 6. Apple's processing result.
-      final end = await _wait(client, uploadId, plan, json);
+      final (:end, :buildId) = await _wait(client, uploadId, plan, json);
       findings.add(end);
+
+      // 7. Whether TestFlight waits for an answer. The upload is done, whatever this finds.
+      if (await _compliance(client, buildId, plan, json) case final finding?) {
+        findings.add(finding);
+      }
     } on AscException catch (e) {
       findings.add(
         Finding.fail(
@@ -499,14 +517,81 @@ class Uploader {
         ),
       );
     }
-    writeFindings([findings.last], report);
+    writeFindings(findings.sublist(checked), report);
     writeSummary(findings, report, command: 'upload');
     return (findings: findings, json: json);
   }
 
+  /// A warning when the valid build [buildId] waits for the export compliance answer, or when that cannot be read; null
+  /// when it does not wait. Only reads: the answer is the user's to give. `exportComplianceMissing` in [json] is null
+  /// when it is not known.
+  Future<Finding?> _compliance(
+    AscClient client,
+    String? buildId,
+    UploadPlan plan,
+    Map<String, Object?> json,
+  ) async {
+    Object? state;
+    var why = 'App Store Connect gave no TestFlight state for the build.';
+    if (buildId != null) {
+      redactor.hide(buildId, '<build ID>');
+      try {
+        // A build that has just become valid may still be "processing" in TestFlight.
+        for (var reads = 1; ; reads++) {
+          final answer = await client.getDocument(
+            '/v1/builds/$buildId/buildBetaDetail',
+            _testFlightParameters,
+          );
+          state = _map(
+            _map(answer['data'])['attributes'],
+          )['internalBuildState'];
+          if (state != 'PROCESSING' || reads == _testFlightReads) break;
+          _say(
+            'TestFlight $state; asking again in ${pollInterval.inSeconds} s',
+          );
+          await Future<void>.delayed(pollInterval);
+        }
+      } on AscException catch (e) {
+        why = '${e.message}.';
+      } on WincodeException catch (e) {
+        why = '${e.what}.';
+      }
+    }
+    final missing = state is! String || state == 'PROCESSING'
+        ? null
+        : state == 'MISSING_EXPORT_COMPLIANCE';
+    json['exportComplianceMissing'] = missing;
+    if (missing == false) return null;
+    final label = 'version ${plan.version} (build ${plan.build})';
+    return Finding.warn(
+      'export-compliance',
+      missing == null
+          ? WincodeException(
+              ExitCode.ok,
+              'export-compliance-unknown',
+              '$label is uploaded, but winCode could not read whether App Store Connect waits for the export compliance '
+                  'answer',
+              why: why,
+              next:
+                  "open the app's TestFlight tab in App Store Connect. If build ${plan.build} says \"Missing "
+                  'Compliance", click Manage beside it and answer: it is not in TestFlight before that.',
+            )
+          : WincodeException(
+              ExitCode.ok,
+              'export-compliance-missing',
+              '$label is uploaded, but not in TestFlight yet: App Store Connect waits for the export compliance answer',
+              why:
+                  'Apple asks which encryption an app uses, and this build does not say. $complianceIsYours',
+              next:
+                  "open the app's TestFlight tab in App Store Connect and click Manage beside build ${plan.build}. "
+                  "Apple's page about the question: $compliancePage",
+            ),
+    );
+  }
+
   /// Asks for the state of the upload every [pollInterval] until Apple gives a result or [timeout] has passed since the
-  /// commit. Returns the finding that says the build is valid; anything else throws.
-  Future<Finding> _wait(
+  /// commit. Returns the finding that says the build is valid, and the build's ID; anything else throws.
+  Future<({Finding end, String? buildId})> _wait(
     AscClient client,
     String uploadId,
     UploadPlan plan,
@@ -606,9 +691,15 @@ class Uploader {
         );
       }
       if (build == 'VALID') {
-        return Finding.pass(
-          'upload',
-          'App Store Connect processed $label as valid',
+        return (
+          end: Finding.pass(
+            'upload',
+            'App Store Connect processed $label as valid',
+          ),
+          buildId: [
+            for (final i in answer['included'] as List<Object?>)
+              if (i case {'type': 'builds', 'id': final String id}) id,
+          ].firstOrNull,
         );
       }
       if (watch.elapsed + pollInterval > timeout) {
