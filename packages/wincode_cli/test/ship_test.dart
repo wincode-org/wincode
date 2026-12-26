@@ -23,6 +23,8 @@ import '../../wincode_core/test/fake_sdk.dart' show writeWslSdk;
 import '../../wincode_core/test/macho_builder.dart';
 import 'fake_actions.dart';
 import 'fake_github.dart';
+import 'fake_wsl.dart';
+import 'own_process.dart';
 import 'private.dart';
 
 /// `wincode ship` (ADR-0019), against a fake App Store Connect, a fake GitHub, a fake zsign and, in the pc lane, a fake
@@ -100,6 +102,13 @@ class _FakeZsign extends ZsignRunner {
   final List<String> happened;
   var pinned = true;
   var signs = true;
+  var readsProfile = true;
+
+  /// When set, the paths go through this WSL2, whose `wslpath` is an old one.
+  FakeWsl? wsl;
+
+  WslZsignRunner _through(FakeWsl wsl) =>
+      WslZsignRunner(environment: const {}, runTool: wsl.run);
 
   @override
   String get where => 'in a test';
@@ -118,11 +127,17 @@ class _FakeZsign extends ZsignRunner {
   Future<String?> translate(
     String path, {
     void Function(String line)? log,
-  }) async => path;
+  }) async => switch (wsl) {
+    final wsl? => await _through(wsl).translate(path),
+    null => path,
+  };
 
   @override
   Future<bool> canRead(String path, {void Function(String line)? log}) async =>
-      true;
+      switch (wsl) {
+        final wsl? => await _through(wsl).canRead(path),
+        null => readsProfile || !path.endsWith('.mobileprovision'),
+      };
 
   @override
   WincodeException keyUnreachable(String source, String? reference) =>
@@ -143,17 +158,18 @@ class _FakeZsign extends ZsignRunner {
   }) => throw UnsupportedError('ship does not run doctor --sign');
 
   @override
-  Future<({ZsignEnd end, int? exitCode, List<String> said})> run(
+  Future<ZsignOutcome> run(
     ZsignCommand command, {
     required Directory work,
   }) async {
     happened.add('zsign');
     if (!signs) {
-      return (end: ZsignEnd.failed, exitCode: 1, said: ['no']);
+      return (end: ZsignEnd.failed, exitCode: 1, said: ['no'], errors: ['no']);
     }
+    String host(String path) => wsl?.toHost(path) ?? path;
     String value(String flag) =>
-        command.arguments[command.arguments.indexOf(flag) + 1];
-    final zip = ZipArchive.open(File(command.arguments.last));
+        host(command.arguments[command.arguments.indexOf(flag) + 1]);
+    final zip = ZipArchive.open(File(host(command.arguments.last)));
     final files = {for (final n in zip.names) n: zip.read(n)};
     zip.close();
     File(value('-o')).writeAsBytesSync(
@@ -169,11 +185,17 @@ class _FakeZsign extends ZsignRunner {
         ),
       ),
     );
-    return (end: ZsignEnd.ok, exitCode: 0, said: const <String>[]);
+    return (
+      end: ZsignEnd.ok,
+      exitCode: 0,
+      said: const <String>[],
+      errors: const <String>[],
+    );
   }
 }
 
 void main() {
+  late Directory root;
   late Directory temp;
   late File config;
   late ThrowawayKey ascKey;
@@ -290,7 +312,9 @@ void main() {
   }
 
   setUp(() async {
-    temp = Directory.systemTemp.createTempSync('wincode_ship_');
+    root = Directory.systemTemp.createTempSync('wincode_ship_');
+    temp = Directory(inside(Directory(inside(root, 'team')), 'app'))
+      ..createSync(recursive: true);
     now = DateTime.utc(2026, 11, 15, 12);
     happened = [];
     builds = ['55', '56'];
@@ -393,7 +417,7 @@ void main() {
     await store.close();
     await github.close();
     await storage.close();
-    temp.deleteSync(recursive: true);
+    root.deleteSync(recursive: true);
   });
 
   /// Runs `wincode [command] [args]` against the fakes. Each of [answers] is a line typed at the terminal.
@@ -403,6 +427,7 @@ void main() {
     bool terminal = false,
     List<String> answers = const [],
     bool unreadable = false,
+    bool defaultConfig = false,
     Duration pollInterval = const Duration(milliseconds: 1),
   }) async {
     actions.zip = zipOf({
@@ -418,7 +443,11 @@ void main() {
     }
 
     final code = await runWincode(
-      [command, '--config', config.path, ...args],
+      [
+        command,
+        if (!defaultConfig) ...['--config', config.path],
+        ...args,
+      ],
       out,
       err,
       environment: environment,
@@ -547,6 +576,11 @@ void main() {
         'no zsign',
         () => zsign.pinned = false,
         'zsign is not installed in a test',
+      ),
+      (
+        'a profile that zsign cannot read',
+        () => zsign.readsProfile = false,
+        'zsign in a test cannot read the profile',
       ),
       (
         'another Flutter SDK',
@@ -999,7 +1033,58 @@ void main() {
     });
   });
 
+  testInFolder(
+    'with the default wincode.yaml, a profile at ../../x is read in the checks and signs the build',
+    () async {
+      zsign.wsl = FakeWsl();
+      final (checked, dry, _) = await wincode([
+        '--lane',
+        'pc',
+        '--dry-run',
+      ], defaultConfig: true);
+      expect(checked, 0);
+      expect(
+        dry,
+        contains('PASS  zsign in a test can read the profile in wincode.yaml'),
+      );
+      final (code, _, _) = await wincode([
+        '--lane',
+        'pc',
+        '--yes',
+      ], defaultConfig: true);
+      expect(code, 0);
+      expect(signed().existsSync(), isTrue);
+    },
+    file: 'test/ship_test.dart',
+    folder: () {
+      final away = Directory(inside(root, 'x'))..createSync();
+      File(inside(temp, 'App_Store.mobileprovision'))
+          .renameSync(inside(away, 'App_Store.mobileprovision'));
+      config.writeAsStringSync(
+        config.readAsStringSync().replaceFirst(
+          'profile: ',
+          'profile: ../../x/',
+        ),
+      );
+      return temp;
+    },
+  );
+
   group('--dry-run', () {
+    test('in the pc lane, a profile that zsign cannot read stops the checks, by name', () async {
+      zsign.readsProfile = false;
+      final (code, out, _) = await wincode(['--lane', 'pc', '--dry-run']);
+      expect(code, 78);
+      expect(
+        out,
+        contains(
+          'FAIL  zsign in a test cannot read the profile ${inside(temp, 'App_Store.mobileprovision')}',
+        ),
+      );
+      expect(out, contains('stopped at step 1 of 5, checks'));
+      expect(happened, isEmpty);
+    });
+
     test('in the pc lane: this PC is checked, and nothing is sent, built, signed or written', () async {
       final (code, out, _) = await wincode(['--lane', 'pc', '--dry-run']);
       expect(code, 0);

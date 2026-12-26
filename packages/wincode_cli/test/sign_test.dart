@@ -16,19 +16,20 @@ import 'package:wincode_core/wincode_core.dart'
         parsePlist,
         readCertificate,
         readProvisioningProfile,
-        runProcess,
         writePlist,
         writePlistBinary;
 
+import 'fake_wsl.dart';
+import 'own_process.dart';
 import 'private.dart';
 
 final _now = DateTime.utc(2026, 11, 11, 12);
 final _expires = _now.add(const Duration(days: 300));
 const _team = 'TEAM000000';
 const _bundleId = 'com.example.app';
-const _distro = 'Ubuntu-test';
-const _home = '/home/me';
-final _hash = 'a' * 64;
+const _distro = FakeWsl.distro;
+const _home = FakeWsl.home;
+final _hash = FakeWsl.hash;
 
 /// [path] as a path relative to the current folder, or null when they are on different drives.
 String? _relativeToCurrent(String path) {
@@ -119,75 +120,6 @@ Map<String, List<int>> _unzip(File file) {
   }
 }
 
-/// WSL2 as the tests see it: one distribution, [_distro], that reaches the host's files under `/mnt/host`.
-class _FakeWsl {
-  final commands = <List<String>>[];
-  var installed = true;
-  var version = 2;
-  String? zsignVersion = 'version: 1.9.0';
-  var zsignHash = _hash;
-  bool Function(String path) translates = (_) => true;
-
-  static const prefix = '/mnt/host';
-
-  String toWsl(String host) =>
-      '$prefix/${host.replaceAll(r'\', '/').replaceFirst(RegExp('^/'), '')}';
-
-  String toHost(String wsl) {
-    final rest = wsl.substring(prefix.length + 1);
-    return Platform.isWindows ? rest.replaceAll('/', r'\') : '/$rest';
-  }
-
-  Future<ProcessResult> run(
-    String executable,
-    List<String> arguments, {
-    String? workingDirectory,
-  }) async {
-    if (executable != 'wsl.exe') {
-      return runProcess(
-        executable,
-        arguments,
-        workingDirectory: workingDirectory,
-      );
-    }
-    if (!installed) {
-      throw const ProcessException(
-        'wsl.exe',
-        [],
-        'The system cannot find the file specified.',
-      );
-    }
-    commands.add(arguments);
-    ProcessResult result(int code, [String out = '']) =>
-        ProcessResult(0, code, out, '');
-    if (arguments case ['-l', '-v']) {
-      // wsl.exe writes this list in UTF-16, which a single-byte decoder leaves with a NUL after each character.
-      return result(
-        0,
-        [
-          '  NAME              STATE           VERSION',
-          '* $_distro       Running         $version',
-          '  docker-desktop    Stopped         2',
-          '',
-        ].join('\r\n').split('').map((c) => '$c\u0000').join(),
-      );
-    }
-    final command = arguments.sublist(arguments.indexOf('--exec') + 1);
-    return switch (command) {
-      ['printenv', 'HOME'] => result(0, '$_home\n'),
-      [final zsign, '-v'] when zsign == zsignPath(_home) =>
-        zsignVersion == null ? result(127) : result(0, '$zsignVersion\n'),
-      ['sha256sum', _] => result(0, '$zsignHash  ${command[1]}\n'),
-      ['wslpath', '-u', final path] =>
-        translates(path) ? result(0, '${toWsl(path)}\n') : result(1),
-      ['test', '-r', final path] => result(
-        File(toHost(path)).existsSync() ? 0 : 1,
-      ),
-      _ => result(127),
-    };
-  }
-}
-
 /// Fails the test if App Store Connect is asked anything: only the tests of its own group allow it.
 AscClient _noAppStoreConnect(
   String Function() token,
@@ -226,7 +158,9 @@ class _FakeProcess implements Process {
     return true;
   }
 
-  void say(String line) => _out.add(utf8.encode('$line\n'));
+  void say(String line) => write('$line\n');
+
+  void write(String text) => _out.add(utf8.encode(text));
 
   void finish(int code) {
     if (!_exit.isCompleted) {
@@ -244,10 +178,13 @@ void main() {
   late File distKey;
   late File profile;
   late Directory state;
-  late _FakeWsl wsl;
+  late FakeWsl wsl;
   late List<List<String>> started;
   late List<_FakeProcess> processes;
   late _Zsign behaviour;
+
+  /// What a zsign that fails prints: a red line, whose reset code comes after its line end.
+  late String failure;
   late ZsignRunner runner;
   late Map<String, String> environment;
   late TestRsaKey key;
@@ -342,8 +279,8 @@ void main() {
       case _Zsign.fails:
         out.writeAsBytesSync([1, 2, 3]);
         process
-          ..say('>>> Can not find a certificate that matches the private key.')
-          ..finish(1);
+          ..write(failure)
+          ..finish(255);
       case _Zsign.hangs:
         out.writeAsBytesSync([1, 2, 3]);
       case _Zsign.garbage:
@@ -374,7 +311,7 @@ void main() {
       File(inside(keys, 'dist.key'))..writeAsStringSync(key.pem()),
     );
     state = Directory(inside(temp, 'state'));
-    wsl = _FakeWsl();
+    wsl = FakeWsl();
     started = [];
     processes = [];
     executables = [];
@@ -384,6 +321,7 @@ void main() {
     startFails = null;
     direct = false;
     behaviour = _Zsign.signs;
+    failure = "\x1b[31m>>> Can't find provision file!\n\x1b[0m";
     environment = {
       'WINCODE_DIST_KEY': distKey.path,
       distroVariable: _distro,
@@ -416,14 +354,17 @@ void main() {
     List<String> args, {
     AscConnect connect = _noAppStoreConnect,
     String configPath = '',
+    bool defaultConfig = false,
   }) async {
     final out = StringBuffer();
     final err = StringBuffer();
     final code = await runWincode(
       [
         args.first,
-        '--config',
-        configPath.isEmpty ? config.path : configPath,
+        if (!defaultConfig) ...[
+          '--config',
+          configPath.isEmpty ? config.path : configPath,
+        ],
         ...args.skip(1),
       ],
       out,
@@ -555,7 +496,74 @@ void main() {
     },
   );
 
+  group('a Windows path in WSL2, whose wslpath counts "." as a folder', () {
+    for (final (path, expected) in [
+      (r'C:\work\team\app\x.p', 'C:/work/team/app/x.p'),
+      (r'C:\work\team\app\..\x.p', 'C:/work/team/x.p'),
+      (r'C:\work\team\app\.\..\x.p', 'C:/work/team/x.p'),
+      (r'C:\work\team\app\..\.\..\x.p', 'C:/work/x.p'),
+      (r'C:\work\team\app\.\../..\../y/x.p', 'C:/y/x.p'),
+      (r'C:/work\\team/./../x.p', 'C:/work/x.p'),
+      (r'C:\work\..\..\..\x.p', 'C:/x.p'),
+      (r'C:\..\x.p', 'C:/x.p'),
+      (r'C:\', 'C:'),
+    ]) {
+      test('$path is $expected', () async {
+        expect(
+          await Wsl(environment, wsl.run).translate(path),
+          '${FakeWsl.prefix}/$expected',
+        );
+      });
+    }
+
+    test('a UNC path is still refused, with dots too', () async {
+      for (final path in [
+        r'\\server\share\x.p',
+        r'\\server\share\.\..\x.p',
+        '//server/share/x.p',
+      ]) {
+        expect(await Wsl(environment, wsl.run).translate(path), isNull);
+      }
+      expect(wsl.commands, isEmpty);
+    });
+  });
+
   group('wincode sign', () {
+    testInFolder(
+      'with the default wincode.yaml, a profile at ../../x reaches zsign',
+      () async {
+        final (code, out, err) = await wincode([
+          'sign',
+          '--offline',
+        ], defaultConfig: true);
+        expect(code, 0, reason: '$out$err');
+        final command = started.single;
+        expect(
+          command[command.indexOf('-m') + 1],
+          wsl.toWsl(profile.absolute.path),
+        );
+        expect(signed().existsSync(), isTrue);
+      },
+      file: 'test/sign_test.dart',
+      folder: () {
+        // app is C:\...\team\app, and the profile C:\...\x\App_Store.mobileprovision.
+        app = Directory(inside(temp, r'team\app'))..createSync(recursive: true);
+        output().createSync();
+        File(inside(output(), 'unsigned.ipa'))
+            .writeAsBytesSync(zipOf(_unsigned()));
+        profile = File(
+          inside(
+            Directory(inside(temp, 'x'))..createSync(),
+            'App_Store.mobileprovision',
+          ),
+        )..writeAsBytesSync(_profile([certificate]));
+        File(inside(app, 'wincode.yaml')).writeAsStringSync(
+          'bundle_id: $_bundleId\nteam_id: $_team\nprofile: ../../x/App_Store.mobileprovision\noutput: build\n',
+        );
+        return app;
+      },
+    );
+
     test('signs in a temporary folder, checks every signature, then keeps signed.ipa', () async {
       final (code, out, err) = await wincode(['sign', '--offline']);
       expect(code, 0, reason: '$out$err');
@@ -584,7 +592,7 @@ void main() {
       for (final flag in ['-k', '-c', '-m', '-e', '-o']) {
         expect(
           command[command.indexOf(flag) + 1],
-          startsWith('${_FakeWsl.prefix}/'),
+          startsWith('${FakeWsl.prefix}/'),
           reason: flag,
         );
       }
@@ -648,7 +656,7 @@ void main() {
       (
         _Zsign.fails,
         'zsign-failed',
-        'zsign said: >>> Can not find a certificate that matches the private key.',
+        "zsign said: >>> Can't find provision file!\n",
       ),
       (_Zsign.hangs, 'zsign-timeout', 'zsign printed nothing.'),
       (_Zsign.garbage, 'signature-invalid', ''),
@@ -683,6 +691,41 @@ void main() {
         },
       );
     }
+
+    test('what zsign says after the cause is shown too, but not its lines that are no errors', () async {
+      behaviour = _Zsign.fails;
+      failure =
+          '>>> Signing:\t/in.ipa \n\x1b[32m>>> Unzip OK! (0.100s, 100000us)\n\x1b[0m'
+          '\x1b[31m>>> Build CMS signature failed!\n\x1b[0m'
+          '\x1b[31m>>> Signed Failed! (0.012s, 12000us)\n\x1b[0m>>> Done. (0.200s, 200000us)\n';
+      final (code, out, _) = await wincode(['sign', '--offline']);
+      expect(code, 1);
+      expect(
+        out,
+        contains(
+          'zsign said: >>> Build CMS signature failed! >>> Signed Failed! (0.012s, 12000us)\n',
+        ),
+      );
+    });
+
+    test('an error of something else than zsign, which has no colour, is its last line', () async {
+      behaviour = _Zsign.fails;
+      failure = 'zsign: error while loading shared libraries: libssl.so.3\n';
+      expect(
+        (await wincode(['sign', '--offline'])).$2,
+        contains('zsign said: ${failure.trim()}\n'),
+      );
+    });
+
+    test(
+      'nothing that zsign prints keeps its colour codes, with --verbose too',
+      () async {
+        behaviour = _Zsign.fails;
+        final (_, out, err) = await wincode(['sign', '--offline', '--verbose']);
+        expect(err, contains(">>> Can't find provision file!\n"));
+        expect('$out$err', isNot(contains('\x1b')));
+      },
+    );
 
     test(
       'an earlier signed.ipa is replaced only by one that passed the checks',
@@ -814,6 +857,44 @@ void main() {
         wsl.translates = (path) => path != distKey.path;
         expect(await fails(78), 'dist-key-unreachable');
       });
+
+      for (final (what, hide) in <(String, void Function())>[
+        ('read', () => wsl.reads = (path) => path != wsl.toWsl(profile.path)),
+        ('reach', () => wsl.translates = (path) => path != profile.path),
+      ]) {
+        test(
+          'a profile that WSL2 cannot $what, named, with what to do',
+          () async {
+            hide();
+            final (code, out, err) = await wincode([
+              'sign',
+              '--offline',
+              '--json',
+            ]);
+            expect(code, 78, reason: err);
+            expect(started, isEmpty);
+            expect(leftovers(), isEmpty);
+            final error =
+                (jsonDecode(out) as Map<String, Object?>)['error']!
+                    as Map<String, Object?>;
+            expect(error['id'], 'profile-unreachable');
+            expect(
+              error['what'],
+              'zsign in $_distro cannot read the profile ${profile.path}',
+            );
+            expect(error['next'], contains('local drive'));
+            expect(error['next'], contains('profile in wincode.yaml'));
+
+            final (_, hidden, _) = await wincode([
+              'sign',
+              '--offline',
+              '--redact',
+            ]);
+            expect(hidden, contains('cannot read the profile <profile>'));
+            expect(hidden, isNot(contains(wsl.toWsl(temp.path))));
+          },
+        );
+      }
 
       test('a key on the WSL2 disk, refused before anything reads it, with where it belongs', () async {
         for (final path in [

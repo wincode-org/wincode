@@ -228,7 +228,7 @@ class Shipper {
   );
 
   /// Everything that can fail without an IPA: what the lane builds with, the keys, the profile, the certificate, App
-  /// Store Connect with the build number, and zsign.
+  /// Store Connect with the build number, zsign and, in the pc lane, whether zsign can read the profile.
   Future<ShipStep> _checks({required bool dryRun}) async {
     final findings = _findings();
     if (lane == 'pc') {
@@ -260,7 +260,12 @@ class Shipper {
     }
     // The signer reads the same profile, and would report the same failure again.
     if (exitCodeOf(findings) == ExitCode.ok) {
-      findings.addAll(await _signer().checkBeforeBuild(dryRun: dryRun));
+      findings.addAll(
+        await _signer().checkBeforeBuild(
+          dryRun: dryRun,
+          profileForZsign: lane == 'pc',
+        ),
+      );
     }
     writeFindings(findings, report);
     requests.forEach(report.writeln);
