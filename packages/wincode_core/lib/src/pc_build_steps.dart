@@ -121,27 +121,110 @@ const _linuxEmptyScript =
     r'else mkdir -p "$d" && printf "%s\n" "winCode made this folder (ADR-0017). It is emptied before every build." > "$m" || exit 4; fi';
 
 /// Copies the tracked files of the commit checked out in [project] into [into], and returns the commit, as [readCommit]
-/// reads and checks it. Files are copied as the working tree has them, which is what the commit gives with the
-/// repository's own line-end settings.
+/// reads and checks it. Git writes them, with the line ends of the commit and of the repository's `.gitattributes`. The
+/// files on disk can have others: Git for Windows makes CRLF of LF by default (`core.autocrlf`), and a text asset would
+/// go into the IPA with it (ADR-0023).
 Future<String> copyCommit({
   required Directory project,
   required Directory into,
   RunProcess git = runProcess,
 }) async {
-  final (:commit, :files) = await readCommit(project: project, git: git);
-  into.createSync(recursive: true);
-  for (final path in files) {
-    final to = File('${into.path}/$path')..parent.createSync(recursive: true);
-    File('${project.path}/$path').copySync(to.path);
+  final commit = await readCommit(project: project, git: git);
+  Future<String> output(List<String> arguments) async {
+    final r = await git('git', ['-C', project.path, ...arguments]);
+    if (r.exitCode != 0) {
+      throw PcBuildException(
+        'the files of commit $commit cannot be written to ${into.path}: ${r.stderr}'
+            .trim(),
+      );
+    }
+    return '${r.stdout}'.trim();
+  }
+
+  // Git writes a file by its path from the root of the repository, also when the app is a folder in it.
+  final folder = await output(['rev-parse', '--show-prefix']);
+  final tree = folder.isEmpty ? into : Directory('${into.path}.commit');
+  tree.createSync(recursive: true);
+  await output([
+    for (final setting in [
+      'core.autocrlf=false',
+      'core.eol=lf',
+      'core.longpaths=true',
+    ]) ...['-c', setting],
+    'checkout-index',
+    '--all',
+    '--ignore-skip-worktree-bits',
+    '--prefix=${tree.absolute.path.replaceAll(r'\', '/')}/',
+  ]);
+  if (folder.isNotEmpty) {
+    Directory('${tree.path}/$folder').renameSync(into.path);
+    tree.deleteSync(recursive: true);
   }
   return commit;
 }
 
-/// The commit checked out in [project] and its tracked files, by their path in [project], which may be a folder of a
-/// larger repository: only its own files are listed and checked. A tracked file of it that differs from the commit stops
+/// A checkout that pub made of a git package: the folder's name ends in the commit.
+final _pubCheckout = RegExp(r'^(.*/git/[^/]+-([0-9a-f]{40}))/');
+
+/// Stops on a package of the app in [project] that pub fetched from git and that git checked out with CRLF line ends:
+/// its licence goes into the app's notices, and its text assets into the app, so the IPA would not be the one that a
+/// checkout with LF gives (ADR-0023). The packages are those of the last `flutter pub get`, as far as `pubspec.lock`
+/// still names them. Only reads: the checkouts are pub's, and other apps use them too.
+Future<void> requireGitPackagesWithLf(
+  Directory project, {
+  RunProcess git = runProcess,
+}) async {
+  final config = File('${project.path}/.dart_tool/package_config.json');
+  final lock = File('${project.path}/pubspec.lock');
+  if (!config.existsSync() || !lock.existsSync()) return;
+  final locked = lock.readAsStringSync();
+  final json = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
+  for (final package
+      in (json['packages']! as List).cast<Map<String, Object?>>()) {
+    final root = Directory.fromUri(
+      config.absolute.uri.resolve('${package['rootUri']}/'),
+    ).path.replaceAll(r'\', '/');
+    final checkout = _pubCheckout.firstMatch(root);
+    if (checkout == null || !locked.contains(checkout[2]!)) continue;
+    final listed = await git('git', ['-C', root, 'ls-files', '--eol']);
+    if (listed.exitCode != 0) {
+      throw PcBuildException(
+        'the package ${package['name']}, which pub fetched from git, cannot be read in $root: ${listed.stderr}'
+            .trim(),
+      );
+    }
+    final changed = const LineSplitter()
+        .convert('${listed.stdout}')
+        .where(
+          (line) =>
+              line.startsWith('i/lf') &&
+              line.contains(RegExp(r' w/(crlf|mixed) ')) &&
+              !line.contains('eol=crlf'),
+        )
+        .length;
+    if (changed == 0) continue;
+    throw PcBuildException(
+      'the package ${package['name']}, which pub fetched from git, has Windows line ends (CRLF) in $changed '
+      'file${changed == 1 ? '' : 's'} that have LF in its commit, because of the git setting core.autocrlf. They would '
+      "change the app's notices and the package's text assets",
+      next: [
+        "run these commands, which check out pub's copy again with LF, then run wincode again:\n",
+        for (final command in [
+          'config core.autocrlf false',
+          'config core.eol lf',
+          'read-tree --empty',
+          'reset --hard',
+        ])
+          '    git -C "${checkout[1]}" $command',
+      ].join('\n'),
+    );
+  }
+}
+
+/// The commit checked out in [project], which may be a folder of a larger repository: only its own files are checked. A tracked file of it that differs from the commit stops
 /// the build: what is built is a commit (ADR-0017, section 4). So does one that is a link or a submodule. [git] runs
 /// `git` on this machine.
-Future<({String commit, List<String> files})> readCommit({
+Future<String> readCommit({
   required Directory project,
   RunProcess git = runProcess,
 }) async {
@@ -209,7 +292,7 @@ Future<({String commit, List<String> files})> readCommit({
       );
     }
   }
-  return (commit: '${head.stdout}'.trim(), files: files);
+  return '${head.stdout}'.trim();
 }
 
 /// Whether [folder] or a folder above it holds a `.git`, whatever git says about it: a repository that git refuses to
@@ -592,9 +675,45 @@ Future<List<String>> applyRecordedPatches({
   return made;
 }
 
+/// A folder of another repository: its address, the commit and the path. They name one git tree for good.
+typedef GitFolder = ({String url, String commit, String path});
+
+/// The tree IDs that the asset job's results in [store] record for the folders of other repositories. A result records
+/// every catalog that it was made from, so a folder that is missing here is in no stored result.
+Map<GitFolder, String> storedTreeIds(Directory store) {
+  final trees = <GitFolder, String>{};
+  if (!store.existsSync()) return trees;
+  for (final result in store.listSync().whereType<Directory>()) {
+    final manifest = File('${result.path}/manifest.json');
+    if (!manifest.existsSync()) continue;
+    final Object? json;
+    try {
+      json = jsonDecode(manifest.readAsStringSync());
+    } on FormatException {
+      continue; // The build says what is wrong with a result that it needs.
+    }
+    if (json case {'catalogs': final List<Object?> catalogs}) {
+      for (final catalog in catalogs) {
+        if (catalog case {
+          'tree_id': final String tree,
+          'source': {
+            'git': final String url,
+            'commit': final String commit,
+            'path': final String path,
+          },
+        }) {
+          trees[(url: url, commit: commit, path: path)] = tree;
+        }
+      }
+    }
+  }
+  return trees;
+}
+
 /// The `inputs_sha256` of the asset job (ADR-0016, section 4) for [inputs], computed on the PC: the tree ID of each
 /// catalog's folder, from the app's repository [repo] by [git] for a folder of the app, and from a commit fetched into
 /// [scratch] inside WSL2 by [run] for a folder of another repository (Git for Windows cannot read some trees, ADR-0016).
+/// A folder that is in [known] is not fetched.
 Future<String> pcAssetInputsSha256({
   required AssetInputs inputs,
   required String recipeSha256,
@@ -602,6 +721,7 @@ Future<String> pcAssetInputsSha256({
   required String scratch,
   required RunProcess run,
   RunProcess git = runProcess,
+  Map<GitFolder, String> known = const {},
 }) async {
   final treeIds = <String, String>{};
   final fetched = <String, String>{};
@@ -609,6 +729,15 @@ Future<String> pcAssetInputsSha256({
     final source = catalog.source;
     final ProcessResult tree;
     if (source.isGit) {
+      if (known[(
+            url: source.gitUrl!,
+            commit: source.commit!,
+            path: source.path,
+          )]
+          case final id?) {
+        treeIds[catalog.name] = id;
+        continue;
+      }
       final key = '${source.gitUrl} ${source.commit}';
       final bare = fetched[key] ??= '$scratch/source-${fetched.length}.git';
       tree = await run('sh', [

@@ -32,7 +32,7 @@ class ResourceEntry {
   final String name;
 
   /// Where the file is, from the folder that holds the `.xcodeproj`, with `/` between the parts. For a variant group
-  /// it is the path of its first variant.
+  /// it is the path of its first variant, and each other variant that is a storyboard has an entry too.
   final String path;
 
   final ResourceKind kind;
@@ -138,12 +138,17 @@ List<(String, String)> _phaseFiles(
         }
         final file = object(ref);
         final variants = file['children'];
-        final path = variants is List && variants.isNotEmpty
-            ? pathOf(variants.first)
-            : pathOf(ref);
-        final name = (file['name'] as String?) ?? path.split('/').last;
+        final paths = variants is List && variants.isNotEmpty
+            ? [for (final variant in variants) pathOf(variant)]
+            : [pathOf(ref)];
+        final name = (file['name'] as String?) ?? paths.first.split('/').last;
         if (_matches(excluded, name) && !_matches(included, name)) continue;
-        files.add((name, path));
+        files.add((name, paths.first));
+        // Another language can have a storyboard of its own. The `.strings` of the others only translate the first.
+        files.addAll([
+          for (final path in paths.skip(1))
+            if (path.endsWith('.storyboard')) (name, path),
+        ]);
       }
     }
     return files;

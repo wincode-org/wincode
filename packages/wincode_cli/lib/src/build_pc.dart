@@ -42,8 +42,8 @@ typedef PcBuildPlan = ({Directory flutterRoot, String name, String number});
 
 /// Everything of `build --lane pc` that is quick and only reads, for the first step of `ship`: [_pcBuildPlan], WSL2, and
 /// `checkPcBuild` of `wincode_core`, with which the build starts too. Gives the plan when nothing stops the build, else
-/// the problem.
-Future<({PcBuildPlan? plan, Finding finding})> pcBuildChecks(
+/// the problem, after what is probably a mistake in the app's catalog.
+Future<({PcBuildPlan? plan, List<Finding> findings})> pcBuildChecks(
   WincodeConfig config, {
   required String? buildName,
   required String? buildNumber,
@@ -61,7 +61,8 @@ Future<({PcBuildPlan? plan, Finding finding})> pcBuildChecks(
     host: host,
     isWindows: isWindows,
   );
-  if (plan == null) return (plan: null, finding: problem!);
+  if (plan == null) return (plan: null, findings: [problem!]);
+  final warnings = <Finding>[];
   final stop = await _stopOf(() async {
     final (:request, distribution: _) = await _pcRequest(
       config,
@@ -70,20 +71,28 @@ Future<({PcBuildPlan? plan, Finding finding})> pcBuildChecks(
       host: host,
       wsl: wsl,
       folders: folders,
+      warn: (line) => warnings.add(_catalogWarning(line)),
     );
     await checkPcBuild(request);
   });
   return stop != null
-      ? (plan: null, finding: stop)
+      ? (plan: null, findings: [...warnings, stop])
       : (
           plan: plan,
-          finding: Finding.pass(
-            'pc-build',
-            'this PC can start the build: Flutter ${config.flutterVersion} with LF line ends, a project that the pc lane '
-                'builds with no change since its commit, and gen_snapshot and the iOS SDK in WSL2',
-          ),
+          findings: [
+            Finding.pass(
+              'pc-build',
+              'this PC can start the build: Flutter ${config.flutterVersion} with LF line ends, a project that the pc lane '
+                  'builds with no change since its commit, and gen_snapshot and the iOS SDK in WSL2',
+            ),
+          ],
         );
 }
+
+Finding _catalogWarning(String line) => Finding.warn(
+  'pc-build-catalog',
+  WincodeException(ExitCode.failed, 'pc-build-catalog', line),
+);
 
 /// The checks that read no more than the settings and the Flutter SDK's version: this is Windows, the Flutter SDK is
 /// `flutter_version`, and the build has a version and a build number. Gives the plan, or the problem that stops the
@@ -228,12 +237,7 @@ Future<List<Finding>> pcBuildFindings(
       // Said at once, and listed before whatever the build ends with.
       warn: (line) {
         progress.writeln(line);
-        findings.add(
-          Finding.warn(
-            'pc-build-catalog',
-            WincodeException(ExitCode.failed, 'pc-build-catalog', line),
-          ),
-        );
+        findings.add(_catalogWarning(line));
       },
     );
     distribution = made.distribution;
