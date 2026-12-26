@@ -1,6 +1,6 @@
 # 0021. One script sets up the PC lane, in folders and a distribution of its own
 
-- Status: Proposed
+- Status: Accepted (2026-12-26, after the test on a clean PC)
 - Date: 2026-12-25
 
 ## Context
@@ -23,6 +23,15 @@ The PC lane needs Flutter with LF line ends, a WSL2 toolchain with the iOS SDK, 
 - A second distribution costs disk space for someone who already has the toolchain in another one.
 - Setup knows one Flutter release. The next one means a new version in the script and a new `gen_snapshot`.
 - `build-zsign.sh` is used from the folder of a finished spike.
+
+## The test on a clean PC (2026-12-26)
+
+A Windows 11 Pro laptop, x64, with 16 GB of memory and WSL 2.6.1, never used for winCode. With winCode at `936356f`, setup ran all six steps at the first try in 27 minutes; the PC it was written on had needed 46. `flutter create`, `init`, `doctor --sign` and `ship` then gave build 26, processed as valid ([producer matrix](../producer-matrix.md), "Build 26").
+
+What stopped the user was not a step but the words around it, and they were changed:
+
+- **A wrong path to `Xcode.xip`** was called "not an Xcode.xip". Setup now says that the file was not found, and lists the `.xip` files of that folder.
+- **The blocks were pasted into Command Prompt.** The README says how to open PowerShell before the first block, and setup says it at its end.
 
 ## Alternatives considered
 

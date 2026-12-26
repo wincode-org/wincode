@@ -1,6 +1,6 @@
 # Set up the PC lane
 
-The README has the three blocks to copy ([Set up](../README.md#set-up)). This page has the details: what setup does, how to get the keys from Apple, and what a new Flutter app needs. The decisions behind it are in [ADR-0021](adr/0021-one-setup-script.md).
+The README has the three blocks to copy ([Set up](../README.md#set-up)). They and the commands on this page are for PowerShell: open a terminal, type `powershell`, press Enter, and go on only when the line starts with `PS`. Not as administrator. This page has the details: what setup does, how to get the keys from Apple, and what a new Flutter app needs. The decisions behind it are in [ADR-0021](adr/0021-one-setup-script.md).
 
 Do this only with a test app until the legal review is done: [Legal](../README.md#legal).
 
@@ -9,12 +9,12 @@ Do this only with a test app until the legal review is done: [Legal](../README.m
 | What | Where it comes from |
 | --- | --- |
 | A paid Apple Developer Program membership | [developer.apple.com/programs](https://developer.apple.com/programs/). A free Apple account cannot upload a build |
-| `Xcode.xip`, Xcode 26.6 | [developer.apple.com/download/all](https://developer.apple.com/download/all/), in your browser, with your own Apple account. winCode never downloads it and never asks for your account. 26.6 is the version winCode is tested with |
+| `Xcode.xip`, Xcode 26.6 | [developer.apple.com/download/all](https://developer.apple.com/download/all/), in your browser, with your own Apple account. Apple's file is called for example `Xcode_26.6_Universal.xip`. winCode never downloads it and never asks for your account. 26.6 is the version winCode is tested with |
 | Git for Windows | [git-scm.com](https://git-scm.com/downloads/win) |
 | WSL2 | If it is missing, setup prints the one command that adds it, for a PowerShell started as an administrator, and stops |
 | Free disk space | 31 GB on the drive of your user folder, 5 GB of it to spare, and 3 GB for `Xcode.xip`. Setup looks before it starts |
 
-It is tested on Windows 11 only, on an x64 PC.
+It is tested on Windows 11 only, on two x64 PCs.
 
 ## What setup does
 
@@ -31,6 +31,8 @@ It is tested on Windows 11 only, on an x64 PC.
 | All | | 26 GB | 46 min |
 
 Measured on 2026-12-25 on a 12-core PC with 16 GB of memory. Step 3 was measured in two parts. Swift, a download of 1 GB, and the test build took 12 minutes. Unpacking `Xcode.xip` 26.6 (3 GB) into the iOS SDK took 11 minutes and 11.5 GB, of which the SDK keeps 8 GB. The rest is free again inside the distribution, but its disk file does not shrink.
+
+**On a clean PC it took 27 minutes** (2026-12-26): a laptop with Windows 11 Pro, 16 GB of memory and WSL 2.6.1, which had never been used for winCode. All six steps ran at the first try.
 
 - **Everything goes into `%USERPROFILE%\.wincode`,** the disk of the WSL2 distribution too. `-Root <folder>` names another folder, and then the first and the third line of the block "Connect your app" change with it. Setup prints them as you need them.
 - **The WSL2 distribution is winCode's own** and is called `wincode`. Your other distributions, and which one is the default, stay as they are. `-Distro <name>` gives it another name. Don't name one that you use: setup writes its `/etc/wsl.conf`.
@@ -63,6 +65,15 @@ Then upload `dist.csr` under [Certificates](https://developer.apple.com/account/
 
 **The profile.** Under [Profiles](https://developer.apple.com/account/resources/profiles/list), make an "App Store Connect" distribution profile for your app's bundle ID with that certificate, and put the `.mobileprovision` file into `%USERPROFILE%\.wincode\profiles`. The bundle ID must be registered first, and the app needs a record in App Store Connect.
 
+### Move to a second PC
+
+Use the same three files. They are all in `%USERPROFILE%\.wincode\keys\<my-team>`, unless a variable says otherwise: `WINCODE_KEYS_DIR` names another folder in place of `%USERPROFILE%\.wincode\keys`, and `WINCODE_DIST_KEY_<REF>` another file in place of `dist.key`. `<REF>` is your folder's name in capitals, with `_` for `-`: `MY_TEAM` for `my-team`.
+
+1. **Copy the three files to a USB stick,** and from it into the same folder on the second PC. Never send them by mail or chat, and never put them in a cloud folder: whoever has them can upload builds in your team's name.
+2. **Delete the copy on the stick** when `wincode doctor --sign` passes on the second PC.
+
+The profile is not a key. Copy it too, or download it again from Apple.
+
 ## Connect your app
 
 - **Your app must be in a git repository, with every change committed.** The PC lane builds a commit, not the folder.
@@ -77,11 +88,31 @@ Then upload `dist.csr` under [Certificates](https://developer.apple.com/account/
 An app straight from `flutter create` builds in the PC lane. It needs two things first:
 
 - **Your own bundle ID.** No one can register the template's `com.example.…` with Apple, so no profile can be made for it.
-- **A git repository with a commit.** `flutter create` makes none. The dry run says so, with the commands to run.
+- **A git repository with a commit.** `flutter create` makes none.
+
+These commands do both. They use the Flutter that setup installed, because a new PC has no `flutter` on its `Path`:
+
+```powershell
+$env:FLUTTER_ROOT = "$env:USERPROFILE\.wincode\flutter\3.47.5"
+cd "<C:\folder\for\your\apps>"
+& "$env:FLUTTER_ROOT\bin\flutter.bat" create --org "<com.yourname>" "<my_app>"
+cd "<my_app>"
+git init
+git config user.name "<Your Name>"
+git config user.email "<you@example.com>"
+git add .
+git commit -m "New Flutter app"
+```
+
+- **The bundle ID** is the `--org` value and the name of the app without its underscores: `com.yourname` and `my_app` give `com.yourname.myApp`. That is the one to register with Apple.
+- **`git config`** sets the name and email for this repository only. git needs both for a commit.
+- **"LF will be replaced by CRLF"** is harmless. git prints it for many files, and the PC lane takes your app's files from the commit, where they have LF line ends.
+
+Then make the profile ([Keys](#keys)), and go on with block 2 of the README, "Connect your app".
 
 **The launch screen** of Flutter's template is a storyboard, which the PC lane cannot ship. It makes an equal white one, in the IPA only, and your files stay as they are. If you change the storyboard or its pictures, the dry run stops and shows the lines to add to `ios/Runner/Info.plist` ([Launch screen](../packages/wincode_cli/README.md#build)). It also stops if you change `Main.storyboard`, which the PC lane replaces with code.
 
-Tested on 2026-12-26 with Flutter 3.47.5: `wincode ship` built, signed and uploaded such an app, unchanged except for its bundle ID and version, and App Store Connect processed it as valid (build 25). On an iPhone 15 with iOS 27.3.1 it opens, its + button counts, and its launch screen is plain white in light and in dark mode.
+Tested on 2026-12-26 with Flutter 3.47.5: `wincode ship` built, signed and uploaded such an app, unchanged except for its bundle ID and version, and App Store Connect processed it as valid (build 25). On an iPhone 15 with iOS 27.3.1 it opens, its + button counts, and its launch screen is plain white in light and in dark mode. On the clean PC above, `flutter create`, `init`, `doctor --sign` and `ship` gave build 26 the same day, with the `wincode.yaml` that `init` wrote. It was built in 148 seconds, processed as valid, and opens on an iPhone 15 with iOS 27.3.1.
 
 ## After the upload
 

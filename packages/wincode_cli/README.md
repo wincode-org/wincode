@@ -32,7 +32,7 @@ The folder `build\wincode` then holds `wincode.exe`, winCode's `LICENSE`, and `T
 | `upload [<signed .ipa>]` | Upload the signed IPA to App Store Connect and wait for its processing | built (4), exercised against App Store Connect (builds 15 and 16 of a test app, VALID) |
 | `status` | Show the state of the app's latest uploads in App Store Connect. Read-only | 4 |
 | `build` | Build the unsigned IPA on the app's macOS runner (GitHub Actions) and download it | built (5), exercised end to end on a real macOS runner: build, sign, upload, VALID (test app, build 16) |
-| `ship` | Build, sign, check and upload one app, in one command | built (ADR-0019), tested with fakes, and run for real in the `pc` lane (build 24 of the public sample and build 25, a new app from `flutter create`, both VALID; build 25 tested on an iPhone 15) |
+| `ship` | Build, sign, check and upload one app, in one command | built (ADR-0019), tested with fakes, and run for real in the `pc` lane (build 24 of the public sample and builds 25 and 26, new apps from `flutter create`, all VALID; build 25 tested on an iPhone 15) |
 | `doctor` | Check the setup (with `--sign`, what `sign` needs; with `--build`, what `build` checks; with `--store`, the IPA in the output folder against the store rules, ADR-0017), or a Mach-O binary against the SDK or a reference build | works |
 
 ## Global options

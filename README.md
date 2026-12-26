@@ -24,20 +24,22 @@ winCode is a command-line tool, `wincode`, that takes a Flutter project on Windo
 This is for the PC lane, on Windows 11. You need first:
 
 - **A paid Apple Developer Program membership,** with a test app in App Store Connect.
-- **35 GB of free disk space** on the drive of your user folder, with room for `Xcode.xip`, and about 45 minutes.
-- **`Xcode.xip`,** Xcode 26.6, which you download from [Apple](https://developer.apple.com/download/all/) yourself.
+- **35 GB of free disk space** on the drive of your user folder, with room for `Xcode.xip`, and 30 to 45 minutes.
+- **`Xcode.xip`,** Xcode 26.6, which you download from [Apple](https://developer.apple.com/download/all/) yourself. Apple's file is called for example `Xcode_26.6_Universal.xip`.
 - **[Git for Windows](https://git-scm.com/downloads/win).** WSL2 too, but if it is missing, setup tells you how to add it.
 - **Three keys and a profile** from your Apple account: [how to get them](docs/SETUP.md#keys).
 - **Your app** in a git repository, with everything committed, made with Flutter 3.47.5. [A new app](docs/SETUP.md#a-new-flutter-app) from `flutter create` works too.
 
-The blocks are for PowerShell. Replace everything in `< >`, the signs included.
+**Open PowerShell first.** Open a terminal, type `powershell` and press Enter. Go on only when the line starts with `PS`: the blocks don't work in Command Prompt. Don't start it as administrator.
+
+Replace everything in `< >`, the signs included.
 
 **1. Install.** Setup shows its plan and asks once before it starts.
 
 ```powershell
 git clone https://github.com/wincode-org/wincode.git
 cd wincode
-powershell -ExecutionPolicy Bypass -File tools\setup.ps1 -Xip "<C:\path\to\Xcode.xip>"
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1 -Xip "<C:\path\to\Xcode_26.6_Universal.xip>"
 ```
 
 **2. Connect your app.** First put `AuthKey_<KEY ID>.p8`, `issuer-id` and `dist.key` into `%USERPROFILE%\.wincode\keys\<my-team>`, and the profile into `%USERPROFILE%\.wincode\profiles`.
@@ -59,17 +61,17 @@ wincode ship --lane pc --dry-run
 
 **After the upload,** a new Flutter app waits in App Store Connect until you answer its export compliance question. Only then can you install it from TestFlight: [After the upload](docs/SETUP.md#after-the-upload).
 
-A new PowerShell window needs the three `$env:` lines again. [docs/SETUP.md](docs/SETUP.md) has the details.
+A new window needs `powershell` and the three `$env:` lines again. [docs/SETUP.md](docs/SETUP.md) has the details.
 
 ## What works today
 
 | What | Where it stands |
 | --- | --- |
-| Build on the PC<br>`build --lane pc` | Six builds of three apps, the public sample, a real app with eleven native plugins and a new app from `flutter create`, were processed as valid by App Store Connect and ran on an iPhone (builds 19 to 23 and 25, on a test app record) |
+| Build on the PC<br>`build --lane pc` | Seven builds, of the public sample, a real app with eleven native plugins and new apps from `flutter create`, were processed as valid by App Store Connect and ran on an iPhone (builds 19 to 23, 25 and 26, on a test app record) |
 | Build on a Mac runner<br>`build` | Build, sign and upload ran end to end with a test app, processed as valid (build 16) |
 | Sign<br>`sign` | Signs with your own Apple Distribution key and checks every signature |
 | Check and upload<br>`preflight`, `upload` | Read-only checks first. The upload starts after you type the name of the app |
-| All of it in one command<br>`ship` | The first real run was build 24, in the PC lane, processed as valid on 2026-12-25. Build 25, a new app from `flutter create`, was processed as valid too and tested on an iPhone 15 with iOS 27.3.1 on 2026-12-26. In the Mac lane, `ship` is tested with fakes only |
+| All of it in one command<br>`ship` | The first real run was build 24, in the PC lane, processed as valid on 2026-12-25. Build 25, a new app from `flutter create`, was processed as valid too and tested on an iPhone 15 with iOS 27.3.1 on 2026-12-26. Build 26, another new app, came the same day from a laptop that had never been used for winCode: valid, and it opens on that iPhone model and iOS version. In the Mac lane, `ship` is tested with fakes only |
 | App icon, images and colours | winCode compiles an app's own simple asset catalog on the PC: PNG images, sRGB colours and an app icon ([ADR-0018](docs/adr/0018-clean-room-catalog-compiler.md)). Uploaded builds have carried icons and a launch colour so far, no other images |
 
 [docs/STATUS.md](docs/STATUS.md) goes through every command, and [docs/producer-matrix.md](docs/producer-matrix.md) says who makes each file of a finished IPA.
