@@ -568,6 +568,13 @@ void main() {
       );
     }
 
+    void write(String path, String text) => File(inside(temp, path))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+    const catalog = 'ios/Runner/Assets.xcassets';
+    const dark =
+        '{"colors":[{"idiom":"universal","appearances":[]}],"info":{"author":"xcode","version":1}}';
+
     // What the pc lane refuses, and can know without building anything: --dry-run must say it too.
     for (final (what, breaks, says) in <(String, void Function(), String)>[
       (
@@ -591,6 +598,27 @@ void main() {
         'no Xcode project',
         () => Directory('${temp.path}/ios').deleteSync(recursive: true),
         'project.pbxproj cannot be read or written',
+      ),
+      (
+        'a changed Main.storyboard',
+        () => write(
+          'ios/Runner/Base.lproj/Main.storyboard',
+          '<viewController customClass="Mine" sceneMemberID="viewController"/>',
+        ),
+        'so the app would lose the view controller Mine',
+      ),
+      (
+        "a catalog that is out of the compiler's scope",
+        () => write('$catalog/Dark.colorset/Contents.json', dark),
+        'out of scope for the catalog compiler: ',
+      ),
+      (
+        'a probable mistake in such a catalog',
+        () {
+          write('$catalog/Dark.colorset/Contents.json', dark);
+          write('$catalog/Broken.imageset/Contents.json', '{"images": [,]}');
+        },
+        "WARN  probably a mistake in the app's asset catalog: ",
       ),
     ]) {
       for (final option in ['--yes', '--dry-run']) {

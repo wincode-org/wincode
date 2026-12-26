@@ -160,6 +160,59 @@ void main() {
       expect(File('${into.path}/notes.txt').existsSync(), isFalse);
     });
 
+    test("gives the commit's line ends, whatever git's settings made of them on disk", () async {
+      final project = await repo();
+      Future<void> git(List<String> a) async {
+        final r = await Process.run('git', ['-C', project.path, ...a]);
+        if (r.exitCode != 0) throw StateError('${r.stderr}');
+      }
+
+      final committed = {
+        '.gitattributes': '*.bat text eol=crlf\n',
+        'app/assets/notes.txt': 'one\ntwo\n',
+        'app/assets/theirs.txt': 'one\r\ntwo\r\n',
+        'app/assets/picture.bin': '\x00one\ntwo\n',
+        'app/run.bat': 'one\r\ntwo\r\n',
+        'app/local.txt': 'one\n',
+      };
+      committed.forEach(
+        (path, text) => File('${project.path}/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(text),
+      );
+      await git(['add', '.']);
+      await git(['commit', '-q', '-m', 'text']);
+      // The same commit, checked out again as Git for Windows does by default.
+      await git(['config', 'core.autocrlf', 'true']);
+      await git(['rm', '-q', '-r', '--cached', '.']);
+      await git(['reset', '-q', '--hard']);
+      expect(
+        File('${project.path}/app/assets/notes.txt').readAsStringSync(),
+        'one\r\ntwo\r\n',
+      );
+      // Git does not report a change in such a file.
+      await git(['update-index', '--skip-worktree', 'app/local.txt']);
+      File('${project.path}/app/local.txt').writeAsStringSync('mine\n');
+
+      for (final (folder, prefix) in [('', ''), ('/app', 'app/')]) {
+        final into = Directory('${_temp('pc_copy_').path}/app');
+        await copyCommit(
+          project: Directory('${project.path}$folder'),
+          into: into,
+        );
+        for (final MapEntry(key: path, value: text) in committed.entries) {
+          if (!path.startsWith(prefix)) continue;
+          expect(
+            File('${into.path}/${path.substring(prefix.length)}')
+                .readAsStringSync(),
+            text,
+            reason: '$path from "$folder"',
+          );
+        }
+        expect(into.parent.listSync(), hasLength(1));
+      }
+    });
+
     test(
       'a tracked file that differs from the commit stops the build',
       () async {
@@ -235,6 +288,92 @@ void main() {
         },
       );
     }
+  });
+
+  test('a package that pub fetched from git with CRLF line ends stops the build, and the stop says how to check it out '
+      'again', () async {
+    final commit = 'd' * 40;
+    final checkout = Directory('${_temp('pc_cache_').path}/git/words-$commit');
+    final package = Directory('${checkout.path}/packages/words')
+      ..createSync(recursive: true);
+    Future<void> git(List<String> a) async {
+      final r = await Process.run('git', ['-C', checkout.path, ...a]);
+      if (r.exitCode != 0) throw StateError('${r.stderr}');
+    }
+
+    File('${package.path}/LICENSE').writeAsStringSync('All\nrights\n');
+    // One that the package wants so is no matter.
+    File('${checkout.path}/.gitattributes')
+        .writeAsStringSync('* text=auto\n*.bat text eol=crlf\n');
+    File('${package.path}/run.bat').writeAsStringSync('one\r\n');
+    await git(['init', '-q']);
+    await git(['config', 'core.autocrlf', 'false']);
+    await git(['add', '.']);
+    await git([
+      ...['-c', 'user.name=Test', '-c', 'user.email=test@example.org'],
+      ...['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'one'],
+    ]);
+    final project = _temp('pc_app_');
+    void lock(String commit) =>
+        File('${project.path}/pubspec.lock')
+            .writeAsStringSync('      resolved-ref: "$commit"\n');
+    lock(commit);
+    Future<void> check() => requireGitPackagesWithLf(project);
+
+    await check(); // Before the first `flutter pub get`.
+    File('${project.path}/.dart_tool/package_config.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'configVersion': 2,
+          'packages': [
+            {
+              'name': 'words',
+              'rootUri': '${package.uri}',
+              'packageUri': 'lib/',
+            },
+            {'name': 'demo', 'rootUri': '../', 'packageUri': 'lib/'},
+          ],
+        }),
+      );
+    await check();
+
+    await git(['config', 'core.autocrlf', 'true']);
+    await git(['read-tree', '--empty']);
+    await git(['reset', '-q', '--hard']);
+    late final PcBuildException stop;
+    try {
+      await check();
+      fail('it did not stop');
+    } on PcBuildException catch (e) {
+      stop = e;
+    }
+    expect(
+      stop.message,
+      allOf(contains('words'), contains('CRLF'), contains('1 file')),
+    );
+
+    // A package that the app has moved on from is no matter.
+    lock('e' * 40);
+    await check();
+    lock(commit);
+
+    final commands = [
+      for (final line in stop.next!.split('\n'))
+        if (line.startsWith('    git ')) line.trim(),
+    ];
+    expect(commands, isNotEmpty);
+    for (final command in commands) {
+      final r = await Process.run('git', [
+        for (final m in RegExp(
+          r'"([^"]*)"|(\S+)',
+        ).allMatches(command.substring('git '.length)))
+          m[1] ?? m[2]!,
+      ]);
+      expect(r.exitCode, 0, reason: '$command: ${r.stderr}');
+    }
+    await check();
+    expect(File('${package.path}/LICENSE').readAsStringSync(), 'All\nrights\n');
   });
 
   group('provideEngineArtifact', () {

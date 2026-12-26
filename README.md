@@ -67,7 +67,7 @@ A new PowerShell window needs the three `$env:` lines again. [docs/SETUP.md](doc
 | Build on a Mac runner<br>`build` | Build, sign and upload ran end to end with a test app, processed as valid (build 16) |
 | Sign<br>`sign` | Signs with your own Apple Distribution key and checks every signature |
 | Check and upload<br>`preflight`, `upload` | Read-only checks first. The upload starts after you type the name of the app |
-| All of it in one command<br>`ship` | The first real run was build 24, in the PC lane, processed as valid on 2026-12-25. Its device test is still open. In the Mac lane, `ship` is tested with fakes only |
+| All of it in one command<br>`ship` | The first real run was build 24, in the PC lane, processed as valid on 2026-12-25. It opens on an iPhone (confirmed on 2026-12-26). In the Mac lane, `ship` is tested with fakes only |
 | App icon, images and colours | winCode compiles an app's own simple asset catalog on the PC: PNG images, sRGB colours and an app icon ([ADR-0018](docs/adr/0018-clean-room-catalog-compiler.md)). Uploaded builds have carried icons and a launch colour so far, no other images |
 
 [docs/STATUS.md](docs/STATUS.md) goes through every command, and [docs/producer-matrix.md](docs/producer-matrix.md) says who makes each file of a finished IPA.

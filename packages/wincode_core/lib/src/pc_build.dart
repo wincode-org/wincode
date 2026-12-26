@@ -14,7 +14,6 @@ import 'doctor.dart';
 import 'flutter_assets.dart';
 import 'info_plist.dart';
 import 'ios_flavor.dart';
-import 'launch_screen.dart';
 import 'native_assets.dart';
 import 'package_pins.dart';
 import 'path_leak.dart';
@@ -26,6 +25,7 @@ import 'resource_bundle_inputs.dart';
 import 'resources_phase.dart';
 import 'root_files.dart';
 import 'runner.dart';
+import 'storyboards.dart';
 import 'wsl.dart';
 
 /// The Swift release that winCode's WSL2 toolchain installs (`tools/setup-wsl-toolchain.sh`).
@@ -175,8 +175,9 @@ typedef PcBuildInputs = ({
 /// It stops on a Flutter SDK checked out with CRLF line ends (its licence list and the app's snapshot would differ from
 /// Flutter's own build), a Resources entry or a source that has no rule, a `wincode-assets.json` that cannot be read, a
 /// tracked file that differs from the commit, a build folder winCode does not own, no `gen_snapshot` for the app's
-/// engine, no iOS SDK in WSL2, a launch screen that the pure lane does not make, and an `Info.plist` or a file at the
-/// app's root that cannot be made. The exceptions are [PcBuildException], [BuildRootException], [AssetInputsException], [FormatException] and [FileSystemException].
+/// engine, no iOS SDK in WSL2, a storyboard, a nib file or a launch screen that the pure lane does not make, an
+/// `Info.plist` or a file at the app's root that cannot be made, and catalogs that neither the catalog compiler nor a
+/// stored result of the asset job gives. The exceptions are [PcBuildException], [BuildRootException], [AssetInputsException], [FormatException] and [FileSystemException].
 Future<PcBuildInputs> checkPcBuild(PcBuildRequest r) async {
   final run = r.run;
   // A CRLF checkout of Flutter changes the licence list and the app's snapshot: not the app that Flutter builds.
@@ -252,6 +253,7 @@ Future<PcBuildInputs> checkPcBuild(PcBuildRequest r) async {
       .readAsStringSync()
       .trim();
   await readCommit(project: r.project, git: r.host);
+  await requireGitPackagesWithLf(r.project, git: r.host);
   final genSnapshot = '${r.engineFolder(engine)}/gen_snapshot';
   final hasGenSnapshot = await run('test', ['-x', genSnapshot]);
   if (hasGenSnapshot.exitCode != 0) {
@@ -273,6 +275,22 @@ Future<PcBuildInputs> checkPcBuild(PcBuildRequest r) async {
       next: 'install the toolchain with tools/setup-wsl-toolchain.sh.',
     );
   }
+  final infoPlist = settings['INFOPLIST_FILE'] ?? '';
+  final info =
+      parsePlist(File('${ios.path}/$infoPlist').readAsStringSync()) as PlistMap;
+  final launchScreen = templateLaunchScreen(
+    ios: ios,
+    info: info,
+    infoPlist: infoPlist,
+    resources: resources,
+    catalogCompiler: r.catalogCompiler,
+  );
+  requireTemplateStoryboards(
+    ios: ios,
+    info: info,
+    infoPlist: infoPlist,
+    resources: resources,
+  );
   final inputs = (
     settings: settings,
     resources: resources,
@@ -284,17 +302,162 @@ Future<PcBuildInputs> checkPcBuild(PcBuildRequest r) async {
     engine: engine,
     dartVersion: dartVersion,
     sdk: sdk,
-    launchScreen: templateLaunchScreen(
-      ios: ios,
-      infoPlist: settings['INFOPLIST_FILE'] ?? '',
-      resources: resources,
-      catalogCompiler: r.catalogCompiler,
-    ),
+    launchScreen: launchScreen,
   );
   // Made here only to see that they can be: the build makes them again from its copy of the commit, minutes from now.
   _plists(r, inputs, ios: ios);
+  await _checkCatalogs(r, inputs, ios: ios);
   return inputs;
 }
+
+/// Stops when nobody has made the catalogs of the app in [ios] and the catalog compiler cannot: the app's own is a
+/// mistake or out of its scope, or the store has no result of the asset job for the ones that are left to that job. It
+/// writes nothing and fetches nothing. The build compiles and hashes again, from its copy of the commit.
+Future<void> _checkCatalogs(
+  PcBuildRequest r,
+  PcBuildInputs checked, {
+  required Directory ios,
+}) async {
+  final warnings = <String>[];
+  try {
+    final result = r.catalogCompiler && checked.appCatalogs.isNotEmpty
+        ? _appCatalog(r, checked, ios: ios, warn: warnings.add)
+        : null;
+    final isMade = result is CompiledCatalog;
+    final inputs = checked.assetInputs;
+    if (inputs == null ||
+        isMade && inputs.catalogs.every((c) => c.kind == 'app')) {
+      return;
+    }
+    PcBuildException missing(String what, {String? folder}) => _noStoredResult(
+      r,
+      missing: what,
+      folder: folder,
+      outOfScope: result is CatalogOutOfScope ? _outOfScope(result) : null,
+      appIsMade: isMade && inputs.catalogs.any((c) => c.kind == 'app'),
+    );
+    final known = storedTreeIds(r.assetStore);
+    for (final c in inputs.catalogs) {
+      final source = c.source;
+      if (source.isGit &&
+          !known.containsKey((
+            url: source.gitUrl!,
+            commit: source.commit!,
+            path: source.path,
+          ))) {
+        throw missing(
+          'none in ${r.assetStore.path} has the catalog ${c.name}, ${source.path} of ${source.gitUrl} at '
+          '${source.commit}',
+        );
+      }
+    }
+    final hash = await pcAssetInputsSha256(
+      inputs: inputs,
+      recipeSha256: r.recipeSha256,
+      repo: r.project,
+      scratch: r.folders.assets,
+      run: r.run,
+      git: r.host,
+      known: known,
+    );
+    if (!File('${r.assetStore.path}/$hash/manifest.json').existsSync()) {
+      throw missing(
+        'inputs_sha256 $hash is not in ${r.assetStore.path}',
+        folder: hash,
+      );
+    }
+  } on PcBuildException {
+    // A build that goes on says them itself.
+    if (r.warn case final warn?) warnings.forEach(warn);
+    rethrow;
+  }
+}
+
+/// What the catalog compiler makes of the app's own catalog in [ios], with its files in [into] when that is given, or
+/// that it is out of scope and left to the asset job. Any other answer stops: a mistake, or an out-of-scope catalog that
+/// the asset job is not asked for or cannot make as the app needs it. [warn] gets the warnings and the probable mistakes.
+CatalogResult _appCatalog(
+  PcBuildRequest r,
+  PcBuildInputs checked, {
+  required Directory ios,
+  Directory? into,
+  void Function(String line)? warn,
+}) {
+  final CatalogResult result;
+  try {
+    result = compileAppCatalog(
+      ios: ios,
+      catalogs: checked.appCatalogs,
+      settings: checked.settings,
+      deploymentTarget: checked.deploymentTarget,
+      deviceFamily: checked.deviceFamily,
+      into: into,
+    );
+  } on FileSystemException catch (e) {
+    throw PcBuildException(
+      "the app's asset catalog cannot be read: ${e.message}, ${e.path}${e.osError == null ? '' : ' (${e.osError!.message})'}",
+      next: 'commit the catalog that the Resources phase of the project lists, or take it out of the project.',
+    );
+  }
+  for (final warning in result.warnings) {
+    warn?.call("the app's asset catalog: $warning");
+  }
+  switch (result) {
+    case CompiledCatalog():
+      break;
+    case CatalogMistake(:final problem, :final fix):
+      throw PcBuildException(
+        "the app's asset catalog: $problem",
+        next:
+            '$fix. actool refuses such a catalog too, so the asset job would not make it either.',
+      );
+    case CatalogOutOfScope(:final probableMistakes):
+      for (final mistake in probableMistakes) {
+        warn?.call("probably a mistake in the app's asset catalog: $mistake");
+      }
+      final inputs = checked.assetInputs;
+      if (!(inputs?.catalogs.any((c) => c.kind == 'app') ?? false)) {
+        throw PcBuildException(
+          '${_outOfScope(result)}. There is no asset job for it: ${inputs != null ? 'wincode-assets.json lists no '
+                    'catalog of kind "app"' : 'the app has no wincode-assets.json'}',
+          next:
+              'change what the reason names, so that the catalog is in scope (docs/formats/assets-car.md, section 1), '
+              'or add the catalog to wincode-assets.json with the kind "app" and run the asset job for it (ADR-0016; '
+              "a macOS run, which needs the maintainer's word RUN).",
+        );
+      }
+      if (checked.launchScreen != null) {
+        throw launchScreenProblem(
+          "${_outOfScope(result)}. The asset job makes it from the commit, without the white background that the "
+          "launch screen of Flutter's template needs",
+          infoPlist: checked.settings['INFOPLIST_FILE']!,
+        );
+      }
+  }
+  return result;
+}
+
+String _outOfScope(CatalogOutOfScope result) =>
+    "the app's asset catalog is out of scope for the catalog compiler: ${result.reason}";
+
+/// The stop for catalogs that only the asset job makes, and whose result is not in the store. [missing] says what the
+/// store lacks, [folder] is the result's `inputs_sha256` when it is known, [outOfScope] why the app's own catalog is left
+/// to the job, and [appIsMade] whether the job is asked for the app's catalog although the PC makes it.
+PcBuildException _noStoredResult(
+  PcBuildRequest r, {
+  required String missing,
+  required String? folder,
+  required String? outOfScope,
+  required bool appIsMade,
+}) => PcBuildException(
+  '${outOfScope == null ? '' : '$outOfScope. The asset job makes it, and '}'
+  'the store has no result of the asset job for these catalogs: $missing',
+  next:
+      'run the asset job for this commit (ADR-0016; a macOS run, which needs the maintainer\'s word RUN), and '
+      'put its checked result at ${r.assetStore.path}/${folder ?? '<its inputs_sha256>'}.'
+      "${appIsMade ? " The catalog compiler makes the app's own catalog: take its \"app\" entry out "
+                'of wincode-assets.json before that run, and a change of the icon needs no other.' : ''}",
+);
 
 /// The app's `Info.plist`, the files at its root and the `Info.plist` of `App.framework`, from the project in [ios] and
 /// [partial], what the app's catalog adds.
@@ -412,68 +575,26 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       );
     }
     if (r.catalogCompiler && appCatalogs.isNotEmpty) {
-      final CatalogResult result;
-      try {
-        result = compileAppCatalog(
-          ios: Directory('${f.app.path}/ios'),
-          catalogs: appCatalogs,
-          settings: settings,
-          deploymentTarget: deploymentTarget,
-          deviceFamily: deviceFamily,
-          into: compiledFiles,
+      final result = _appCatalog(
+        r,
+        checked,
+        ios: Directory('${f.app.path}/ios'),
+        into: compiledFiles,
+        warn: r.warn,
+      );
+      if (result is CatalogOutOfScope) {
+        outOfScope = _outOfScope(result);
+        notes.add("the asset job makes the app's catalog. $outOfScope");
+        step(notes.last);
+      } else {
+        for (final note in result.notes) {
+          step("the app's asset catalog: $note");
+        }
+        compiled = await AppPart.compiledCatalog(compiledFiles);
+        partial = await assetPartialInfoPlist(compiledFiles);
+        step(
+          "the catalog compiler made the app's catalog: ${compiled.files.isEmpty ? 'no file' : compiled.files.map((f) => f.path).join(', ')}",
         );
-      } on FileSystemException catch (e) {
-        throw PcBuildException(
-          "the app's asset catalog cannot be read: ${e.message}, ${e.path}${e.osError == null ? '' : ' (${e.osError!.message})'}",
-          next: 'commit the catalog that the Resources phase of the project lists, or take it out of the project.',
-        );
-      }
-      for (final warning in result.warnings) {
-        r.warn?.call("the app's asset catalog: $warning");
-      }
-      switch (result) {
-        case CompiledCatalog():
-          for (final note in result.notes) {
-            step("the app's asset catalog: $note");
-          }
-          compiled = await AppPart.compiledCatalog(compiledFiles);
-          partial = await assetPartialInfoPlist(compiledFiles);
-          step(
-            "the catalog compiler made the app's catalog: ${compiled.files.isEmpty ? 'no file' : compiled.files.map((f) => f.path).join(', ')}",
-          );
-        case CatalogMistake(:final problem, :final fix):
-          throw PcBuildException(
-            "the app's asset catalog: $problem",
-            next:
-                '$fix. actool refuses such a catalog too, so the asset job would not make it either.',
-          );
-        case CatalogOutOfScope(:final reason, :final probableMistakes):
-          for (final mistake in probableMistakes) {
-            r.warn?.call(
-              "probably a mistake in the app's asset catalog: $mistake",
-            );
-          }
-          outOfScope =
-              "the app's asset catalog is out of scope for the catalog compiler: $reason";
-          if (!(inputs?.catalogs.any((c) => c.kind == 'app') ?? false)) {
-            throw PcBuildException(
-              '$outOfScope. There is no asset job for it: ${inputs != null ? 'wincode-assets.json lists no '
-                        'catalog of kind "app"' : 'the app has no wincode-assets.json'}',
-              next:
-                  'change what the reason names, so that the catalog is in scope (docs/formats/assets-car.md, section 1), '
-                  'or add the catalog to wincode-assets.json with the kind "app" and run the asset job for it (ADR-0016; '
-                  "a macOS run, which needs the maintainer's word RUN).",
-            );
-          }
-          if (launchScreen != null) {
-            throw launchScreenProblem(
-              "$outOfScope. The asset job makes it from the commit, without the white background that the launch screen "
-              "of Flutter's template needs",
-              infoPlist: settings['INFOPLIST_FILE']!,
-            );
-          }
-          notes.add("the asset job makes the app's catalog. $outOfScope");
-          step(notes.last);
       }
     }
     // With the app's catalog made, only the packages' catalogs are left for the job.
@@ -495,15 +616,12 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
       };
       final stored = Directory('${r.assetStore.path}/$inputsSha256');
       if (!File('${stored.path}/manifest.json').existsSync()) {
-        throw PcBuildException(
-          '${outOfScope == null ? '' : '$outOfScope. The asset job makes it, and '}'
-          'the store has no result of the asset job for these catalogs: inputs_sha256 $inputsSha256 is not in '
-          '${r.assetStore.path}',
-          next:
-              'run the asset job for this commit (ADR-0016; a macOS run, which needs the maintainer\'s word RUN), and '
-              'put its checked result at ${stored.path}.'
-              "${appNames.isEmpty ? '' : " The catalog compiler makes the app's own catalog: take its \"app\" entry out "
-                        'of wincode-assets.json before that run, and a change of the icon needs no other.'}",
+        throw _noStoredResult(
+          r,
+          missing: 'inputs_sha256 $inputsSha256 is not in ${r.assetStore.path}',
+          folder: inputsSha256,
+          outOfScope: outOfScope,
+          appIsMade: appNames.isNotEmpty,
         );
       }
       catalogs = await AppPart.assetCatalogs(
@@ -571,6 +689,8 @@ Future<PcBuildResult> buildPcLane(PcBuildRequest r) async {
         next: 'the commit\'s pubspec.lock must resolve as it is: run flutter pub get in the app, commit pubspec.lock.',
       );
     }
+    // Again: this may have fetched one that the first step could not see.
+    await requireGitPackagesWithLf(f.app, git: r.host);
     step('the kernel');
     final kernel = await buildKernel(
       projectDir: f.app,

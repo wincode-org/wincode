@@ -70,7 +70,8 @@ class Shipper {
   final Future<ShipStep> Function({required bool dry}) macBuild;
 
   /// [pcBuildChecks] for this app: what would stop the pc lane's build, found before it.
-  final Future<({PcBuildPlan? plan, Finding finding})> Function() pcChecks;
+  final Future<({PcBuildPlan? plan, List<Finding> findings})> Function()
+  pcChecks;
 
   final Map<String, String> environment;
   final Redactor redactor;
@@ -231,9 +232,9 @@ class Shipper {
   Future<ShipStep> _checks({required bool dryRun}) async {
     final findings = _findings();
     if (lane == 'pc') {
-      final (:plan, :finding) = await pcChecks();
-      _pcPlan = plan;
-      findings.add(finding);
+      final checked = await pcChecks();
+      _pcPlan = checked.plan;
+      findings.addAll(checked.findings);
     }
     final preflight = _preflight();
     var requests = const <String>[];

@@ -201,6 +201,7 @@ export 'src/pc_build_steps.dart'
         recordedPatches,
         removePreviewBlocks,
         requireCatalogsDelivered,
+        requireGitPackagesWithLf,
         unzipOnce;
 export 'src/plist.dart'
     show PlistMap, parsePlist, parsePlistBytes, writePlist, writePlistBinary;

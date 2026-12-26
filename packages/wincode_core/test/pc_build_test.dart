@@ -67,8 +67,23 @@ extension on String {
 
 final _appFrameworkInfo = writePlist({'CFBundleIdentifier': 'io.flutter.app'});
 
-/// A project folder: the flavored sample with phases, as a git commit.
+/// A package's catalog in a repository of its own, as `wincode-assets.json` and a job's result name it.
+final _otherRepository = {
+  'git': 'https://example.org/other.git',
+  'commit': 'c' * 40,
+  'path': 'Sources/Media.xcassets',
+};
+
+/// The storyboard of the view controller in Flutter's template (3.47.5).
+final _mainStoryboard = File('test/fixtures/flutter_launch/Main.storyboard')
+    .readAsStringSync()
+    .replaceAll('\r\n', '\n');
+
+/// A project folder: the flavored sample with phases, as a git commit. As in every app of Flutter, its target has a
+/// `Main.storyboard`: [main], or none when that is null. With [french], it is localised and has that text in French.
 Future<Directory> _project({
+  String? main = '',
+  String? french,
   List<String> resources = const ['Assets.xcassets', 'AppFrameworkInfo.plist'],
   List<String> sources = const [
     'AppDelegate.swift',
@@ -83,6 +98,13 @@ Future<Directory> _project({
   Map<String, String> files = const {},
   PlistMap launch = const {'UILaunchScreen': <String, Object?>{}},
 }) async {
+  if (main != null) {
+    resources = [...resources, 'Main.storyboard'];
+    files = {
+      ...files,
+      'Main.storyboard': main.isEmpty ? _mainStoryboard : main,
+    };
+  }
   final dir = _temp('pc_project_');
   final ios = Directory('${dir.path}/ios');
   for (final f in Directory(
@@ -96,6 +118,19 @@ Future<Directory> _project({
       ..writeAsBytesSync(f.readAsBytesSync());
   }
   var text = _projectWithPhases(resources: resources, sources: sources);
+  if (french != null) {
+    String file(String id, String path) =>
+        '$id = {isa = PBXFileReference; path = "$path"; sourceTree = "<group>"; };';
+    text = text.replace(
+      '{isa = PBXFileReference; path = "Main.storyboard"; sourceTree = "<group>"; };',
+      '{isa = PBXVariantGroup; children = (DD01, DD02, DD03); name = Main.storyboard; sourceTree = "<group>"; };\n'
+          '${file('DD01', 'Main.storyboard')}\n${file('DD02', 'fr.lproj/Main.storyboard')}\n'
+          '${file('DD03', 'de.lproj/Main.strings')}',
+    );
+    File('${ios.path}/Runner/fr.lproj/Main.storyboard')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(french);
+  }
   settings.forEach(
     (configuration, lines) => text = text.replaceFirstMapped(
       RegExp(
@@ -175,6 +210,13 @@ Future<Directory> _project({
               'kind': 'bundle',
               'source': {'repo': 'ios/Runner/Assets.xcassets'},
               'install': 'Pkg_Target.bundle/Assets.car',
+            },
+          if (kinds.contains('other repository'))
+            {
+              'name': 'other',
+              'kind': 'bundle',
+              'source': _otherRepository,
+              'install': 'Other_Target.bundle/Assets.car',
             },
         ],
       }),
@@ -319,14 +361,20 @@ class _Stop {
   bool get pastTheCatalogs => message.contains('dart-sdk-linux-x64.zip');
 }
 
-/// The `inputs_sha256` of the catalogs of [project], whose folders are all the app's own catalog.
-Future<String> _inputsHash(Directory project, String recipe) async {
+/// The git tree ID of the app's catalog in [project].
+Future<String> _catalogTree(Directory project) async {
   final tree = await Process.run('git', [
     '-C',
     project.path,
     'rev-parse',
     'HEAD:ios/Runner/Assets.xcassets',
   ]);
+  return '${tree.stdout}'.trim();
+}
+
+/// The `inputs_sha256` of the catalogs of [project], whose folders are all the app's own catalog.
+Future<String> _inputsHash(Directory project, String recipe) async {
+  final tree = await _catalogTree(project);
   final inputs = AssetInputs.parse(
     File('${project.path}/wincode-assets.json').readAsStringSync(),
   );
@@ -334,9 +382,7 @@ Future<String> _inputsHash(Directory project, String recipe) async {
     canonicalInputsText(
       inputs,
       recipeSha256: recipe,
-      treeIds: {
-        for (final c in inputs.catalogs) c.name: '${tree.stdout}'.trim(),
-      },
+      treeIds: {for (final c in inputs.catalogs) c.name: tree},
     ),
   );
 }
@@ -364,6 +410,13 @@ Future<Directory> _storeWithResult(Directory project, String recipe) async {
       ...json,
       'inputs_sha256': hash,
       'recipe_sha256': recipe,
+      'catalogs': [
+        {
+          'name': 'other',
+          'source': _otherRepository,
+          'tree_id': await _catalogTree(project),
+        },
+      ],
       'files': [
         for (final f in (json['files']! as List).cast<Map<String, Object?>>())
           if (f['path'] == 'app/partial-Info.plist')
@@ -608,7 +661,14 @@ void main() {
   test(
     'checkPcBuild leaves a folder that is not winCode\'s alone, and makes none',
     () async {
-      final request = _request(await _project(), _Wsl());
+      final recipe = 'b' * 64;
+      final project = await _project();
+      final request = _request(
+        project,
+        _Wsl(),
+        store: await _storeWithResult(project, recipe),
+        recipe: recipe,
+      );
       await checkPcBuild(request);
       expect(request.folders.windows.existsSync(), isFalse);
       final file = File('${request.folders.windows.path}/theirs.txt')
@@ -669,12 +729,7 @@ void main() {
       );
       expect(
         [for (final line in log) line.substring(line.indexOf(']') + 2)],
-        [
-          'reading the project',
-          startsWith('preparing the build folders '),
-          startsWith('copied the tracked files of commit '),
-          'hashing the inputs of the catalogs',
-        ],
+        ['reading the project'],
       );
     });
   });
@@ -790,7 +845,6 @@ void main() {
       );
       final hash = await _inputsHash(project, 'r' * 64);
       final stop = await _compilerOn(project, store: store);
-      expect(stop.log, contains("the catalog compiler made the app's catalog"));
       expect(
         stop.message,
         'the store has no result of the asset job for these catalogs: inputs_sha256 $hash is not in ${store.path}',
@@ -823,6 +877,10 @@ void main() {
         recipe: recipe,
       );
       expect(stored.pastTheCatalogs, isTrue, reason: stored.message);
+      expect(
+        stored.log,
+        contains("the catalog compiler made the app's catalog"),
+      );
     });
 
     group('gives an out-of-scope catalog to the asset job,', () {
@@ -1317,6 +1375,284 @@ void main() {
     });
   });
 
+  group('the first step, with the catalogs,', () {
+    final recipe = 'b' * 64;
+    final dark = {
+      ..._inScope,
+      'Dark.colorset/Contents.json': '{"colors":[{"idiom":"universal","appearances":[]}],"info":{"author":"xcode","version":1}}',
+    };
+
+    /// What the first step says of a project, or null when it says nothing. It makes nothing, and fetches nothing.
+    Future<({PcBuildException? stop, List<String> warnings})> check(
+      Directory project, {
+      Directory? store,
+    }) async {
+      final warnings = <String>[];
+      final wsl = _Wsl();
+      final request = _request(
+        project,
+        wsl,
+        store: store,
+        recipe: recipe,
+        catalogCompiler: true,
+        warn: warnings.add,
+      );
+      PcBuildException? stop;
+      try {
+        await checkPcBuild(request);
+      } on PcBuildException catch (e) {
+        stop = e;
+      }
+      expect(request.folders.windows.existsSync(), isFalse);
+      expect('${wsl.calls}', isNot(contains('fetch')));
+      return (stop: stop, warnings: warnings);
+    }
+
+    Future<Directory> app(
+      Map<String, Object> catalog, {
+      List<String> kinds = const ['app'],
+      bool inputsFile = true,
+    }) => _project(
+      catalog: catalog,
+      kinds: kinds,
+      inputsFile: inputsFile,
+      settings: _templateSettings,
+      region: 'en',
+    );
+
+    test(
+      'says why the catalog is out of scope when there is no asset job for it',
+      () async {
+        final (:stop, warnings: _) = await check(
+          await app(dark, inputsFile: false),
+        );
+        expect(
+          stop?.message,
+          stringContainsInOrder([
+            "the app's asset catalog is out of scope for the catalog compiler",
+            'Dark.colorset',
+            'has no wincode-assets.json',
+          ]),
+        );
+      },
+    );
+
+    test('says why it is out of scope when the store has no result, and passes when it has', () async {
+      final project = await app(dark);
+      final store = _temp('pc_store_');
+      final (:stop, warnings: _) = await check(project, store: store);
+      expect(
+        stop?.message,
+        stringContainsInOrder([
+          "the app's asset catalog is out of scope for the catalog compiler",
+          'Dark.colorset',
+          'the store has no result of the asset job',
+          await _inputsHash(project, recipe),
+          store.path,
+        ]),
+      );
+      final stored = await check(
+        project,
+        store: await _storeWithResult(project, recipe),
+      );
+      expect(stored.stop?.message, isNull);
+    });
+
+    test("finds the result for a package's catalog of another repository without fetching it", () async {
+      final project = await app(_inScope, kinds: ['app', 'other repository']);
+      final store = _temp('pc_store_');
+      final (:stop, warnings: _) = await check(project, store: store);
+      expect(
+        stop?.message,
+        stringContainsInOrder([
+          'the store has no result of the asset job',
+          store.path,
+          'https://example.org/other.git',
+          'c' * 40,
+        ]),
+      );
+      expect(stop?.next, _run);
+      final stored = await check(
+        project,
+        store: await _storeWithResult(project, recipe),
+      );
+      expect(stored.stop?.message, isNull);
+    });
+
+    test('says the probable mistakes when it stops, and leaves them to the build when it does not', () async {
+      final broken = {
+        ...dark,
+        'Broken.imageset/Contents.json': '{"images": [,]}',
+      };
+      final project = await app(broken);
+      final stopped = await check(project);
+      expect(stopped.stop, isNotNull);
+      expect(stopped.warnings.single, contains('Broken.imageset'));
+      final passed = await check(
+        project,
+        store: await _storeWithResult(project, recipe),
+      );
+      expect(passed.stop?.message, isNull);
+      expect(passed.warnings, isEmpty);
+    });
+  });
+
+  group('the storyboard of the view controller', () {
+    /// What the first step says of a project, or null when it says nothing.
+    Future<PcBuildException?> stop(Directory project) async {
+      final request = _request(project, _Wsl(), catalogCompiler: true);
+      try {
+        await checkPcBuild(request);
+        return null;
+      } on PcBuildException catch (e) {
+        expect(request.folders.windows.existsSync(), isFalse);
+        return e;
+      }
+    }
+
+    Future<Directory> app({
+      String? main = '',
+      String? french,
+      Map<String, String> files = const {},
+      PlistMap launch = const {},
+    }) => _project(
+      main: main,
+      french: french,
+      resources: ['Assets.xcassets', ...files.keys],
+      files: files,
+      launch: {'UILaunchScreen': <String, Object?>{}, ...launch},
+      catalog: _inScope,
+      settings: _templateSettings,
+      region: 'en',
+    );
+
+    test(
+      "passes when it is that of Flutter's template, with LF or CRLF",
+      () async {
+        expect(await stop(await app()), isNull);
+        expect(
+          await stop(await app(main: _mainStoryboard.replaceAll('\n', '\r\n'))),
+          isNull,
+        );
+      },
+    );
+
+    test('passes beside an untouched launch storyboard that Info.plist no longer names', () async {
+      final launch = File(
+        'test/fixtures/flutter_launch/LaunchScreen.storyboard',
+      ).readAsStringSync();
+      final said = await stop(
+        await app(
+          files: {'LaunchScreen.storyboard': launch},
+          launch: {'UILaunchStoryboardName': null},
+        ),
+      );
+      expect(said?.message, isNull);
+    });
+
+    test('stops when only its French text is changed', () async {
+      expect(await stop(await app(french: _mainStoryboard)), isNull);
+      final said = await stop(
+        await app(
+          french: _mainStoryboard.replaceFirst('white="1"', 'white="0"'),
+        ),
+      );
+      expect(
+        said?.message,
+        startsWith(
+          "ios/Runner/fr.lproj/Main.storyboard is not in Flutter's template",
+        ),
+      );
+    });
+
+    test('stops when another one is in the app, and on a nib file that Info.plist names', () async {
+      final other = await stop(await app(files: {'Extra.storyboard': 'x'}));
+      expect(
+        other?.message,
+        startsWith("ios/Runner/Extra.storyboard is not in Flutter's template"),
+      );
+      expect(
+        other?.next,
+        stringContainsInOrder([
+          'take ios/Runner/Extra.storyboard out of the Runner target',
+          '--lane mac',
+        ]),
+      );
+      final nib = await stop(
+        await app(launch: {'NSMainNibFile': 'MainWindow'}),
+      );
+      expect(
+        nib?.message,
+        contains('ios/Runner/Info.plist names a nib file (NSMainNibFile)'),
+      );
+      expect(nib?.next, contains('--lane mac'));
+    });
+
+    for (final (what, main, lost) in [
+      (
+        'another view controller',
+        _mainStoryboard.replaceFirst(
+          'customClass="FlutterViewController"',
+          'customClass="HomeViewController" customModule="Runner"',
+        ),
+        'the view controller HomeViewController',
+      ),
+      (
+        'a second view controller',
+        _mainStoryboard.replaceFirst(
+          '            </objects>',
+          '<navigationController id="a" sceneMemberID="viewController"/></objects>',
+        ),
+        'the navigationController',
+      ),
+      (
+        'views',
+        _mainStoryboard.replaceFirst(
+          '                    </view>',
+          '<subviews><label id="a"/><imageView id="b"/></subviews></view>',
+        ),
+        'the views in it (label, imageView)',
+      ),
+      (
+        'connections',
+        _mainStoryboard.replaceFirst(
+          '                </viewController>',
+          '<connections><outlet property="a" destination="b" id="c"/></connections></viewController>',
+        ),
+        'its outlets, actions and segues',
+      ),
+      (
+        'something else',
+        _mainStoryboard.replaceFirst('white="1"', 'white="0"'),
+        'what was changed in it. winCode sees no other view controller, view or connection there',
+      ),
+      ('text that is no XML', 'not a storyboard', 'what was changed in it'),
+    ]) {
+      test(
+        'with $what stops the first step, which says what is lost and what to do',
+        () async {
+          final said = await stop(await app(main: main));
+          expect(
+            said?.message,
+            stringContainsInOrder([
+              "ios/Runner/Main.storyboard is not the one of Flutter's template",
+              'would lose',
+              lost,
+            ]),
+          );
+          expect(
+            said?.next,
+            stringContainsInOrder([
+              'delete ios/Runner/Main.storyboard',
+              'flutter create --platforms ios .',
+              '--lane mac',
+            ]),
+          );
+        },
+      );
+    }
+  });
+
   group('the launch screen', () {
     // Flutter's template, 3.47.5: the app names the storyboard, and its launch image has only clear pixels.
     final storyboard = File(
@@ -1505,26 +1841,25 @@ void main() {
     });
   });
 
-  test('buildPcLane stops when the store has no result of the asset job for the catalogs\' hash', () async {
-    final wsl = _Wsl();
-    final store = _temp('pc_store_');
-    final request = _request(await _project(), wsl, store: store);
+  test('buildPcLane gives the lock back when it stops after the copy of the commit', () async {
+    final recipe = 'b' * 64;
+    final project = await _project();
+    final request = _request(
+      project,
+      _Wsl(),
+      store: await _storeWithResult(project, recipe),
+      recipe: recipe,
+    );
     await expectLater(
       buildPcLane(request),
       throwsA(
-        isA<PcBuildException>()
-            .having(
-              (e) => e.message,
-              'message',
-              allOf(
-                contains('no result of the asset job'),
-                contains(store.path),
-              ),
-            )
-            .having((e) => e.next, 'next', _run),
+        isA<PcBuildException>().having(
+          (e) => e.message,
+          'message',
+          contains('dart-sdk-linux-x64.zip'),
+        ),
       ),
     );
-    // It got as far as the copy of the commit, and the lock was given back.
     expect(
       File('${request.folders.app.path}/ios/Runner/AppDelegate.swift')
           .existsSync(),

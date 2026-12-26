@@ -30,15 +30,15 @@ final _symbolSetting = RegExp(
 /// know is out of scope too.
 ///
 /// A catalog that is in scope has its files in the folder [into], with a `manifest.json`, in the shape of the cloud job's
-/// result (ADR-0016, section 7): `app/Assets.car`, the loose icon PNGs beside it and `app/partial-Info.plist`. A
-/// [FileSystemException] is a folder or a file that cannot be read.
+/// result (ADR-0016, section 7): `app/Assets.car`, the loose icon PNGs beside it and `app/partial-Info.plist`. Without
+/// [into] nothing is written. A [FileSystemException] is a folder or a file that cannot be read.
 CatalogResult compileAppCatalog({
   required Directory ios,
   required List<String> catalogs,
   required BuildSettings settings,
   required String deploymentTarget,
   required List<int> deviceFamily,
-  required Directory into,
+  Directory? into,
 }) {
   final devices = {
     for (final family in deviceFamily)
@@ -103,7 +103,7 @@ CatalogResult compileAppCatalog({
     );
   }
   final result = results.single;
-  if (result is CompiledCatalog) {
+  if (result is CompiledCatalog && into != null) {
     _write(result, into, {
       'name': 'app',
       'kind': 'app',

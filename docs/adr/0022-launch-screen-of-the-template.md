@@ -28,7 +28,7 @@ Two facts about the template, both looked up:
 - **Not an empty `UILaunchScreen`:** its background is the system's, which is black in dark mode.
 - **Not `UIImageName`:** a clear picture shows nothing.
 
-**Everything else stops,** in step 1 of `wincode ship`, in its dry run, and before `wincode build --lane pc` makes anything. The message has the lines to add to `Info.plist`. One case stops later, but before any compiling: a catalog that turns out to be out of scope and comes from the asset job, which works from the commit and so has no such white.
+**Everything else stops,** in step 1 of `wincode ship`, in its dry run, and before `wincode build --lane pc` makes anything. The message has the lines to add to `Info.plist`. So does a catalog that is out of scope and comes from the asset job, which works from the commit and so has no such white.
 
 ## Consequences
 
@@ -36,7 +36,7 @@ Two facts about the template, both looked up:
 - **Not tested on a device.** Builds 21 to 23 showed launch colours of this form on an iPhone, but a white one made by this rule was not uploaded.
 - An app with its own launch picture, such as one from `flutter_native_splash`, has to describe it in `Info.plist` once. When Flutter changes its template, new apps stop with the same message until the new hash is added.
 - If the app adds `UILaunchScreen` and keeps `UILaunchStoryboardName`, an Xcode build has both. Which one iOS then uses is not looked into.
-- The check of `Main.storyboard` in ADR-0011 is still not built: the pc lane drops that storyboard without a word, also a changed one.
+- `Main.storyboard` has the same rule since 2026-12-26: only Flutter's untouched one passes (ADR-0011, "The storyboard check").
 
 ## Alternatives considered
 
