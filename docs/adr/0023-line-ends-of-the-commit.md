@@ -21,7 +21,7 @@ The pc lane builds a commit ([ADR-0017](0017-ipa-from-scratch.md), section 4), b
 
 ## Decision
 
-- **The app's files:** git writes the build's copy (`git checkout-index`), with `core.autocrlf=false` and `core.eol=lf` for that one command. The copy has the bytes of the commit, whatever the disk has. The repository's own `.gitattributes` still applies, so a file with `eol=crlf` keeps CRLF. No setting and no file of the user is changed.
+- **The app's files:** git writes the build's copy (`git checkout-index`), with `core.autocrlf=false` and `core.eol=lf` for that one command. The copy has the bytes of the commit, whatever the disk has. The repository's own `.gitattributes` still applies, so a file with `eol=crlf` keeps CRLF. No setting and no file of the user is changed. Measured the same day with the CRLF checkout above: its unsigned IPA is now equal to that of the LF one, byte for byte.
 - **Packages from git:** the lane stops when a file that has LF in the package's commit has CRLF on the disk. The first step of `wincode ship` finds it when `flutter pub get` has run in the project, and the build looks again after its own `flutter pub get`. The message has the four git commands that check the package out again with LF. winCode does not run them itself: the folder is pub's cache, and other projects use it.
 
 ## Consequences
