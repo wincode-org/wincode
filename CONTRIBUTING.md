@@ -55,7 +55,7 @@ That PR is opened with the default `GITHUB_TOKEN`, and GitHub does not start the
 Some parts of winCode (for example the `Assets.car` compiler) must produce Apple file formats that Apple does not document. To keep the project legally clean:
 
 1. **Spec first.** Observe outputs (files produced by real Xcode on Apple hardware, public documentation, open-source tools) and write the format spec in `docs/formats/` before any implementation.
-2. **Implement from the spec only.** The person writing the implementation works from the spec, not from Apple software.
+2. **Implement from the spec only.** The person writing the implementation works from the spec, not from Apple software. Whoever works on the catalog compiler does not read the asset catalog code or docs of xtool 2.0 or xcross either ([ADR-0018](docs/adr/0018-clean-room-catalog-compiler.md), section 6).
 3. **Never decompile or disassemble Apple tools or frameworks** (`actool`, `ibtool`, CoreUI, Xcode itself). Inspecting file formats and outputs is fine; reverse engineering Apple's software is not.
 4. **Record provenance.** The PR template has a checkbox for "touches Apple formats"; if ticked, say where each fact in the spec came from.
 

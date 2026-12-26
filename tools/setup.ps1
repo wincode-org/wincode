@@ -12,7 +12,8 @@ It never asks for an Apple password, key or token, never downloads Xcode, and ch
 tools/setup_test.ps1 tests it.
 
 .PARAMETER Xip
-Your own Xcode.xip, from https://developer.apple.com/download/all/. Only the step that makes the iOS SDK reads it.
+Your own Xcode.xip, from https://developer.apple.com/download/all/. Apple's file has a longer name, for example
+Xcode_26.6_Universal.xip. Only the step that makes the iOS SDK reads it.
 
 .PARAMETER Root
 The folder for Flutter, wincode.exe and the disk of the WSL2 distribution.
@@ -21,7 +22,7 @@ The folder for Flutter, wincode.exe and the disk of the WSL2 distribution.
 The name of the WSL2 distribution to make. It is winCode's own: setup writes its /etc/wsl.conf.
 
 .EXAMPLE
-powershell -ExecutionPolicy Bypass -File tools\setup.ps1 -Xip C:\Downloads\Xcode_26.6.xip
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1 -Xip C:\Downloads\Xcode_26.6_Universal.xip
 #>
 param(
     [Parameter(Position = 0)][string]$Xip,
@@ -155,7 +156,8 @@ if ($LASTEXITCODE -ne 0) { Stop-Setup "$repo is not a git clone." 'clone the rep
 $todo = @($steps | Where-Object { -not (& $_.Done) })
 if ($todo -contains $steps[2]) {
     $isXip = $false
-    if ($Xip -and (Test-Path -LiteralPath $Xip -PathType Leaf)) {
+    $isFile = $Xip -and (Test-Path -LiteralPath $Xip -PathType Leaf)
+    if ($isFile) {
         $Xip = (Resolve-Path -LiteralPath $Xip).ProviderPath
         $stream = [IO.File]::OpenRead($Xip)
         $start = New-Object byte[] 4
@@ -163,10 +165,27 @@ if ($todo -contains $steps[2]) {
         $stream.Dispose()
         $isXip = [Text.Encoding]::ASCII.GetString($start) -eq 'xar!'
     }
+    if ($Xip -and -not $isFile) {
+        $isFolder = Test-Path -LiteralPath $Xip -PathType Container
+        $folder = if ($isFolder) { $Xip } else { Split-Path $Xip }
+        if (-not $folder) { $folder = '.' }
+        $found = @(Get-ChildItem -LiteralPath $folder -Filter *.xip -ErrorAction SilentlyContinue)
+        $what = if ($isFolder) { "$Xip is a folder, not a file." } else { "File not found: $Xip" }
+        if ($found) {
+            Stop-Setup "$what`nThe .xip files in that folder:`n$(($found | ForEach-Object { "    $($_.FullName)" }) -join "`n")" @"
+run the same command again with one of these paths, in quotes, after -Xip. It must be Xcode $xcodeVersion. If that one is
+not there, download it from https://developer.apple.com/download/all/
+"@
+        }
+        Stop-Setup $what @"
+check the path: Apple's file is called for example Xcode_${xcodeVersion}_Universal.xip. If you don't have it yet, download it
+in your browser, with your own Apple account, from https://developer.apple.com/download/all/
+"@
+    }
     if (-not $isXip) {
         Stop-Setup $(if ($Xip) { "$Xip is not an Xcode.xip." } else { 'Setup needs your Xcode.xip.' }) @"
 download the .xip of Xcode $xcodeVersion in your browser, with your own Apple account, from
-https://developer.apple.com/download/all/ and give setup its path: -Xip C:\path\to\Xcode.xip
+https://developer.apple.com/download/all/ and give setup its path: -Xip "C:\path\to\Xcode_${xcodeVersion}_Universal.xip"
 "@
     }
 }
@@ -203,7 +222,9 @@ if ($todo) {
 }
 Write-Host @"
 
-This PC is ready for the PC lane. Setup changed no environment variable, so each new PowerShell window needs these lines:
+This PC is ready for the PC lane. Setup changed no environment variable, so each new PowerShell window needs these lines.
+For a new one, open a terminal, type powershell and press Enter. Not as administrator. Paste them only when the line
+starts with PS:
 
     `$env:FLUTTER_ROOT = "$flutter"
     `$env:WINCODE_WSL_DISTRO = "$Distro"

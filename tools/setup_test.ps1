@@ -86,6 +86,28 @@ Test-That 'without Xcode.xip it says where to get it, and downloads nothing' {
     }
 }
 
+Test-That 'a path without a file says "file not found" and lists the .xip files of that folder' {
+    $folder = "$temp\My Downloads"
+    $null = New-Item -ItemType Directory $folder
+    $r = Invoke-Setup -Xip "$folder\Xcode.xip"
+    Assert ($r.Code -eq 1) "exit $($r.Code)"
+    Assert-Has $r "File not found: $folder\Xcode.xip", 'https://developer.apple.com/download/all/'
+    Assert (-not $r.Text.Contains('is not an Xcode.xip')) $r.Text
+
+    [IO.File]::WriteAllText("$folder\Xcode_26.6_Universal.xip", 'xar!....')
+    [IO.File]::WriteAllText("$folder\notes.txt", '')
+    foreach ($xip in "$folder\Xcode.xip", $folder) {
+        $r = Invoke-Setup -Xip $xip
+        Assert ($r.Code -eq 1) "exit $($r.Code) for '$xip'"
+        Assert-Has $r "$folder\Xcode_26.6_Universal.xip"
+        Assert (-not $r.Text.Contains('notes.txt')) $r.Text
+        Assert ($fake.Asked -eq 0 -and $fake.Calls.Count -eq 0) "it went on: $($fake.Calls)"
+    }
+    Push-Location $folder
+    try { Assert-Has (Invoke-Setup -Xip 'Xcode.xip') 'File not found: Xcode.xip', "$folder\Xcode_26.6_Universal.xip" } finally { Pop-Location }
+    Assert-Has (Invoke-Setup -Xip "<$folder\Xcode.xip>") 'File not found: <'    # the signs of the README's placeholder left in
+}
+
 Test-That 'a checkout with changes stops before anything starts, not at the last step' {
     $fake.Changed = ' M README.md'
     $r = Invoke-Setup -Xip "$temp\Xcode.xip"
@@ -131,7 +153,7 @@ Test-That 'a finished setup says what each window needs, and is not asked or don
     $second = Invoke-Setup
     foreach ($r in $first, $second) {
         Assert ($r.Code -eq 0) "exit $($r.Code): $($r.Text)"
-        Assert-Has $r "`$env:FLUTTER_ROOT = `"$temp\root\flutter\3.47.5`"", '$env:WINCODE_WSL_DISTRO = "test-distro"', "$temp\root\bin;"
+        Assert-Has $r "`$env:FLUTTER_ROOT = `"$temp\root\flutter\3.47.5`"", '$env:WINCODE_WSL_DISTRO = "test-distro"', "$temp\root\bin;", 'type powershell', 'starts with PS', 'Not as administrator'
     }
     Assert ($fake.Asked -eq 1 -and $fake.Calls.Count -eq 0) "asked $($fake.Asked) times; $($fake.Calls)"
 }

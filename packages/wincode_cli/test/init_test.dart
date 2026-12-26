@@ -518,7 +518,7 @@ output: build/wincode
         final loaded = loadConfig(config().path);
         expect((loaded.bundleId, loaded.teamId), (_bundleId, _team));
         expect(run.out, contains('list signing/ in .gitignore'));
-        expect(run.out, contains('wincode preflight --dry-run\n'));
+        expect(run.out, contains('wincode doctor --sign\n'));
       },
     );
 
@@ -683,9 +683,12 @@ Wrote wincode.yaml.
 The profile is inside the project: list signing/ in .gitignore, so that it is never committed (init does not edit .gitignore).
 
 Next:
-  1. Put AuthKey_<Key ID>.p8, as App Store Connect delivered it, and a file issuer-id with the Issuer ID in a folder outside the project and outside OneDrive, and set WINCODE_ASC_KEY_DIR to it. init never stores them.
-  2. wincode preflight --dry-run
-  3. wincode preflight    (checks signed.ipa in the output folder; name another IPA as the last argument)
+  1. Put these three files in a folder outside the project and outside OneDrive. Set WINCODE_ASC_KEY_DIR to that folder, and WINCODE_DIST_KEY to the file dist.key in it. init never stores them.
+     AuthKey_<Key ID>.p8    the App Store Connect API key, with the name that Apple gave it
+     issuer-id              a text file with the Issuer ID, without an ending such as .txt
+     dist.key               the private key of your Apple Distribution certificate
+  2. wincode doctor --sign
+  3. wincode ship --lane pc --dry-run
 ''');
         final text = config().readAsStringSync();
         expect(text, contains('bundle_id: com.example.app'));
@@ -1185,7 +1188,12 @@ Next:
       expect(File('${root.path}/wincode.beta.yaml').existsSync(), isTrue);
       expect(
         run.out,
-        contains('wincode preflight --config "wincode.beta.yaml" --dry-run'),
+        allOf(
+          contains('wincode doctor --config "wincode.beta.yaml" --sign\n'),
+          contains(
+            'wincode ship --config "wincode.beta.yaml" --lane pc --dry-run\n',
+          ),
+        ),
       );
     });
   });
@@ -1523,6 +1531,27 @@ Next:
       }
     });
 
+    test('the next steps name the ship command of the lane', () async {
+      flutterProject(_same(), team: _team);
+      const reference =
+          'example-org/example-app/.github/workflows/wincode-ios.yml@main';
+      for (final options in [
+        ['--workflow-ref', reference],
+        ['--workflow'],
+      ]) {
+        final run = await init(['--yes', '--force', '--dry-run', ...options]);
+        expect(run.code, 0, reason: run.err);
+        expect(run.out, endsWith('  3. wincode ship --dry-run\n'));
+      }
+      config().writeAsStringSync(
+        'apps:\n  alpha:\n    bundle_id: $_bundleId\n    team_id: $_team\n'
+        '    credentials: team-one\n    lane: pc\n',
+      );
+      final run = await init(['--yes', '--dry-run', '--app', 'alpha']);
+      expect(run.code, 0, reason: run.err);
+      expect(run.out, endsWith('  3. wincode ship --app alpha --dry-run\n'));
+    });
+
     test(
       '--credentials is recorded, and checked with the rules of every name',
       () async {
@@ -1536,7 +1565,26 @@ Next:
         ]);
         expect(run.code, 0, reason: run.err);
         expect(loadConfig(config().path).credentials, 'team-one');
-        expect(run.out, contains('the folder team-one of your keys folder'));
+        final next = run.out.substring(run.out.indexOf('Next:'));
+        expect(next, r'''
+Next:
+  1. Put these three files in the folder team-one of your keys folder (%USERPROFILE%\.wincode\keys, or the folder that WINCODE_KEYS_DIR names). init never stores them.
+     AuthKey_<Key ID>.p8    the App Store Connect API key, with the name that Apple gave it
+     issuer-id              a text file with the Issuer ID, without an ending such as .txt
+     dist.key               the private key of your Apple Distribution certificate
+  2. wincode doctor --sign
+  3. wincode ship --lane pc --dry-run
+''');
+        // The comment says where the keys come from with credentials, which is not WINCODE_ASC_KEY_DIR.
+        final text = config().readAsStringSync();
+        expect(text, isNot(contains('WINCODE_ASC_KEY_DIR')));
+        expect(
+          text,
+          contains(
+            '# Written by wincode init. No key is stored here: the App Store Connect key and the distribution key come from the\n'
+            '# folder that credentials names, below. Keep the profile out of git working trees, or let .gitignore list it.\n',
+          ),
+        );
         for (final bad in ['ab', 'Team_One', 'build']) {
           final refused = await init([
             '--yes',

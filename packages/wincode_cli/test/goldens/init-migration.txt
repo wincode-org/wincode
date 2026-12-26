@@ -28,9 +28,12 @@ Kept the original as wincode.yaml.bak.
 Wrote wincode.yaml.
 
 Next:
-  1. Put AuthKey_<Key ID>.p8, as App Store Connect delivered it, and a file issuer-id with the Issuer ID in the folder credentials-1 of your keys folder (%USERPROFILE%\.wincode\keys, or the folder that WINCODE_KEYS_DIR names). init never stores them.
-  2. wincode preflight --app app-1 --dry-run
-  3. wincode preflight --app app-1    (checks signed.ipa in the output folder; name another IPA as the last argument)
+  1. Put these three files in the folder credentials-1 of your keys folder (%USERPROFILE%\.wincode\keys, or the folder that WINCODE_KEYS_DIR names). init never stores them.
+     AuthKey_<Key ID>.p8    the App Store Connect API key, with the name that Apple gave it
+     issuer-id              a text file with the Issuer ID, without an ending such as .txt
+     dist.key               the private key of your Apple Distribution certificate
+  2. wincode doctor --app app-1 --sign
+  3. wincode ship --app app-1 --lane pc --dry-run
 # after: wincode.yaml
 # wincode.yaml: 1 app, no secrets. Paths are relative to this file.
 # Written by wincode init. Each app names a credentials reference: its keys are read from the folder of that name

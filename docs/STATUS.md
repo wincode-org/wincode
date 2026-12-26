@@ -12,11 +12,15 @@ All of them are in `packages/wincode_cli` ([its README](../packages/wincode_cli/
 | `wincode init` | Writes `wincode.yaml` and, with `--workflow`, the workflow of the Mac lane | Works |
 | `wincode preflight` | Read-only checks before an upload | Works |
 | `wincode build` | Starts the app's workflow on a GitHub macOS runner, follows the run, and downloads and checks its unsigned IPA ([ADR-0015](adr/0015-wincode-build.md)) | Against a fake GitHub, and on a real macOS runner |
-| `wincode build --lane pc` | Builds the unsigned IPA on the PC, in WSL2 ([ADR-0017](adr/0017-ipa-from-scratch.md)) | Builds 19 to 23 and 25: valid, and run on an iPhone |
+| `wincode build --lane pc` | Builds the unsigned IPA on the PC, in WSL2 ([ADR-0017](adr/0017-ipa-from-scratch.md)) | Builds 19 to 23, 25 and 26: valid, and run on an iPhone |
 | `wincode sign` | Signs with the pinned zsign, in WSL2 on Windows, and checks every signature | On Windows, by the builds on this page. On Linux it runs zsign directly: exercised on Linux CI with a throwaway certificate and on Linux (WSL2) with a real key, not yet run on a real server |
-| `wincode upload` | Uploads through the Build Uploads API after strict checks, and says when TestFlight waits for the export compliance answer | Against a fake App Store Connect, and for real since build 15 (valid). The export compliance message only against the fake |
-| `wincode ship` | Runs the whole chain: the checks that need no IPA, build, sign, check and upload. It asks for the name of the app before it uploads ([ADR-0019](adr/0019-wincode-ship.md)) | Against fakes, and for real in the PC lane: builds 24 and 25, both valid. Build 25, a new app from `flutter create`, was tested on an iPhone 15 with iOS 27.3.1. No real build has gone through `ship` in the Mac lane |
+| `wincode upload` | Uploads through the Build Uploads API after strict checks, and says when TestFlight waits for the export compliance answer | Against a fake App Store Connect, and for real since build 15 (valid). The export compliance message was right for a real build too, build 26 |
+| `wincode ship` | Runs the whole chain: the checks that need no IPA, build, sign, check and upload. It asks for the name of the app before it uploads ([ADR-0019](adr/0019-wincode-ship.md)) | Against fakes, and for real in the PC lane: builds 24 to 26, all valid. Build 25, a new app from `flutter create`, was tested on an iPhone 15 with iOS 27.3.1. Build 26, another one, was made on a clean PC and opens on an iPhone 15 with iOS 27.3.1. No real build has gone through `ship` in the Mac lane |
 | `wincode status` | Designed in [ADR-0013](adr/0013-wincode-cli-build-sign-upload.md) | Not built: it says "not implemented yet" |
+
+## Setup
+
+`tools/setup.ps1` sets up the PC lane ([ADR-0021](adr/0021-one-setup-script.md)). On 2026-12-26 it ran on a Windows 11 laptop that had never been used for winCode: all six steps at the first try, in 27 minutes. Build 26 was then made and uploaded there.
 
 ## The two lanes
 

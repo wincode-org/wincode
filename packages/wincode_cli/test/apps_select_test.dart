@@ -627,7 +627,7 @@ void main() {
         expect(alpha.bundleId, 'com.example.alpha');
         expect(alpha.flavor, 'alpha');
         expect(alpha.credentials, 'team-one');
-        expect(out, contains('wincode preflight --app alpha --dry-run'));
+        expect(out, contains('wincode ship --app alpha --lane pc --dry-run\n'));
         expect(out, contains('the folder team-one of your keys folder'));
       },
     );

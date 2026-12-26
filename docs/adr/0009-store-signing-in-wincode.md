@@ -2,12 +2,13 @@
 
 - Status: Proposed
 - Date: 2026-10-18
+- Amended: 2026-12-26, what it says about xcross, which has changed since version 2.0.6
 
 ## Context
 
 - **xtool covers development only.** It makes development certificates and profiles, re-creates the App ID's development profile on every install with every device on the team, and rewrites bundle IDs to `XTL-<prefix>.<id>` (`docs/xtool/README.md`). That is fine for development and wrong for the store.
 - **A distribution certificate belongs to the whole team.** Revoking it, or deleting a profile another tool made, can break other people's releases.
-- **Tools revoke on their own.** xcross, a candidate for hot reload, revokes every certificate on the team without asking when a certificate request hits Apple's limit (HTTP 409) or when its cached certificate has gone from the team (`docs/PLAN.md`, "xcross review"). xtool can ask to revoke certificates on a free team (`docs/xtool/plan.md`, section 2).
+- **Tools revoke on their own.** xcross, a candidate for hot reload, revokes the team's development certificates when Apple's limit is reached. It never revokes a distribution certificate, by the public docs of version 2.4.1; version 2.0.6, reviewed when this was written, did that too (`docs/PLAN.md`, "xcross review"). xtool can ask to revoke certificates on a free team (`docs/xtool/plan.md`, section 2).
 
 ## Decision
 
@@ -27,4 +28,4 @@
 
 - **Extend xtool's provisioning to distribution:** it would mean changing xtool (ADR-0006 keeps winCode's code in winCode), and its development rules (profile churn, bundle ID rewrite) are wrong for the store.
 - **The user creates everything at developer.apple.com and imports a `.p12`:** stays as a fallback for teams where only an Admin can create certificates, but it is too manual as the default.
-- **Let xcross sign:** it revokes certificates on its own.
+- **Let xcross sign:** it revokes development certificates on its own.

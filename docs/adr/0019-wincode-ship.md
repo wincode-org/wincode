@@ -3,7 +3,7 @@
 - Status: Accepted for the pc lane (2026-12-26); Proposed for the mac lane ("Status")
 - Date: 2026-12-25
 - Amends: ADR-0013 (sections 9 and "Consequences"), ADR-0015 (sections 1 and 14) and ADR-0017 (section 3), which said that there is no `ship` for now
-- Amended: 2026-12-25, after the first real run, build 24 ("The first real run"), and again when the first step took over the pc lane's quick checks ("What the first step checks in the pc lane"); 2026-12-26: more of them moved there, build 24 opens on an iPhone, build 25 passed its device test ("The second real build"), and `ship` says when the export compliance answer is missing ("Export compliance")
+- Amended: 2026-12-25, after the first real run, build 24 ("The first real run"), and again when the first step took over the pc lane's quick checks ("What the first step checks in the pc lane"); 2026-12-26: more of them moved there, build 24 opens on an iPhone, build 25 passed its device test ("The second real build"), and `ship` says when the export compliance answer is missing ("Export compliance"), which build 26 showed for real
 
 ## Context
 
@@ -70,7 +70,7 @@ The first try of the first real run stopped in step 2, after step 1 and `--dry-r
 - One command takes an app from its sources to App Store Connect, and what can be known early fails early.
 - `checks` and `upload` ask App Store Connect some of the same questions twice. A build number can be taken while a build runs, so the second look is needed.
 - `build`, `sign` and `upload` stay as they are, and are what `ship` sends people to after a failure.
-- Tested with fakes, and run for real in the `pc` lane, for builds 24 and 25 (below). No real build has gone through `ship` in the `mac` lane.
+- Tested with fakes, and run for real in the `pc` lane, for builds 24 to 26 (below). No real build has gone through `ship` in the `mac` lane.
 
 ## The first real run (build 24, 2026-12-25)
 
@@ -110,11 +110,11 @@ App Store Connect asks for each build which encryption it uses, unless its `Info
 - **Before the build,** step 1 warns in both lanes when the project's `Info.plist` has no answer. It is not a refusal: answering for each build is one of Apple's two ways.
 - **winCode never answers,** never writes the key and never suggests an answer. It is a legal declaration of the person who ships the app ([Apple's page](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)).
 
-Tested with fakes only. No real upload has shown the new message.
+Tested with fakes, and seen for real with build 26 (2026-12-26): a new Flutter app on a clean PC, with the default `wincode.yaml` and a relative path to the profile, processed as valid. `ship` reported the missing answer before the build and after the upload.
 
 ## Status
 
-**Accepted for the `pc` lane** (2026-12-26): `ship` took two apps from their sources to App Store Connect, both valid, and build 25 passed its device test.
+**Accepted for the `pc` lane** (2026-12-26): `ship` took builds 24 to 26 from their sources to App Store Connect, all valid, and build 25 passed its device test.
 
 **Proposed for the `mac` lane,** the default one: `ship` has never run there for real.
 
