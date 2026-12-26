@@ -610,7 +610,7 @@ class Initializer {
       );
     }
     if (options.copyWorkflow) _buildKeysNote(target, name, text);
-    _nextSteps(target, credentials: credentials);
+    _nextSteps(target, text, credentials: credentials);
     return _json(
       written: !options.dryRun,
       workflow: !options.copyWorkflow
@@ -679,29 +679,44 @@ class Initializer {
     'workflow': ?workflow,
   };
 
-  void _nextSteps(File target, {String? credentials}) {
+  /// What is left to do, with the `ship` command of the lane that [text], the `wincode.yaml`, is set up for: the pc lane
+  /// unless it has a workflow, without which the Mac lane cannot build.
+  void _nextSteps(File target, String text, {String? credentials}) {
     final appFlag = options.app == null ? '' : ' --app ${options.app}';
     final configFlag =
         options.config == null &&
             target.parent.absolute.path == cwd.absolute.path
         ? ''
         : ' --config "${relativePath(cwd.path, target.path) ?? target.path.replaceAll('\\', '/')}"';
+    final settings = parseSettings(text, path: target.path);
+    final app = options.app == null
+        ? settings.apps.single
+        : settings.app(options.app!)!;
+    final laneFlag =
+        app.lane == 'pc' || app.workflow != null || options.copyWorkflow
+        ? ''
+        : ' --lane pc';
     report
       ..writeln()
       ..writeln('Next:')
       ..writeln(
         credentials == null
-            ? '  1. Put AuthKey_<Key ID>.p8, as App Store Connect delivered it, and a file issuer-id with the Issuer ID in a '
-                  'folder outside the project and outside OneDrive, and set WINCODE_ASC_KEY_DIR to it. init never stores them.'
-            : '  1. Put AuthKey_<Key ID>.p8, as App Store Connect delivered it, and a file issuer-id with the Issuer ID in '
-                  'the folder $credentials of your keys folder (%USERPROFILE%\\.wincode\\keys, or the folder that '
-                  'WINCODE_KEYS_DIR names). init never stores them.',
+            ? '  1. Put these three files in a folder outside the project and outside OneDrive. Set WINCODE_ASC_KEY_DIR to '
+                  'that folder, and WINCODE_DIST_KEY to the file dist.key in it. init never stores them.'
+            : '  1. Put these three files in the folder $credentials of your keys folder (%USERPROFILE%\\.wincode\\keys, or '
+                  'the folder that WINCODE_KEYS_DIR names). init never stores them.',
       )
-      ..writeln('  2. wincode preflight$configFlag$appFlag --dry-run')
       ..writeln(
-        '  3. wincode preflight$configFlag$appFlag    (checks signed.ipa in the output folder; name another IPA as the last '
-        'argument)',
-      );
+        '     AuthKey_<Key ID>.p8    the App Store Connect API key, with the name that Apple gave it',
+      )
+      ..writeln(
+        '     issuer-id              a text file with the Issuer ID, without an ending such as .txt',
+      )
+      ..writeln(
+        '     dist.key               the private key of your Apple Distribution certificate',
+      )
+      ..writeln('  2. wincode doctor$configFlag$appFlag --sign')
+      ..writeln('  3. wincode ship$configFlag$appFlag$laneFlag --dry-run');
   }
 
   // A file of apps (ADR-0014, section 5).
@@ -863,7 +878,7 @@ class Initializer {
     }
     final workflow = _workflowStep(workflowTarget);
     if (workflow != null) _buildKeysNote(target, name, text);
-    _nextSteps(target, credentials: values['credentials']);
+    _nextSteps(target, text, credentials: values['credentials']);
     return _jsonOfApp(
       written: wrote,
       workflow: workflow,
@@ -1006,7 +1021,7 @@ class Initializer {
     }
     final workflow = _workflowStep(workflowTarget);
     if (workflow != null) _buildKeysNote(target, name, text);
-    _nextSteps(target, credentials: credentials);
+    _nextSteps(target, text, credentials: credentials);
     return _jsonOfApp(
       written: !options.dryRun,
       workflow: workflow,
@@ -1675,8 +1690,13 @@ String renderConfig({
       value == null ? '# $key: $example' : '$key: ${_scalar(value)}';
   return [
     '# wincode.yaml: one app, no secrets. Paths are relative to this file.',
-    '# Written by wincode init. The App Store Connect key is not stored here: it comes from the folder that',
-    '# WINCODE_ASC_KEY_DIR names. Keep the profile out of git working trees, or let .gitignore list it.',
+    if (credentials == null) ...[
+      '# Written by wincode init. The App Store Connect key is not stored here: it comes from the folder that',
+      '# WINCODE_ASC_KEY_DIR names. Keep the profile out of git working trees, or let .gitignore list it.',
+    ] else ...[
+      '# Written by wincode init. No key is stored here: the App Store Connect key and the distribution key come from the',
+      '# folder that credentials names, below. Keep the profile out of git working trees, or let .gitignore list it.',
+    ],
     '',
     '# The app that wincode ships (the PRODUCT_BUNDLE_IDENTIFIER of its build), and the team that signs it.',
     line('bundle_id', bundleId, 'com.example.app'),
