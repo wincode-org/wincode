@@ -71,6 +71,7 @@ export 'src/zsign.dart'
         WslZsignRunner,
         ZsignCommand,
         ZsignEnd,
+        ZsignOutcome,
         ZsignRunner,
         Wsl,
         distroVariable,

@@ -209,6 +209,15 @@ void main() {
       expect(() => toWslPath('relative/path'), throwsFormatException);
     });
 
+    test(
+      'keeps "." and "..", which Linux resolves to the same folder as Windows',
+      () {
+        final path = toWslPath(r'C:\work\team\app\.\..\../x');
+        expect(path, '/mnt/c/work/team/app/./../../x');
+        expect(Uri(path: path).normalizePath().path, '/mnt/c/work/x');
+      },
+    );
+
     test('turns a path in a WSL2 distribution, as Windows reads it, into the path inside it', () {
       expect(
         toWslPath(r'\\wsl.localhost\Ubuntu-24.04\var\tmp\build\hooks'),

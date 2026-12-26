@@ -304,7 +304,7 @@ Signs the unsigned IPA (`unsigned.ipa` in the app's `output` folder by default) 
 | `certificate` | One of the profile's certificates has the key's public key, is an Apple Distribution certificate of the team, and has not expired. No certificate file is configured |
 | `entitlements` | The app's `entitlements` plus `application-identifier`, `com.apple.developer.team-identifier`, `keychain-access-groups` and `get-task-allow` false, built as the spike's `sign.py` builds them, each allowed by the profile. `--verbose` prints them |
 | `certificate-asc` | App Store Connect lists the certificate (`GET /v1/certificates`, by serial number) as a distribution certificate that has not expired. `--offline` skips this request with a WARN |
-| `zsign` | The zsign (in WSL2, or on this Linux machine) is the pinned one, with the SHA-256 that `doctor --sign` recorded, and the key is readable by it (through `wslpath` in WSL2) |
+| `zsign` | The zsign (in WSL2, or on this Linux machine) is the pinned one, with the SHA-256 that `doctor --sign` recorded, and it can read the key and the profile (through `wslpath` in WSL2) |
 
 The first five checks read local files and all run, so one report lists every local problem. App Store Connect is asked, and zsign is started, only when none of them failed. zsign then runs through `wsl.exe --exec` (no shell), with every path translated by `wslpath -u` and the key read in place: nothing key-related is written inside WSL2, and no password is ever passed (`-p` never is). Its files go to a temporary folder in the output folder, deleted whatever happens. After it, `code-signature` checks every signature as [`docs/formats/code-signature-verification.md`](../../docs/formats/code-signature-verification.md) describes, `engine-signature` checks the engine, `Flutter.framework`, on a line of its own: it must be signed for the team by the same certificate, and no longer by Google's team, which signed it as published (ADR-0017, decision 5), and preflight's local checks (`ipa`, `signature`, `profile-link`) run on the result. A failure leaves no file behind and an earlier `signed.ipa` as it was.
 
@@ -318,7 +318,13 @@ The first five checks read local files and all run, so one report lists every lo
 | 1 | `ipa-missing`, `ipa-unreadable`, `ipa-outside-payload`, `extensions-unsupported`, `bundle-id-mismatch`, `key-not-rsa`, `certificate-not-in-profile`, `certificate-not-distribution`, `certificate-team-mismatch`, `certificate-expired`, `certificate-not-in-asc`, `entitlement-not-allowed`, `zsign-failed`, `zsign-timeout`, `zsign-too-big`, `zsign-changed`, `zsign-unverified`, `signature-invalid`, `engine-signature-invalid`, and the failures of preflight's local checks |
 | 69 | `wsl-missing`, `wsl-unreachable`, `zsign-missing`, `platform-unsupported`, `chmod-unavailable`, `stat-unavailable`, `git-unavailable`, `offline`, `asc-unavailable` |
 | 77 | `asc-unauthorized`, `asc-forbidden` |
-| 78 | `profile-not-configured`, `dist-key-missing`, `dist-key-unreadable`, `dist-key-unreachable`, `key-encrypted`, `key-invalid`, `entitlements-unreadable`, `path-unreachable`, `asc-key-dir-missing`, `key-in-git-tree`, `key-in-onedrive`, `keys-permissions` (Linux) |
+| 78 | `profile-not-configured`, `dist-key-missing`, `dist-key-unreadable`, `dist-key-unreachable`, `profile-unreachable`, `key-encrypted`, `key-invalid`, `entitlements-unreadable`, `path-unreachable`, `asc-key-dir-missing`, `key-in-git-tree`, `key-in-onedrive`, `keys-permissions` (Linux) |
+
+### Troubleshooting signing
+
+- **`zsign in … cannot read the profile …`** (`profile-unreachable`): zsign cannot open the `.mobileprovision` file. The message names the file, and the path that zsign used. Put the file in a folder on a local drive that your user can read, and point `profile` in `wincode.yaml` at it. A relative path starts at the folder of `wincode.yaml`. A network share does not work.
+- **`zsign failed with exit code …`**: the line `zsign said:` has zsign's own error. `--verbose` shows the last lines that zsign printed.
+- **`>>> Can't find provision file!`** although the file is there: a winCode from before 2026-12-26 lost a `..` of a relative `profile`. Build `wincode.exe` again. WSL needs no update.
 
 ### The pinned zsign
 
@@ -483,7 +489,7 @@ Builds, signs, checks and uploads one app ([ADR-0019](../../docs/adr/0019-wincod
 
 | Step | What runs |
 | --- | --- |
-| 1. checks | All that can fail without an IPA, so that it does not fail after a long build: the settings, what the `pc` lane refuses (below), the keys, the profile, the certificate, App Store Connect with the build number, and zsign. In the `mac` lane, `build` compares the build number itself, before it starts the run |
+| 1. checks | All that can fail without an IPA, so that it does not fail after a long build: the settings, what the `pc` lane refuses (below), the keys, the profile, the certificate, App Store Connect with the build number, zsign, and in the `pc` lane whether zsign can read the profile. In the `mac` lane, `build` compares the build number itself, before it starts the run |
 | 2. build | `build`, in the lane of `--lane`, then `lane:` in `wincode.yaml`, then `mac` |
 | 3. sign | `sign`, which verifies every signature |
 | 4. store | `doctor --store` on the signed IPA, in the `pc` lane only: its rules describe what that lane builds, and refuse the launch storyboard of an ordinary Xcode build |

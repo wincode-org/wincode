@@ -186,15 +186,30 @@ class Signer {
 
   /// The checks of [sign] that need no IPA, for `wincode ship` before it builds one: the distribution key, its
   /// certificate here and in App Store Connect, the entitlements, and the pinned zsign. The profile's own line is
-  /// preflight's. With [dryRun], App Store Connect and zsign are left alone.
-  Future<List<Finding>> checkBeforeBuild({required bool dryRun}) async {
+  /// preflight's. With [dryRun], App Store Connect and zsign are left alone. With [profileForZsign], whether zsign can
+  /// read the profile is checked too, with [dryRun] as well.
+  Future<List<Finding>> checkBeforeBuild({
+    required bool dryRun,
+    required bool profileForZsign,
+  }) async {
     final findings = _findings();
     final now = clock().toUtc();
     final inputs = await _identity(findings, now, profileLine: false);
     if (inputs == null) return findings;
     await _askAsc(findings, inputs.certificate, now, false, dryRun);
-    if (!dryRun && !findings.any((f) => f.status == 'FAIL')) {
+    bool failed() => findings.any((f) => f.status == 'FAIL');
+    if (!dryRun && !failed()) {
       await _pinnedZsign(findings);
+    }
+    if (profileForZsign &&
+        !failed() &&
+        await _profileForZsign(findings) != null) {
+      findings.add(
+        Finding.pass(
+          'profile-read',
+          'zsign ${runner.where} can read the profile in wincode.yaml',
+        ),
+      );
     }
     return findings;
   }
@@ -927,6 +942,44 @@ class Signer {
     }
   }
 
+  /// [path] as zsign sees it, null when it cannot reach it. Where [path] is hidden, so is the result.
+  Future<String?> _forZsign(String path) async {
+    final translated = await runner.translate(path, log: log);
+    if (translated != null && redactor.active) {
+      final shown = redactor.apply(path);
+      if (shown != path) {
+        redactor.hide(translated, shown);
+      }
+    }
+    return translated;
+  }
+
+  /// The path at which zsign reads the profile. When it cannot, adds the failure and gives null.
+  Future<String?> _profileForZsign(List<Finding> findings) async {
+    final profile = config.profile!;
+    final path = await _forZsign(profile.absolute.path);
+    if (path != null && await runner.canRead(path, log: log)) {
+      return path;
+    }
+    findings.add(
+      Finding.fail(
+        'profile-read',
+        WincodeException(
+          ExitCode.config,
+          'profile-unreachable',
+          'zsign ${runner.where} cannot read the profile ${profile.path}',
+          why:
+              'zsign puts the profile into the app, and reads it in place'
+              '${path == null ? '' : ', as $path'}.',
+          next:
+              'put the .mobileprovision file in a folder on a local drive that your user can read, and point profile '
+              'in wincode.yaml at it.',
+        ),
+      ),
+    );
+    return null;
+  }
+
   Future<void> _signAndCheck(
     List<Finding> findings,
     File input,
@@ -969,17 +1022,18 @@ class Signer {
         );
         return;
       }
+      final profilePath = await _profileForZsign(findings);
+      if (profilePath == null) return;
       final paths = <String, String>{};
       for (final (what, path) in [
         ('certificate', certificate.path),
-        ('profile', config.profile!.absolute.path),
         ('entitlements', entitlements.path),
         ('work', work.path),
         ('signed', signed.path),
         ('input', input.absolute.path),
         ('temp', temp.path),
       ]) {
-        final translated = await runner.translate(path, log: log);
+        final translated = await _forZsign(path);
         if (translated == null) {
           findings.add(
             Finding.fail(
@@ -995,12 +1049,6 @@ class Signer {
           );
           return;
         }
-        if (redactor.active) {
-          final shown = redactor.apply(path);
-          if (shown != path) {
-            redactor.hide(translated, shown);
-          }
-        }
         paths[what] = translated;
       }
       // Never -p: zsign takes a password only as an argument, which other programs can read (ADR-0013, section 4).
@@ -1010,7 +1058,7 @@ class Signer {
         '-c',
         paths['certificate']!,
         '-m',
-        paths['profile']!,
+        profilePath,
         '-e',
         paths['entitlements']!,
         '-t',
@@ -1028,14 +1076,17 @@ class Signer {
       if (log case final log?) {
         outcome.said.forEach(log);
       }
-      final last = outcome.said.where((l) => l.trim().isNotEmpty).lastOrNull;
+      // The errors, or the last line when there is none, as when WSL2 could not start zsign.
+      final said = outcome.errors.isEmpty
+          ? outcome.said.lastOrNull
+          : outcome.errors.map((l) => l.trim()).join(' ');
       WincodeException zsignFailed(String id, String what) => WincodeException(
         ExitCode.failed,
         id,
         what,
-        why: last == null
+        why: said == null
             ? 'zsign printed nothing.'
-            : 'zsign said: ${redactor.forReport(last.trim())}',
+            : 'zsign said: ${redactor.forReport(said.trim())}',
         next: 'run the command again with --verbose to see what zsign printed. Nothing was written to the output folder.',
       );
       switch (outcome.end) {

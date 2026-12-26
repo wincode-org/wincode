@@ -98,12 +98,12 @@ class Wsl {
 
   /// [path], a Windows path, as `wslpath -u` translates it inside the distribution; null when it cannot. A UNC path
   /// (`\\server\share`, `\\wsl.localhost\<distribution>`) is refused: wslpath turns it into a path under `/mnt/c` that
-  /// does not exist.
+  /// does not exist. `.` and `..` are resolved first ([_withoutDots]).
   Future<String?> translate(String path) async {
     if (path.startsWith(r'\\') || path.startsWith('//')) {
       return null;
     }
-    final out = await output(['wslpath', '-u', path]);
+    final out = await output(['wslpath', '-u', _withoutDots(path)]);
     return out != null && out.startsWith('/') && !out.contains('\n')
         ? out
         : null;
@@ -111,6 +111,24 @@ class Wsl {
 
   /// The home folder of the distribution's default user.
   Future<String?> home() => output(['printenv', 'HOME']);
+}
+
+/// [path] with `.` and `..` resolved as Windows does: by text, and never above the drive. `wslpath` before WSL 3.1.0 takes
+/// `.` for a folder that `..` removes, so that `app\.\..` is still `app` (microsoft/WSL pull request 42311), and refuses a
+/// `..` above the drive. A path without a drive is given back as it is.
+String _withoutDots(String path) {
+  if (!RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path)) {
+    return path;
+  }
+  final parts = <String>[];
+  for (final part in path.substring(3).split(RegExp(r'[\\/]+'))) {
+    if (part == '..') {
+      if (parts.isNotEmpty) parts.removeLast();
+    } else if (part != '.' && part.isNotEmpty) {
+      parts.add(part);
+    }
+  }
+  return '${path.substring(0, 2)}\\${parts.join(r'\')}';
 }
 
 /// The distributions that `wsl.exe -l -v` lists: name, version, and whether it is the default. `wsl.exe` writes this
@@ -709,6 +727,20 @@ typedef StartProcess = Future<Process> Function(
 /// How a run of zsign ended.
 enum ZsignEnd { ok, failed, timedOut, tooBig }
 
+/// How a run of zsign ended, its exit code, the last lines it printed ([said]), without colour codes and empty lines,
+/// and which of them it printed as errors, in red ([errors]): the cause, and any general "failed" line after it.
+typedef ZsignOutcome = ({
+  ZsignEnd end,
+  int? exitCode,
+  List<String> said,
+  List<String> errors,
+});
+
+/// The red in which zsign prints its errors (`ZLog::Error` in its `src/common/log.cpp`), a terminal or not, and any
+/// colour code.
+const _red = '\x1b[31m';
+final _colour = RegExp('\x1b\\[[0-9;]*m');
+
 /// A program to start: its [arguments] are a list that the operating system passes as they are, never text that a
 /// shell reads.
 typedef ZsignCommand = ({
@@ -777,8 +809,8 @@ abstract class ZsignRunner {
     void Function(String line)? log,
   });
 
-  /// Starts [command] and watches [work]. Returns how it ended, its exit code, and the last lines of its output.
-  Future<({ZsignEnd end, int? exitCode, List<String> said})> run(
+  /// Starts [command] and watches [work].
+  Future<ZsignOutcome> run(
     ZsignCommand command, {
     required Directory work,
   }) async {
@@ -794,11 +826,16 @@ abstract class ZsignRunner {
         end: ZsignEnd.failed,
         exitCode: null,
         said: ['${command.executable} cannot be started'],
+        errors: const <String>[],
       );
     }
-    final said = <String>[];
+    final said = <({String text, bool error})>[];
     void keep(String line) {
-      said.add(line);
+      final text = line.replaceAll(_colour, '');
+      if (text.trim().isEmpty) {
+        return;
+      }
+      said.add((text: text, error: line.contains(_red)));
       if (said.length > 20) {
         said.removeAt(0);
       }
@@ -847,7 +884,11 @@ abstract class ZsignRunner {
     return (
       end: stopped ?? (code == 0 ? ZsignEnd.ok : ZsignEnd.failed),
       exitCode: code,
-      said: said,
+      said: [for (final l in said) l.text],
+      errors: [
+        for (final l in said)
+          if (l.error) l.text,
+      ],
     );
   }
 }
